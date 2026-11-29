@@ -1,36 +1,61 @@
 cmake_minimum_required(VERSION 3.20.0)
 
+# Optional local Wi-Fi defaults; keep credentials out of version control.
+if(BOARD MATCHES "^esp32s3_rlcd_4_2" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/wifi.conf")
+  list(APPEND EXTRA_CONF_FILE "${CMAKE_CURRENT_SOURCE_DIR}/wifi.conf")
+endif()
+
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(desk_hub)
 
 zephyr_linker_sources(DATA_SECTIONS src/sections-ram.ld)
+zephyr_linker_sources(SECTIONS src/sections-http.ld)
 zephyr_iterable_section(NAME desk_hub_app GROUP DATA_REGION ${XIP_ALIGN_WITH_INPUT})
 
-target_include_directories(app PRIVATE src/core src/platform src/apps/selector)
+target_include_directories(app PRIVATE src/core src/script src/web src/platform src/apps
+  ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_sources(app PRIVATE
   src/main.c
-  src/core/app_registry.c
   src/core/app_runtime.c
   src/core/app_ui.c
   src/core/event.c
   src/platform/clock.c
   src/platform/display_backend.c
-  src/platform/gpio_buttons.c
-  src/apps/selector/app_manager.c
-  src/apps/selector/app_selector_model.c
-  src/apps/selector/app_selector_view.c
+  src/apps/selector.c
+  src/script/runner.c
+  src/script/scene.c
+  src/script/store.c
+  src/web/web.c
 )
-target_sources_ifdef(CONFIG_DESK_HUB_CONWAY app PRIVATE
-  src/apps/conway/conway.c
-  src/apps/conway/conway_model.c
-  src/apps/conway/conway_view.c
-)
-target_sources_ifdef(CONFIG_DESK_HUB_CALENDAR app PRIVATE
-  src/apps/calendar/calendar.c
-  src/apps/calendar/calendar_model.c
-  src/apps/calendar/calendar_view.c
-)
+
+file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/generated)
+file(GLOB LUA_EXAMPLES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/examples/*.lua)
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/website.h
+  COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_web.py
+    ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/generated/website.h
+  DEPENDS web/index.html tools/embed_web.py ${LUA_EXAMPLES})
+add_custom_target(desk_hub_website DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/generated/website.h)
+add_dependencies(app desk_hub_website)
+if(CONFIG_BOARD_NATIVE_SIM)
+  target_link_options(native_simulator INTERFACE -pthread)
+  target_sources(app PRIVATE src/platform/native_network.c src/platform/native_platform.c)
+  target_compile_definitions(app PRIVATE DESK_HUB_WEB_PORT=8080 DESK_HUB_WEB_HOST=\"127.0.0.1\")
+endif()
 target_sources_ifdef(CONFIG_DESK_HUB_EMULATOR app PRIVATE src/platform/emulator.c)
+
+target_sources_ifdef(CONFIG_DESK_HUB_SETTINGS app PRIVATE
+  src/apps/settings.c src/apps/settings_state.c src/apps/settings_view.c)
+
+target_sources_ifdef(CONFIG_DESK_HUB_FIRMWARE_UPDATE app PRIVATE src/web/firmware.c)
+target_sources_ifdef(CONFIG_INPUT_SHELL app PRIVATE src/core/shell.c)
+
+target_sources_ifdef(CONFIG_HTTP_CLIENT app PRIVATE src/core/http_client.c src/script/http_service.c)
+target_sources_ifdef(CONFIG_HTTP_SERVER app PRIVATE src/web/http_server.c)
+
+if(CONFIG_SOC_ESP32S3)
+  target_sources(app PRIVATE src/core/network.c src/platform/esp32_platform.c)
+  target_compile_definitions(app PRIVATE DESK_HUB_WEB_PORT=80 DESK_HUB_WEB_HOST=NULL)
+endif()
 
 if(CONFIG_DESK_HUB_EMULATOR)
   target_sources(native_simulator INTERFACE

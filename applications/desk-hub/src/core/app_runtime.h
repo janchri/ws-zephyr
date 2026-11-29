@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -19,7 +19,10 @@
  */
 int app_runtime_run(const struct desk_hub_app *app);
 /**
- * @brief Service the UI and wait at most 10 ms for a normalized input event.
+ * @brief Service simulator requests and the UI, then poll for a gesture.
+ * A queued Lua launch produces DESK_HUB_EVENT_BACK until the selector consumes
+ * the request. Controllers should return to the selector on this event.
+ * The input wait is bounded to 10 ms.
  * @param event Receives the next event; unmodified on timeout.
  * @return 0 on success; negative errno if no event is available.
  * @note Call from the main thread only, once per controller loop.

@@ -1,19 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 
-config DESK_HUB_CONWAY
-	bool "Conway's Game of Life"
+config DESK_HUB_SETTINGS
+	bool "Network settings app"
 	default y
-	depends on DISPLAY
-	select ENTROPY_GENERATOR
+	depends on SOC_ESP32S3 || BOARD_NATIVE_SIM
 	help
-	  Build and run Conway's Game of Life on the Desk Hub display.
+	  Control Wi-Fi on the device or network access in the simulator.
 
-config DESK_HUB_CALENDAR
-	bool "Calendar and time"
-	default y
-	depends on DISPLAY
-	help
-	  Build the calendar and time app for the Desk Hub display.
+config DESK_HUB_SCRIPT_EXTERNAL_RAM
+	bool
+	default y if SOC_ESP32S3
 
 config DESK_HUB_EMULATOR
 	bool "SDL emulator controls"
@@ -22,5 +18,16 @@ config DESK_HUB_EMULATOR
 	help
 	  Initialize the simulator toolbar after the SDL display and LVGL.
 	  The toolbar reserves its own space above the app content.
+
+config DESK_HUB_FIRMWARE_UPDATE
+	bool
+	default y
+	depends on BOOTLOADER_MCUBOOT && FLASH && SOC_ESP32S3
+	select STREAM_FLASH
+	select IMG_MANAGER
+	select IMG_ERASE_PROGRESSIVELY
+	select REBOOT
+	help
+	  Stage firmware updates and explicitly confirm or revert them via the website.
 
 source "Kconfig.zephyr"

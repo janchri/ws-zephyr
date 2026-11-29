@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+
+description: Desk Hub left/right button gesture configuration
+
+compatible: "desk-hub,buttons"
+
+properties:
+  input-codes:
+    type: array
+    required: true
+    description: Raw input key codes in left, right order.
+  long-delay-ms:
+    type: int
+    required: true
+    description: Time both buttons must be held to go back, in milliseconds.

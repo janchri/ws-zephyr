@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20.0)
+set(DTS_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../../applications/desk-hub)
+set(DTC_OVERLAY_FILE ${CMAKE_CURRENT_SOURCE_DIR}/../../../applications/desk-hub/boards/buttons.dtsi)
+find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
+project(desk_hub_buttons)
+target_sources(app PRIVATE src/main.c ../../../applications/desk-hub/src/core/event.c)
+target_include_directories(app PRIVATE ../../../applications/desk-hub/src/core)

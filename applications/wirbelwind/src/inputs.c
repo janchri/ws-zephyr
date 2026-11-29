@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -70,7 +70,8 @@ static void pot_cb(struct input_event *evt, void *user_data)
 	if (evt->type != INPUT_EV_ABS) {
 		return;
 	}
-	if (cur >= 0 && abs(pos - center) <= POT_RANGE / 2 + POT_RANGE * CONFIG_WW_VOLUME_MAX / 100) {
+	if (cur >= 0 &&
+	    abs(pos - center) <= POT_RANGE / 2 + POT_RANGE * CONFIG_WW_VOLUME_MAX / 100) {
 		return;
 	}
 

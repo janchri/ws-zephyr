@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -157,8 +157,9 @@ static size_t card_respond(struct mfrc522_emul_data *d, const uint8_t *rx, size_
 	/* Select: answer SAK + CRC if UID and CRC match */
 	if (len == 9 && rx[1] == 0x70) {
 		crc_a(rx, 7, crc);
-		if (memcmp(&rx[2], part, 4) != 0 || rx[6] != (part[0] ^ part[1] ^ part[2] ^ part[3]) ||
-		    crc[0] != rx[7] || crc[1] != rx[8]) {
+		if (memcmp(&rx[2], part, 4) != 0 ||
+		    rx[6] != (part[0] ^ part[1] ^ part[2] ^ part[3]) || crc[0] != rx[7] ||
+		    crc[1] != rx[8]) {
 			return 0;
 		}
 		if (level == num_levels(d->uid_len) - 1) {
@@ -381,9 +382,11 @@ static int cmd_tag_remove(const struct shell *sh, size_t argc, char **argv)
 }
 
 SHELL_STATIC_SUBCMD_SET_CREATE(sub_tag,
-	SHELL_CMD_ARG(place, NULL, "Put a card on the emulated reader: place <uid-hex>",
-		      cmd_tag_place, 2, 0),
-	SHELL_CMD_ARG(remove, NULL, "Take the card away", cmd_tag_remove, 1, 0),
-	SHELL_SUBCMD_SET_END);
+			       SHELL_CMD_ARG(place, NULL,
+					     "Put a card on the emulated reader: place <uid-hex>",
+					     cmd_tag_place, 2, 0),
+			       SHELL_CMD_ARG(remove, NULL, "Take the card away", cmd_tag_remove, 1,
+					     0),
+			       SHELL_SUBCMD_SET_END);
 
 SHELL_SUBCMD_ADD((ww), tag, &sub_tag, "Card on the emulated RFID reader", NULL, 1, 0);

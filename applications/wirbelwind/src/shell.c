@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -111,7 +111,14 @@ static void join_args(char *buf, size_t len, size_t argc, char **argv)
 	}
 }
 
-enum pl_op { PL_SHOW, PL_CREATE, PL_NAME, PL_ADD, PL_RM, PL_DEL };
+enum pl_op {
+	PL_SHOW,
+	PL_CREATE,
+	PL_NAME,
+	PL_ADD,
+	PL_RM,
+	PL_DEL
+};
 
 static int pl_edit(const struct shell *sh, enum pl_op op, size_t argc, char **argv)
 {
@@ -241,21 +248,20 @@ static int cmd_tag_remove(const struct shell *sh, size_t argc, char **argv)
 	return ww_event_post(&ev);
 }
 
-SHELL_STATIC_SUBCMD_SET_CREATE(sub_tag,
-	SHELL_CMD_ARG(place, NULL, "Place a tag: place <uid-hex>", cmd_tag_place, 2, 0),
-	SHELL_CMD_ARG(remove, NULL, "Remove the tag", cmd_tag_remove, 1, 0),
-	SHELL_SUBCMD_SET_END);
+SHELL_STATIC_SUBCMD_SET_CREATE(
+	sub_tag, SHELL_CMD_ARG(place, NULL, "Place a tag: place <uid-hex>", cmd_tag_place, 2, 0),
+	SHELL_CMD_ARG(remove, NULL, "Remove the tag", cmd_tag_remove, 1, 0), SHELL_SUBCMD_SET_END);
 
 SHELL_SUBCMD_ADD((ww), tag, &sub_tag, "Simulated RFID reader", NULL, 1, 0);
 #endif
 
-SHELL_STATIC_SUBCMD_SET_CREATE(sub_pl,
-	SHELL_CMD_ARG(list, NULL, "List playlists", cmd_pl_list, 1, 0),
+SHELL_STATIC_SUBCMD_SET_CREATE(
+	sub_pl, SHELL_CMD_ARG(list, NULL, "List playlists", cmd_pl_list, 1, 0),
 	SHELL_CMD_ARG(show, NULL, "Show tracks: show <uuid>", cmd_pl_show, 2, 0),
 	SHELL_CMD_ARG(create, NULL, "Create: create <uuid> [name]", cmd_pl_create, 2, 8),
 	SHELL_CMD_ARG(name, NULL, "Rename: name <uuid> <name>", cmd_pl_name, 3, 8),
-	SHELL_CMD_ARG(add, NULL, "Add an mp3 or a folder: add <uuid> </Music/...>", cmd_pl_add,
-		      3, 0),
+	SHELL_CMD_ARG(add, NULL, "Add an mp3 or a folder: add <uuid> </Music/...>", cmd_pl_add, 3,
+		      0),
 	SHELL_CMD_ARG(rm, NULL, "Remove track: rm <uuid> <nr>", cmd_pl_rm, 3, 0),
 	SHELL_CMD_ARG(del, NULL, "Delete playlist: del <uuid>", cmd_pl_del, 2, 0),
 	SHELL_SUBCMD_SET_END);
@@ -265,10 +271,10 @@ SHELL_SUBCMD_SET_CREATE(sub_ww, (ww));
 SHELL_SUBCMD_ADD((ww), status, NULL, "Show the box state", cmd_status, 1, 0);
 SHELL_SUBCMD_ADD((ww), next, NULL, "Next track", cmd_next, 1, 0);
 SHELL_SUBCMD_ADD((ww), reset, NULL, "Restart the playlist from the first track", cmd_reset, 1, 0);
-SHELL_SUBCMD_ADD((ww), reset_all, NULL, "Forget the positions of all playlists", cmd_reset_all,
-		 1, 0);
-SHELL_SUBCMD_ADD((ww), vol, NULL, "Get/set volume: vol [0..max] (the pot overrides it)", cmd_vol,
-		 1, 1);
+SHELL_SUBCMD_ADD((ww), reset_all, NULL, "Forget the positions of all playlists", cmd_reset_all, 1,
+		 0);
+SHELL_SUBCMD_ADD((ww), vol, NULL, "Get/set volume: vol [0..max] (the pot overrides it)", cmd_vol, 1,
+		 1);
 SHELL_SUBCMD_ADD((ww), seek, NULL, "Seek in the track: seek <seconds>", cmd_seek, 2, 0);
 SHELL_SUBCMD_ADD((ww), track, NULL, "Jump to track: track <nr>", cmd_track, 2, 0);
 SHELL_SUBCMD_ADD((ww), pl, &sub_pl, "Playlists", NULL, 1, 0);

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -43,8 +43,7 @@ LOG_MODULE_DECLARE(ww, CONFIG_WW_LOG_LEVEL);
 
 static uint16_t http_port = CONFIG_WW_HTTP_PORT;
 
-HTTP_SERVICE_DEFINE(ww_http, NULL, &http_port, CONFIG_HTTP_SERVER_MAX_CLIENTS, 4, NULL, NULL,
-		    NULL);
+HTTP_SERVICE_DEFINE(ww_http, NULL, &http_port, CONFIG_HTTP_SERVER_MAX_CLIENTS, 4, NULL, NULL, NULL);
 
 /* UI */
 
@@ -53,12 +52,13 @@ static const uint8_t index_html_gz[] = {
 };
 
 static struct http_resource_detail_static index_detail = {
-	.common = {
-		.type = HTTP_RESOURCE_TYPE_STATIC,
-		.bitmask_of_supported_http_methods = BIT(HTTP_GET),
-		.content_encoding = "gzip",
-		.content_type = "text/html",
-	},
+	.common =
+		{
+			.type = HTTP_RESOURCE_TYPE_STATIC,
+			.bitmask_of_supported_http_methods = BIT(HTTP_GET),
+			.content_encoding = "gzip",
+			.content_type = "text/html",
+		},
 	.static_data = index_html_gz,
 	.static_data_len = sizeof(index_html_gz),
 };
@@ -133,8 +133,8 @@ static int respond_error(struct http_response_ctx *rsp, enum http_status status,
 static int respond_result(struct http_response_ctx *rsp, int ret)
 {
 	if (ret < 0) {
-		return respond_error(rsp, ret == -ENOENT ? HTTP_404_NOT_FOUND : HTTP_400_BAD_REQUEST,
-				     ret);
+		return respond_error(
+			rsp, ret == -ENOENT ? HTTP_404_NOT_FOUND : HTTP_400_BAD_REQUEST, ret);
 	}
 	out_len = 0;
 	out_printf("{\"ok\":true}");
@@ -153,8 +153,7 @@ static int hexval(char c)
 }
 
 /* Value of a query parameter, URL decoded */
-static bool query_get(const struct http_client_ctx *client, const char *key, char *val,
-		      size_t len)
+static bool query_get(const struct http_client_ctx *client, const char *key, char *val, size_t len)
 {
 	const char *p = strchr((const char *)client->url_buffer, '?');
 	size_t key_len = strlen(key);
@@ -210,11 +209,12 @@ static bool collect_body(enum http_transaction_status status, const struct http_
 
 #define DYNAMIC_RESOURCE(_name, _path, _methods, _cb)                                              \
 	static struct http_resource_detail_dynamic _name##_detail = {                              \
-		.common = {                                                                        \
-			.type = HTTP_RESOURCE_TYPE_DYNAMIC,                                        \
-			.bitmask_of_supported_http_methods = (_methods),                           \
-			.content_type = "application/json",                                        \
-		},                                                                                 \
+		.common =                                                                          \
+			{                                                                          \
+				.type = HTTP_RESOURCE_TYPE_DYNAMIC,                                \
+				.bitmask_of_supported_http_methods = (_methods),                   \
+				.content_type = "application/json",                                \
+			},                                                                         \
 		.cb = _cb,                                                                         \
 	};                                                                                         \
 	HTTP_RESOURCE_DEFINE(_name##_res, ww_http, _path, &_name##_detail)
@@ -266,9 +266,9 @@ static const struct {
 	const char *name;
 	enum ww_cmd cmd;
 } control_cmds[] = {
-	{"pause", WW_CMD_PAUSE},   {"resume", WW_CMD_RESUME},
-	{"next", WW_CMD_NEXT},     {"reset", WW_CMD_RESET}, {"reset_all", WW_CMD_RESET_ALL},
-	{"volume", WW_CMD_VOLUME}, {"seek", WW_CMD_SEEK},   {"track", WW_CMD_TRACK},
+	{"pause", WW_CMD_PAUSE}, {"resume", WW_CMD_RESUME},       {"next", WW_CMD_NEXT},
+	{"reset", WW_CMD_RESET}, {"reset_all", WW_CMD_RESET_ALL}, {"volume", WW_CMD_VOLUME},
+	{"seek", WW_CMD_SEEK},   {"track", WW_CMD_TRACK},
 };
 
 static int control_cb(struct http_client_ctx *client, enum http_transaction_status status,
@@ -282,8 +282,7 @@ static int control_cb(struct http_client_ctx *client, enum http_transaction_stat
 	}
 	body_len = 0;
 
-	if (json_obj_parse(body, strlen(body), control_descr, ARRAY_SIZE(control_descr), &r) <
-		    0 ||
+	if (json_obj_parse(body, strlen(body), control_descr, ARRAY_SIZE(control_descr), &r) < 0 ||
 	    r.cmd == NULL) {
 		return respond_error(rsp, HTTP_400_BAD_REQUEST, -EINVAL);
 	}
@@ -368,7 +367,13 @@ static const struct json_obj_descr playlist_req_descr[] = {
 	JSON_OBJ_DESCR_PRIM(struct playlist_req, track, JSON_TOK_NUMBER),
 };
 
-enum { F_UUID = BIT(0), F_NAME = BIT(1), F_ADD = BIT(2), F_REMOVE = BIT(3), F_TRACK = BIT(4) };
+enum {
+	F_UUID = BIT(0),
+	F_NAME = BIT(1),
+	F_ADD = BIT(2),
+	F_REMOVE = BIT(3),
+	F_TRACK = BIT(4)
+};
 
 static int playlist_post(struct ww_playlist *pl)
 {

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -26,8 +26,7 @@ static struct fs_mount_t sd_mount = {
 
 int ww_storage_path(char *buf, size_t len, const char *card_path)
 {
-	int n = snprintf(buf, len, "%s%s%s", WW_SD_ROOT, card_path[0] == '/' ? "" : "/",
-			 card_path);
+	int n = snprintf(buf, len, "%s%s%s", WW_SD_ROOT, card_path[0] == '/' ? "" : "/", card_path);
 
 	return (n < 0 || n >= len) ? -ENAMETOOLONG : 0;
 }

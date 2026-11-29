@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -18,6 +18,7 @@
 
 #define EMULATOR_TOOLBAR_HEIGHT 48
 #define EMULATOR_INIT_PRIORITY  91
+#define EMULATOR_BUTTON_BOTH    2
 
 /* The SDL device and LVGL must exist before we create controls. */
 BUILD_ASSERT(CONFIG_LV_Z_INIT_PRIORITY < EMULATOR_INIT_PRIORITY,
@@ -30,11 +31,19 @@ static void button_event(lv_event_t *event)
 
 	switch (lv_event_get_code(event)) {
 	case LV_EVENT_PRESSED:
-		desk_hub_button_state(button, true);
+		desk_hub_button_state(
+			button == EMULATOR_BUTTON_BOTH ? DESK_HUB_BUTTON_LEFT : button, true);
+		if (button == EMULATOR_BUTTON_BOTH) {
+			desk_hub_button_state(DESK_HUB_BUTTON_RIGHT, true);
+		}
 		break;
 	case LV_EVENT_RELEASED:
 	case LV_EVENT_PRESS_LOST:
-		desk_hub_button_state(button, false);
+		desk_hub_button_state(
+			button == EMULATOR_BUTTON_BOTH ? DESK_HUB_BUTTON_LEFT : button, false);
+		if (button == EMULATOR_BUTTON_BOTH) {
+			desk_hub_button_state(DESK_HUB_BUTTON_RIGHT, false);
+		}
 		break;
 	default:
 		break;
@@ -96,6 +105,7 @@ static int emulator_init(void)
 
 	(void)create_button(toolbar, "Left", DESK_HUB_BUTTON_LEFT);
 	(void)create_button(toolbar, "Right", DESK_HUB_BUTTON_RIGHT);
+	(void)create_button(toolbar, "L+R", EMULATOR_BUTTON_BOTH);
 	emulator_window_watch();
 	(void)lv_timer_create(refresh_window, 20, NULL);
 	return 0;

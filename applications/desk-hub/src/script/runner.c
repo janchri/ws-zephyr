@@ -1,0 +1,271 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#define _POSIX_C_SOURCE 200809L
+#include "script.h"
+#include "app_runtime.h"
+#include "app_ui.h"
+#include "store.h"
+#include "scene.h"
+#include "script_memory.h"
+#ifdef CONFIG_HTTP_CLIENT
+#include "http_service.h"
+#endif
+#include <zephyr/sys/atomic.h>
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+#include <errno.h>
+#include <string.h>
+#include <time.h>
+#include <zephyr/sys/sys_heap.h>
+#include <zephyr/random/random.h>
+#include <zephyr/sys/clock.h>
+#include <zephyr/logging/log.h>
+LOG_MODULE_REGISTER(desk_hub_lua);
+
+static uint8_t lua_memory[256 * 1024] SCRIPT_RAM;
+static char source[SCRIPT_SOURCE_MAX + 1] SCRIPT_RAM;
+static struct sys_heap heap;
+static unsigned instructions;
+
+static atomic_t launch = ATOMIC_INIT(-1);
+/* The UI thread writes this text. HTTP readers take a snapshot under status_lock. */
+static char last_error[192];
+static K_MUTEX_DEFINE(status_lock);
+
+int script_take_launch(void)
+{
+	return atomic_set(&launch, -1);
+}
+
+bool script_launch_pending(void)
+{
+	return atomic_get(&launch) >= 0;
+}
+
+static void script_report_error(const char *error)
+{
+	k_mutex_lock(&status_lock, K_FOREVER);
+	snprintf(last_error, sizeof(last_error), "%s", error);
+	k_mutex_unlock(&status_lock);
+}
+
+void script_request_launch(unsigned slot)
+{
+	atomic_set(&launch, slot);
+}
+
+void script_get_error(char *error, size_t capacity)
+{
+	k_mutex_lock(&status_lock, K_FOREVER);
+	snprintf(error, capacity, "%s", last_error);
+	k_mutex_unlock(&status_lock);
+}
+
+static void *allocate(void *unused, void *ptr, size_t old_size, size_t size)
+{
+	ARG_UNUSED(unused);
+	ARG_UNUSED(old_size);
+	if (!size) {
+		sys_heap_free(&heap, ptr);
+		return NULL;
+	}
+	return sys_heap_realloc(&heap, ptr, size);
+}
+
+static void limit(lua_State *L, lua_Debug *debug)
+{
+	ARG_UNUSED(debug);
+	if (++instructions >= 100) {
+		luaL_error(L, "instruction budget exceeded");
+	}
+}
+
+static void integer(lua_State *L, const char *key, lua_Integer value)
+{
+	lua_pushinteger(L, value);
+	lua_setfield(L, -2, key);
+}
+
+static void text(lua_State *L, const char *key, const char *value)
+{
+	lua_pushstring(L, value);
+	lua_setfield(L, -2, key);
+}
+
+static int clock_source(lua_State *L)
+{
+	struct timespec now;
+	struct tm utc;
+
+	if (sys_clock_gettime(SYS_CLOCK_REALTIME, &now) || !gmtime_r(&now.tv_sec, &utc)) {
+		return luaL_error(L, "clock unavailable");
+	}
+	char time_text[9], date_text[11];
+	if (!strftime(time_text, sizeof(time_text), "%H:%M:%S", &utc) ||
+	    !strftime(date_text, sizeof(date_text), "%Y-%m-%d", &utc)) {
+		return luaL_error(L, "clock out of range");
+	}
+	lua_newtable(L);
+	text(L, "time", time_text);
+	text(L, "date", date_text);
+	integer(L, "hour", utc.tm_hour);
+	integer(L, "minute", utc.tm_min);
+	integer(L, "second", utc.tm_sec);
+	integer(L, "year", utc.tm_year + 1900);
+	integer(L, "month", utc.tm_mon + 1);
+	integer(L, "day", utc.tm_mday);
+	return 1;
+}
+
+static void open_app_environment(lua_State *L)
+{
+	luaL_requiref(L, "_G", luaopen_base, 1);
+	lua_pop(L, 1);
+	luaL_requiref(L, LUA_TABLIBNAME, luaopen_table, 1);
+	lua_pop(L, 1);
+	luaL_requiref(L, LUA_STRLIBNAME, luaopen_string, 1);
+	lua_pop(L, 1);
+	luaL_requiref(L, LUA_MATHLIBNAME, luaopen_math, 1);
+	lua_pop(L, 1);
+	const char *removed[] = {"dofile", "loadfile", "load",   "collectgarbage",
+				 "print",  "pcall",    "xpcall", "setmetatable"};
+	for (unsigned i = 0; i < ARRAY_SIZE(removed); ++i) {
+		lua_pushnil(L);
+		lua_setglobal(L, removed[i]);
+	}
+	lua_newtable(L);
+	const luaL_Reg functions[] = {{"clock", clock_source}, {NULL, NULL}};
+	luaL_setfuncs(L, functions, 0);
+#ifdef CONFIG_HTTP_CLIENT
+	script_http_register(L);
+#endif
+	integer(L, "width", app_ui_width());
+	integer(L, "height", app_ui_height());
+	lua_setglobal(L, "hub");
+	lua_sethook(L, limit, LUA_MASKCOUNT, 1000);
+}
+
+/* Leave the app table at stack index 1, or an error message on top. */
+static int load_app(lua_State *L, int *interval)
+{
+	instructions = 0;
+	int ret = luaL_loadbufferx(L, source, strlen(source), "app", "t");
+	if (!ret) {
+		ret = lua_pcall(L, 0, 1, 0);
+	}
+	if (!ret && !lua_istable(L, -1)) {
+		lua_pushliteral(L, "app must return a table");
+		ret = -EINVAL;
+	}
+	if (ret) {
+		return ret;
+	}
+	lua_pushliteral(L, "render");
+	lua_rawget(L, 1);
+	if (!lua_isfunction(L, -1)) {
+		lua_pushliteral(L, "app.render must be a function");
+		return -EINVAL;
+	}
+	lua_pop(L, 1);
+	lua_pushliteral(L, "interval");
+	lua_rawget(L, 1);
+	lua_Integer requested = lua_isinteger(L, -1) ? lua_tointeger(L, -1) : 1000;
+	*interval = (int)CLAMP(requested, 50, 60000);
+	lua_pop(L, 1);
+	return 0;
+}
+
+static int run_frames(lua_State *L, int interval)
+{
+	int ret;
+	app_ui_clear(true);
+	int64_t next = 0;
+	while (true) {
+		enum desk_hub_event event;
+		bool received = app_runtime_next_event(&event) == 0;
+		if (received && event == DESK_HUB_EVENT_BACK) {
+			break;
+		}
+		if (!received && k_uptime_get() < next) {
+			continue;
+		}
+		const char *name = !received                             ? "tick"
+				   : event == DESK_HUB_EVENT_SHORT_LEFT  ? "left"
+				   : event == DESK_HUB_EVENT_SHORT_RIGHT ? "right"
+									 : "select";
+		lua_settop(L, 1);
+		lua_pushliteral(L, "render");
+		lua_rawget(L, 1);
+		lua_pushstring(L, name);
+		instructions = 0;
+		ret = lua_pcall(L, 1, 1, 0);
+		if (ret) {
+			return ret;
+		}
+		lua_pushcfunction(L, script_scene_draw);
+		lua_insert(L, -2);
+		instructions = 0;
+		ret = lua_pcall(L, 1, 0, 0);
+		if (ret) {
+			return ret;
+		}
+		next = k_uptime_get() + interval;
+	}
+	return 0;
+}
+
+static void show_app_error(void)
+{
+	app_ui_clear(true);
+	app_ui_text(12, 12, "APP ERROR", 3, false);
+	app_ui_text(12, 52, last_error, 1, false);
+	app_ui_text(12, 266, "Press any button to return", 1, false);
+	while (true) {
+		enum desk_hub_event event;
+		if (app_runtime_next_event(&event) == 0) {
+			break;
+		}
+	}
+}
+
+int script_run(unsigned slot)
+{
+	int64_t started = k_uptime_get();
+	LOG_INF("app=lua slot=%u lifecycle=start", slot + 1);
+	int ret = script_store_read(slot, source, sizeof(source));
+	if (ret) {
+		LOG_ERR("app=lua slot=%u phase=load rc=%d", slot + 1, ret);
+		return ret;
+	}
+	sys_heap_init(&heap, lua_memory, sizeof(lua_memory));
+	lua_State *L = lua_newstate(allocate, NULL, sys_rand32_get());
+	if (!L) {
+		return -ENOMEM;
+	}
+	script_scene_reset();
+	script_report_error("");
+	open_app_environment(L);
+	int interval;
+	ret = load_app(L, &interval);
+	if (!ret) {
+		ret = run_frames(L, interval);
+	}
+	if (ret) {
+		const char *message = lua_tostring(L, -1);
+		script_report_error(message ? message : "Lua error");
+		LOG_ERR("app=lua slot=%u phase=run error=%s", slot + 1, last_error);
+		ret = -EINVAL;
+	}
+	lua_close(L);
+	if (ret) {
+		show_app_error();
+	}
+	LOG_INF("app=lua slot=%u lifecycle=done rc=%d duration_ms=%lld", slot + 1, ret,
+		k_uptime_get() - started);
+	return ret;
+}

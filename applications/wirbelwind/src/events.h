@@ -1,8 +1,9 @@
 /*
- * Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+
 /* Events for the controller: tags, button, end of track, commands from the UIs */
 
 #ifndef WW_EVENTS_H_
@@ -34,12 +35,12 @@ enum ww_cmd {
 	WW_CMD_PAUSE,
 	WW_CMD_RESUME, /* only while the tag is on the box */
 	WW_CMD_NEXT,
-	WW_CMD_VOLUME, /* arg: absolute volume */
-	WW_CMD_SEEK,   /* arg: position in seconds */
-	WW_CMD_TRACK,  /* arg: track index */
-	WW_CMD_RESET,  /* restart the current playlist from the first track */
+	WW_CMD_VOLUME,    /* arg: absolute volume */
+	WW_CMD_SEEK,      /* arg: position in seconds */
+	WW_CMD_TRACK,     /* arg: track index */
+	WW_CMD_RESET,     /* restart the current playlist from the first track */
 	WW_CMD_RESET_ALL, /* forget the positions of all playlists */
-	WW_CMD_RELOAD, /* re-read the current playlist from the SD card */
+	WW_CMD_RELOAD,    /* re-read the current playlist from the SD card */
 };
 
 struct ww_event {

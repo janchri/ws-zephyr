@@ -47,6 +47,11 @@ manifest:
         - tf-psa-crypto
         - zcbor
 
+  - name: lua
+    url: https://github.com/janchri/lua
+    revision: 9892126ac3567b6822e6be8efe397c60e397334a
+    path: modules/lib/lua
+
   - name: twixt
     remote: janchri
     revision: main

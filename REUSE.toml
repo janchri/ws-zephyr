@@ -1,0 +1,30 @@
+version = 1
+
+# Metadata for project files that commonly do not carry individual headers.
+[[annotations]]
+path = [
+    "**/*.cmake",
+    "**/*.conf",
+    "**/*.html",
+    "**/*.json",
+    "**/*.rst",
+    "**/*.sdoc",
+    "**/*.yaml",
+    "**/*.yml",
+    "**/CMakeLists.txt",
+    "**/Kconfig*",
+    "**/VERSION",
+    "**/requirements*.txt",
+    ".gitignore",
+    "applications/temperature-monitor/.gitignore",
+    "applications/desk-hub/dts/bindings/vendor-prefixes.txt",
+    "applications/wirbelwind/lib/minimp3/README.wirbelwind",
+    "modules/modules.cmake",
+]
+SPDX-FileCopyrightText = "Copyright Christoph Jans <jans.christoph@gmail.com>"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "applications/wirbelwind/lib/minimp3/minimp3.h"
+SPDX-FileCopyrightText = "NOASSERTION"
+SPDX-License-Identifier = "CC0-1.0"

@@ -1,0 +1,15 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+
+/ {
+	desk_hub_buttons: desk-hub-buttons {
+		compatible = "desk-hub,buttons";
+		input-codes = <INPUT_KEY_0>, <INPUT_KEY_1>;
+		long-delay-ms = <600>;
+	};
+};

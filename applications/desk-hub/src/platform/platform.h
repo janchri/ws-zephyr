@@ -1,0 +1,25 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#ifndef DESK_HUB_PLATFORM_H_
+#define DESK_HUB_PLATFORM_H_
+
+#include <stdbool.h>
+
+/** @brief Prepare platform storage before loading apps. */
+int desk_hub_platform_storage_init(void);
+/** @brief Start services that do not depend on a network readiness event. */
+int desk_hub_platform_start_services(void);
+/** @brief Return the setup instructions shown in an empty app menu. */
+const char *desk_hub_platform_setup_hint(void);
+/** @brief Return the network switch label for the settings app. */
+const char *desk_hub_platform_network_label(void);
+/** @brief Return whether AP and station mode can be selected. */
+bool desk_hub_platform_has_wifi_modes(void);
+/** @brief Return whether Wi-Fi credentials can be configured on the website. */
+bool desk_hub_platform_has_wifi_settings(void);
+
+#endif

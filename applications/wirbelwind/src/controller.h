@@ -1,8 +1,9 @@
 /*
- * Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+
 /* The box logic: tags select playlists, the button and the UIs control playback */
 
 #ifndef WW_CONTROLLER_H_

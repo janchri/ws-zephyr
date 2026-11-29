@@ -59,3 +59,9 @@ build
 
 # Python bytecode caches (pytest runs)
 __pycache__/
+
+# Local Desk Hub Wi-Fi credentials
+/applications/desk-hub/wifi.conf
+
+# Local Desk Hub simulator app library.
+desk-hub-apps/
