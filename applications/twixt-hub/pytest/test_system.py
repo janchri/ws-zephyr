@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
+# SPDX-FileCopyrightText: Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 #
 # The shells of the boards pico, nrf and esp32, over the bus: twister builds the four

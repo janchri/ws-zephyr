@@ -1,106 +1,117 @@
 /*
- * Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 
 #include "event.h"
 
-#define LONG_PRESS_MS 600
-
-struct button_state {
-	bool pressed;
-	bool long_sent;
-};
-
-static struct button_state buttons[2];
-static struct k_spinlock button_lock;
+#include <zephyr/input/input.h>
 
 K_MSGQ_DEFINE(button_events, sizeof(enum desk_hub_event), 8, 4);
 
-static void publish_event(enum desk_hub_event event)
+#define BUTTONS_NODE DT_NODELABEL(desk_hub_buttons)
+#define BOTH_BUTTONS (BIT(DESK_HUB_BUTTON_LEFT) | BIT(DESK_HUB_BUTTON_RIGHT))
+#define HOLD_MS      DT_PROP(BUTTONS_NODE, long_delay_ms)
+
+static struct k_spinlock button_lock;
+static unsigned pressed_buttons;
+static bool chord;
+static bool chord_handled;
+static int64_t chord_started;
+
+static void emit(enum desk_hub_event event)
 {
 	(void)k_msgq_put(&button_events, &event, K_NO_WAIT);
 }
 
-static void left_long_press(struct k_work *work)
+static void hold_expired(struct k_timer *timer)
 {
+	ARG_UNUSED(timer);
 	k_spinlock_key_t key = k_spin_lock(&button_lock);
-	bool publish =
-		buttons[DESK_HUB_BUTTON_LEFT].pressed && !buttons[DESK_HUB_BUTTON_LEFT].long_sent;
 
-	if (publish) {
-		buttons[DESK_HUB_BUTTON_LEFT].long_sent = true;
+	if (pressed_buttons == BOTH_BUTTONS && !chord_handled &&
+	    k_uptime_get() - chord_started >= HOLD_MS) {
+		chord_handled = true;
+		emit(DESK_HUB_EVENT_BACK);
 	}
 	k_spin_unlock(&button_lock, key);
-
-	if (publish) {
-		publish_event(DESK_HUB_EVENT_LONG_LEFT);
-	}
 }
 
-static void right_long_press(struct k_work *work)
-{
-	k_spinlock_key_t key = k_spin_lock(&button_lock);
-	bool publish =
-		buttons[DESK_HUB_BUTTON_RIGHT].pressed && !buttons[DESK_HUB_BUTTON_RIGHT].long_sent;
+K_TIMER_DEFINE(hold_timer, hold_expired, NULL);
 
-	if (publish) {
-		buttons[DESK_HUB_BUTTON_RIGHT].long_sent = true;
+static void button_event(struct input_event *input, void *user_data)
+{
+	ARG_UNUSED(user_data);
+	if (input->type != INPUT_EV_KEY || (input->value != 0 && input->value != 1)) {
+		return;
+	}
+
+	unsigned bit;
+
+	if (input->code == DT_PROP_BY_IDX(BUTTONS_NODE, input_codes, 0)) {
+		bit = BIT(DESK_HUB_BUTTON_LEFT);
+	} else if (input->code == DT_PROP_BY_IDX(BUTTONS_NODE, input_codes, 1)) {
+		bit = BIT(DESK_HUB_BUTTON_RIGHT);
+	} else {
+		return;
+	}
+	k_spinlock_key_t key = k_spin_lock(&button_lock);
+
+	if (input->value) {
+		if (!(pressed_buttons & bit)) {
+			pressed_buttons |= bit;
+			if (pressed_buttons == BOTH_BUTTONS && !chord) {
+				chord = true;
+				chord_started = k_uptime_get();
+				k_timer_start(&hold_timer, K_MSEC(HOLD_MS), K_NO_WAIT);
+			}
+		}
+	} else if (pressed_buttons & bit) {
+		if (pressed_buttons == BOTH_BUTTONS && !chord_handled) {
+			/* Check elapsed time too, in case the timer callback was delayed. */
+			emit(k_uptime_get() - chord_started >= HOLD_MS ? DESK_HUB_EVENT_BACK
+								       : DESK_HUB_EVENT_SELECT);
+			chord_handled = true;
+		} else if (!chord) {
+			emit(bit == BIT(DESK_HUB_BUTTON_LEFT) ? DESK_HUB_EVENT_SHORT_LEFT
+							      : DESK_HUB_EVENT_SHORT_RIGHT);
+		}
+		pressed_buttons &= ~bit;
+		k_timer_stop(&hold_timer);
+		/* Swallow trailing releases/represses until the whole chord is released. */
+		if (!pressed_buttons) {
+			chord = false;
+			chord_handled = false;
+		}
 	}
 	k_spin_unlock(&button_lock, key);
-
-	if (publish) {
-		publish_event(DESK_HUB_EVENT_LONG_RIGHT);
-	}
 }
 
-K_WORK_DELAYABLE_DEFINE(left_hold_work, left_long_press);
-K_WORK_DELAYABLE_DEFINE(right_hold_work, right_long_press);
+INPUT_CALLBACK_DEFINE(NULL, button_event, NULL);
 
 void desk_hub_button_state(enum desk_hub_button button, bool pressed)
 {
-	struct button_state *state;
-	struct k_work_delayable *hold_work;
-	enum desk_hub_event short_event;
-	bool publish_short = false;
-	k_spinlock_key_t key;
-
 	if (button != DESK_HUB_BUTTON_LEFT && button != DESK_HUB_BUTTON_RIGHT) {
 		return;
 	}
+	(void)input_report_key(NULL,
+			       button == DESK_HUB_BUTTON_LEFT
+				       ? DT_PROP_BY_IDX(BUTTONS_NODE, input_codes, 0)
+				       : DT_PROP_BY_IDX(BUTTONS_NODE, input_codes, 1),
+			       pressed, true, K_NO_WAIT);
+}
 
-	state = &buttons[button];
-	hold_work = button == DESK_HUB_BUTTON_LEFT ? &left_hold_work : &right_hold_work;
-	short_event = button == DESK_HUB_BUTTON_LEFT ? DESK_HUB_EVENT_SHORT_LEFT
-						     : DESK_HUB_EVENT_SHORT_RIGHT;
-
-	key = k_spin_lock(&button_lock);
-	if (pressed) {
-		if (state->pressed) {
-			k_spin_unlock(&button_lock, key);
-			return;
-		}
-		state->pressed = true;
-		state->long_sent = false;
-		k_spin_unlock(&button_lock, key);
-		(void)k_work_reschedule(hold_work, K_MSEC(LONG_PRESS_MS));
-		return;
+bool desk_hub_button_is_pressed(enum desk_hub_button button)
+{
+	if (button != DESK_HUB_BUTTON_LEFT && button != DESK_HUB_BUTTON_RIGHT) {
+		return false;
 	}
 
-	if (!state->pressed) {
-		k_spin_unlock(&button_lock, key);
-		return;
-	}
-	publish_short = !state->long_sent;
-	state->pressed = false;
-	state->long_sent = false;
+	k_spinlock_key_t key = k_spin_lock(&button_lock);
+	bool pressed = (pressed_buttons & BIT(button)) != 0;
 	k_spin_unlock(&button_lock, key);
-	(void)k_work_cancel_delayable(hold_work);
-
-	if (publish_short) {
-		publish_event(short_event);
-	}
+	return pressed;
 }
 
 int desk_hub_event_get(enum desk_hub_event *event, k_timeout_t timeout)

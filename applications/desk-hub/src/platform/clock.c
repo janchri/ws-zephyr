@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -8,7 +8,33 @@
 #include <time.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/clock.h>
-#include <zephyr/sys/printk.h>
+#include <zephyr/sys/timeutil.h>
+#include <zephyr/logging/log.h>
+#ifdef CONFIG_BOARD_NATIVE_SIM
+#include <native_rtc.h>
+#endif
+#ifdef CONFIG_SOC_ESP32S3
+#include "network.h"
+#endif
+
+LOG_MODULE_REGISTER(desk_hub_clock);
+
+#ifdef CONFIG_SOC_ESP32S3
+static void clock_sync_thread(void *a, void *b, void *c)
+{
+	ARG_UNUSED(a);
+	ARG_UNUSED(b);
+	ARG_UNUSED(c);
+	while (true) {
+		int ret = desk_hub_network_wait_station();
+		if (ret != 0) {
+			LOG_WRN("Clock synchronization failed: %d; retrying", ret);
+		}
+		k_sleep(ret == 0 ? K_HOURS(6) : K_SECONDS(60));
+	}
+}
+K_THREAD_DEFINE(clock_sync_tid, 4096, clock_sync_thread, NULL, NULL, NULL, 8, 0, -1);
+#endif
 
 static int build_month_number(const char *month)
 {
@@ -34,28 +60,41 @@ static int64_t build_time_epoch(void)
 	const int hour = (time[0] - '0') * 10 + time[1] - '0';
 	const int minute = (time[3] - '0') * 10 + time[4] - '0';
 	const int second = (time[6] - '0') * 10 + time[7] - '0';
-	const int adjusted_year = year - (month <= 2);
-	const int era = (adjusted_year >= 0 ? adjusted_year : adjusted_year - 399) / 400;
-	const unsigned year_of_era = adjusted_year - era * 400;
-	const unsigned adjusted_month = month + (month > 2 ? -3 : 9);
-	const unsigned day_of_year = (153 * adjusted_month + 2) / 5 + day - 1;
-	const unsigned day_of_era =
-		year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-	const int64_t days = (int64_t)era * 146097 + day_of_era - 719468;
+	const struct tm utc = {
+		.tm_year = year - 1900,
+		.tm_mon = month - 1,
+		.tm_mday = day,
+		.tm_hour = hour,
+		.tm_min = minute,
+		.tm_sec = second,
+	};
 
-	return days * 86400 + hour * 3600 + minute * 60 + second;
+	return timeutil_timegm64(&utc);
 }
 
 void desk_hub_clock_init(void)
 {
 	struct timespec now;
 
-	if (sys_clock_gettime(SYS_CLOCK_REALTIME, &now) == 0 && now.tv_sec >= 1577836800) {
+#ifdef CONFIG_BOARD_NATIVE_SIM
+	uint32_t nsec;
+	uint64_t sec;
+
+	native_rtc_gettime(RTC_CLOCK_REALTIME, &nsec, &sec);
+	now.tv_sec = (time_t)sec;
+	now.tv_nsec = nsec;
+	if (sys_clock_settime(SYS_CLOCK_REALTIME, &now) == 0) {
+		LOG_INF("Clock initialized from simulator RTC");
 		return;
 	}
-
-	now.tv_sec = build_time_epoch();
-	now.tv_nsec = 0;
-	(void)sys_clock_settime(SYS_CLOCK_REALTIME, &now);
-	printk("Clock initialized from firmware build time\n");
+#endif
+	if (sys_clock_gettime(SYS_CLOCK_REALTIME, &now) != 0 || now.tv_sec < 1577836800) {
+		now.tv_sec = build_time_epoch();
+		now.tv_nsec = 0;
+		(void)sys_clock_settime(SYS_CLOCK_REALTIME, &now);
+		LOG_INF("Clock initialized from firmware build time");
+	}
+#ifdef CONFIG_SOC_ESP32S3
+	k_thread_start(clock_sync_tid);
+#endif
 }

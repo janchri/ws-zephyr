@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 """One Sphinx project for ws-zephyr, with a shared traceability vocabulary."""
 

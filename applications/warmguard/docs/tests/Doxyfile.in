@@ -1,4 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
+
 PROJECT_NAME = "@DOXY_DOC@"
 OUTPUT_DIRECTORY = "@DOXY_OUT@"
 INPUT = "@ZDOCS_PROJECT_BASE@/applications/warmguard/tests/main.c"

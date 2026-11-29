@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 """Aggregate component-owned guides without storing content in doc/."""
 

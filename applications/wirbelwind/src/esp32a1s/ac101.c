@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -100,8 +100,8 @@ int ac101_init(void)
 		{MOD_CLK_ENA, 0x800c},
 		{MOD_RST_CTRL, 0x800c},
 		{I2S_SR_CTRL, I2S_SR_44100},
-		{I2S1LCK_CTRL,
-		 I2S1LCK_SLAVE | I2S1LCK_BCLK_8 | I2S1LCK_LRCK_32 | I2S1LCK_16BIT | I2S1LCK_FMT_I2S},
+		{I2S1LCK_CTRL, I2S1LCK_SLAVE | I2S1LCK_BCLK_8 | I2S1LCK_LRCK_32 | I2S1LCK_16BIT |
+				       I2S1LCK_FMT_I2S},
 		{I2S1_SDOUT_CTRL, 0xc000},
 		{I2S1_SDIN_CTRL, 0xc000},
 		{I2S1_MXR_SRC, 0x2200},

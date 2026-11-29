@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -23,8 +23,7 @@ struct read_ctx {
 	bool found;
 };
 
-static int read_cb(const char *key, size_t len, settings_read_cb read_cb, void *cb_arg,
-		   void *param)
+static int read_cb(const char *key, size_t len, settings_read_cb read_cb, void *cb_arg, void *param)
 {
 	struct read_ctx *ctx = param;
 

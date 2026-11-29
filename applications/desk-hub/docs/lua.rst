@@ -1,0 +1,103 @@
+Writing an app
+--------------
+
+.. code-block:: lua
+
+   -- Name: My Clock
+   return {
+     interval = 1000,
+     render = function(event)
+       local now = hub.clock()
+       return {
+         {text = now.time, x = 20, y = 80, scale = 3},
+         {text = now.date .. " UTC", x = 20, y = 130}
+       }
+     end
+   }
+
+The first line supplies the menu name. The website manages it through its name
+field. Each source returns a table with ``render(event)`` and optional
+``interval`` in milliseconds (clamped to 50–60000, default 1000).
+The callback receives ``tick``, ``left``, ``right``, or ``select`` and returns
+an ordered array of widgets. Its first invocation can be ``tick`` or input.
+Lua locals retain state until the app exits. Every launch starts a fresh VM
+from a source snapshot; saving an active app does not mutate that VM.
+**Save & run** restarts it with the new source.
+
+Widgets:
+
+* Label: ``{text="Hello", x=20, y=20, scale=2, width=360}``.
+  Scale 1/2/3 selects 14/18/24 px fonts. Maximum 256 bytes of text; set
+  ``align="center"`` to center text within its width.
+* Rectangle: ``{type="rect", x=10, y=60, width=100, height=2}``. Set
+  ``inverse=1`` to make it white.
+* Circle outline: ``{type="circle", x=100, y=60, radius=20, border_width=2,
+  border_color="white"}``. Position is the top-left of the circle bounds.
+  Set ``bg_color`` to ``"black"`` or ``"white"`` to fill its interior.
+* Grid: ``{type="grid", x=0, y=32, cols=100, rows=60, scale=4, cells=bytes}``.
+  A row-major string uses ``1`` for black and other bytes for white.
+  At most one grid is supported. Its pixel dimensions must fit 400 × 312.
+
+Coordinates are relative to the app area. ``inverse=1`` selects white label
+text or a white rectangle. Widgets retain LVGL objects by their array position
+and type; keep ordering stable to avoid unnecessary recreation. Grid updates
+currently redraw the grid; labels update only when text changes.
+
+Available generic Lua services:
+
+* ``hub.width``, ``hub.height``: app-area dimensions.
+* ``hub.clock()``: ``time``, ``date``, ``hour``, ``minute``, ``second``,
+  ``year``, ``month``, and ``day`` in UTC.
+  The simulator starts from its host clock. On the ESP32, the clock starts at
+  firmware build time and synchronizes with SNTP after Wi-Fi connects; failed
+  attempts are retried in the background.
+* Lua's standard ``math.random`` for app randomness.
+* On ESP32-S3 and native_sim, ``hub.http.get(url)`` starts one asynchronous HTTPS GET and
+  returns a request ID. Poll it with ``hub.http.poll(id)``; this returns
+  ``nil`` while pending, then ``{status=..., body=...}`` on completion or
+  ``{error=...}`` on transport failure. Only one request can run at a time.
+  URLs must use HTTPS and the default port. Responses are limited to 32768
+  bytes. ``hub.http.json_decode(body)`` converts JSON objects and arrays to
+  Lua tables (JSON ``null`` becomes ``nil``; nesting is limited to 16 levels).
+  On ESP32-S3, Wi-Fi must be enabled and connected. DNS, TLS, and HTTP use
+  Zephyr's socket and HTTP client APIs. native_sim uses Zephyr's host socket
+  offload driver. The simulator's Settings app can enable or disable network
+  access for new requests and the web interface; it does not change the host's
+  network connection.
+  The initial TLS trust store contains ISRG Root X1, which covers OpenLigaDB.
+
+The Bundesliga example discovers the current matchday, then refreshes that
+specific matchday every 30 seconds. It automatically cycles through estimated
+live matches, or the whole matchday if none are live. Left and Right browse the
+whole matchday; after 10 seconds without input, automatic rotation resumes. A ``~`` before
+the match time indicates an estimate from the UTC kickoff, including an assumed
+15-minute half-time; it is not an official match clock. Scores and goals depend
+on OpenLigaDB updates, and unknown scores are displayed as ``- : -``.
+The built-in fonts lack German umlauts, so the tracker displays names such as
+``Köln`` as ``Koeln``.
+
+Calendar calculations, Conway's Life rules, patterns and presentation live in
+the editable Lua examples. Firmware C contains no app domain models.
+
+The system clock starts at firmware build time when unset. Lua clock values use UTC.
+
+Limits and recovery
+-------------------
+
+Eight slots accept up to 4096 source bytes each, but NVS needs space for
+metadata in each flash sector, so a source close to that limit can fail to
+save. The Lua VM has a dedicated
+256 KiB heap, a 100000-instruction budget per callback, and at most 80 widgets.
+Lua C-call/parser and string-pattern recursion limits are reduced to 32 for the
+embedded thread stack. LVGL has a separate 128 KiB widget heap.
+Base, table, string and math libraries are available. Filesystem, raw network,
+OS, debug, coroutine, dynamic loading, metatable creation and protected-call
+APIs are not exposed. Source-only loading rejects Lua bytecode.
+Instruction hooks bound Lua execution; bounded native capability operations
+run outside that instruction count. These limits are fault containment, not a
+security boundary for hostile code.
+
+Invalid source may be saved for later editing. Launch errors appear on the
+device and in the website. Hold L+R to return, or launch a corrected app from
+the website. Deleting or editing an active slot takes effect on its next launch.
+There is no boot auto-launch of user code.

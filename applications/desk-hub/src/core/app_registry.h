@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -27,7 +27,7 @@ struct desk_hub_app {
  *
  * Use once in the app's controller source file. The selector discovers the
  * registration through Zephyr's iterable section. Registration symbols sort
- * lexically and define tile order.
+ * lexically and define the order of system apps after the occupied Lua slots.
  * @param symbol Unique C identifier; determines the app's position in the menu.
  * @param app_name Display name string with static lifetime.
  * @param app_run Main-thread on_run callback returning 0 or negative errno.

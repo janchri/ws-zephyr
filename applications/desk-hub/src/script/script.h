@@ -1,0 +1,27 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#ifndef DESK_HUB_SCRIPT_H_
+#define DESK_HUB_SCRIPT_H_
+#include <stddef.h>
+#include <stdbool.h>
+/**
+ * @brief Load a slot snapshot and run its Lua callbacks on the UI thread.
+ * @param slot Zero-based persistent slot number.
+ * @return Zero on Back or relaunch, or negative errno on load or execution failure.
+ * A Lua error stays on screen until Back or another launch.
+ */
+int script_run(unsigned slot);
+/** @brief Queue a valid slot for the UI thread. The latest request wins. */
+void script_request_launch(unsigned slot);
+/** @brief Consume a requested app slot, or return -1. UI thread only. */
+int script_take_launch(void);
+/** @brief Return whether a website launch is waiting. Thread safe. */
+bool script_launch_pending(void);
+/** @brief Copy the runtime status as NUL-terminated text when capacity is positive.
+ *  Starting a new Lua state clears the previous error. Safe to call from HTTP handlers. */
+void script_get_error(char *error, size_t capacity);
+#endif

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -16,7 +16,7 @@ LOG_MODULE_REGISTER(wifi, CONFIG_LOG_DEFAULT_LEVEL);
 
 #define CONFIG_APPLICATION_WIFI_INIT_PRIORITY 91
 
-#define RECONNECT_DELAY K_SECONDS(5)
+#define RECONNECT_DELAY     K_SECONDS(5)
 #define NET_EVENT_WIFI_MASK (NET_EVENT_WIFI_CONNECT_RESULT | NET_EVENT_WIFI_DISCONNECT_RESULT)
 
 static struct net_if *sta_iface;
@@ -41,8 +41,8 @@ static void wifi_event_handler(struct net_mgmt_event_callback *cb, uint64_t mgmt
 	case NET_EVENT_WIFI_DISCONNECT_RESULT: {
 		LOG_INF("Disconnected from %s", CONFIG_WIFI_SSID);
 
-        k_work_cancel_delayable(&reconnect_work);
-        k_work_schedule(&reconnect_work, RECONNECT_DELAY);
+		k_work_cancel_delayable(&reconnect_work);
+		k_work_schedule(&reconnect_work, RECONNECT_DELAY);
 		break;
 	}
 	default:
@@ -50,8 +50,9 @@ static void wifi_event_handler(struct net_mgmt_event_callback *cb, uint64_t mgmt
 	}
 }
 
-static void reconnect_work_fn(struct k_work *work) {
-    connect_to_wifi();
+static void reconnect_work_fn(struct k_work *work)
+{
+	connect_to_wifi();
 }
 
 static int connect_to_wifi(void)

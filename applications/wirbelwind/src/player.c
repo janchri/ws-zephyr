@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2025 Christoph Jans <jans.christoph@gmail.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -116,8 +116,8 @@ static int decode_frame(int16_t *pcm_out, mp3dec_frame_info_t *info)
 			return 0;
 		}
 
-		samples = mp3dec_decode_frame(&mp3d, &inbuf[in_pos], in_len - in_pos, pcm_out,
-					      info);
+		samples =
+			mp3dec_decode_frame(&mp3d, &inbuf[in_pos], in_len - in_pos, pcm_out, info);
 		if (info->frame_bytes == 0) {
 			/* No frame in the buffer: get more data or give up */
 			if (eof) {
