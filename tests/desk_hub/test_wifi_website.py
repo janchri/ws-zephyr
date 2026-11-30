@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise the actual website with mocked device responses in headless Chromium."""
 
-import json
 import shutil
 import subprocess
 import tempfile
@@ -16,10 +15,7 @@ CHROMIUM = shutil.which('chromium')
 @unittest.skipUnless(CHROMIUM, 'Chromium is required for website interaction checks')
 class WifiWebsiteTests(unittest.TestCase):
     def browser(self, supported):
-        html = (ROOT / 'applications/desk-hub/web/index.html').read_text()
-        html = html.replace(
-            '/* EXAMPLES */', json.dumps({'Desk Clock': '-- Name: Clock\nreturn {}'})
-        )
+        html = (ROOT / 'applications/desk-hub/data/index.html').read_text()
         mock = r'''
 const calls=[];
 let scanningReads=0, failConnect=true;
@@ -32,6 +28,8 @@ window.fetch=async(path,options={})=>{
  calls.push({path,...options});
  let result='',status=200;
  if(path==='/api/device')result={wifi:SUPPORTED,firmware:false};
+ else if(path==='/api/templates')result=[{name:'Desk Clock',file:'clock.lua'}];
+ else if(path==='/api/templates/clock.lua')result='-- Name: Clock\nreturn {}';
  else if(path==='/api/wifi'){
    result={...state,scanning:scanningReads-->0};
  }else if(path==='/api/wifi/scan'){scanningReads=1;status=202;result='Scan started'}

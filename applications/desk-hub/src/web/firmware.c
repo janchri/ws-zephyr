@@ -220,7 +220,7 @@ static int firmware_handler(struct http_client_ctx *client, enum http_transactio
 		}
 		if (upload && !failed) {
 			if (!boot_is_img_confirmed() ||
-			    mcuboot_swap_type() != BOOT_SWAP_TYPE_NONE) {
+			    mcuboot_swap_type_multi(0) != BOOT_SWAP_TYPE_NONE) {
 				reject(409, "Keep or revert the current firmware before uploading "
 					    "another image");
 			} else if (expected < HEADER_SIZE || expected > MAX_UPLOAD) {
@@ -245,7 +245,7 @@ static int firmware_handler(struct http_client_ctx *client, enum http_transactio
 				ret = validate_uploaded_image();
 			}
 			if (!ret) {
-				ret = boot_request_upgrade(BOOT_UPGRADE_TEST);
+				ret = boot_request_upgrade_multi(0, BOOT_UPGRADE_TEST);
 			}
 			if (ret) {
 				LOG_ERR("Firmware staging: %d", ret);
@@ -258,7 +258,7 @@ static int firmware_handler(struct http_client_ctx *client, enum http_transactio
 			}
 		}
 	} else if (!failed && client->method == HTTP_GET && !strcmp(path, "/api/firmware")) {
-		int swap = mcuboot_swap_type();
+		int swap = mcuboot_swap_type_multi(0);
 		const char *next = swap == BOOT_SWAP_TYPE_TEST     ? "test"
 				   : swap == BOOT_SWAP_TYPE_REVERT ? "revert"
 				   : swap == BOOT_SWAP_TYPE_NONE   ? "normal"
@@ -272,9 +272,9 @@ static int firmware_handler(struct http_client_ctx *client, enum http_transactio
 		goto respond;
 	} else if (!failed && client->method == HTTP_POST &&
 		   !strcmp(path, "/api/firmware/confirm")) {
-		if (mcuboot_swap_type() == BOOT_SWAP_TYPE_TEST) {
+		if (mcuboot_swap_type_multi(0) == BOOT_SWAP_TYPE_TEST) {
 			reject(409, "Restart into the staged firmware before confirming it");
-		} else if (boot_write_img_confirmed()) {
+		} else if (boot_write_img_confirmed_multi(0)) {
 			reject(500, "Firmware confirmation failed");
 		} else {
 			message = "Firmware confirmed. It will be kept after restart.";

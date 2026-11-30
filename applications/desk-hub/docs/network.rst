@@ -38,7 +38,7 @@ address printed in the serial log to open the website in STA mode. Wi-Fi
 controls are unavailable in the simulator and never access the host's Wi-Fi.
 Old ``/wifi`` bookmarks redirect to the integrated Settings tab.
 
-Credentials and app sources persist through Zephyr Settings/NVS in the storage
+Credentials persist through Zephyr Settings/NVS in the storage
 partition. A website-selected network is tried before optional firmware defaults
 and other saved profiles. ``wifi.conf`` remains ignored by Git:
 

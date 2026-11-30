@@ -12,6 +12,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -97,7 +98,7 @@ class ScriptIntegrationTests(unittest.TestCase):
         self.fail(f'Expected {fragment!r}, received {error!r}')
 
     def test_examples_run_and_faults_recover(self):
-        examples = ROOT / 'applications/desk-hub/examples'
+        examples = ROOT / 'applications/desk-hub/data/templates'
         # Calendar exercises persistent labels; Conway exercises the native grid/model.
         for name in ['clock', 'calendar', 'conway']:
             with self.subTest(example=name):
@@ -177,7 +178,7 @@ end }
         self.process.wait(timeout=5)
         self.start(ratio=20)
         try:
-            source = (ROOT / 'applications/desk-hub/examples/conway.lua').read_text()
+            source = (ROOT / 'applications/desk-hub/data/templates/conway.lua').read_text()
             original = (
                 'return {interval=100,render=function(event) update(event); return view() end}'
             )
@@ -225,10 +226,18 @@ end }
         self.process.wait(timeout=5)
         self.start()
         self.assertEqual(self.request('/api/apps/7'), (200, source))
-        self.assertEqual(self.request('/api/apps/7', 'PUT', 'x' * 4097)[0], 413)
-        self.assertEqual(self.request('/api/apps/7'), (200, source))
+        large = '-- Name: Large\n' + 'x' * (16384 - len('-- Name: Large\n'))
+        self.assertEqual(self.request('/api/apps/7', 'PUT', large)[0], 200)
+        self.assertEqual(self.request('/api/apps/7'), (200, large))
+        self.process.terminate()
+        self.process.wait(timeout=5)
+        self.start()
+        self.assertEqual(self.request('/api/apps/7'), (200, large))
+        self.assertTrue((Path(self.directory.name) / 'flash.bin').is_file())
+        self.assertEqual(self.request('/api/apps/7', 'PUT', 'x' * 16385)[0], 413)
+        self.assertEqual(self.request('/api/apps/7'), (200, large))
         self.assertEqual(self.request('/api/apps/7', 'PUT', b'a\0b')[0], 400)
-        self.assertEqual(self.request('/api/apps/7'), (200, source))
+        self.assertEqual(self.request('/api/apps/7'), (200, large))
         self.assertEqual(self.request('/api/apps/7', 'DELETE', '')[0], 200)
         self.assertEqual(self.request('/api/apps/7')[0], 404)
         self.assertEqual(self.request('/api/run/7', 'POST', '')[0], 404)
@@ -247,11 +256,173 @@ end }
         self.assertEqual(self.request('/api/wifi/scan', 'POST', '', trusted=False)[0], 403)
         self.assertEqual(self.request('/api/wifi/scan', 'POST', '')[0], 501)
         self.assertEqual(self.request('/api/wifi/connect', 'POST', 'ssid=Guest')[0], 501)
-        self.assertIn('-- Name: My Calendar', html)
-        self.assertNotIn('/* EXAMPLES */', html)
+        self.assertNotIn('-- Name: My Calendar', html)
+        templates = json.loads(self.request('/api/templates')[1])
+        self.assertIn({'name': 'My Calendar', 'file': 'calendar.lua'}, templates)
+        status, source = self.request('/api/templates/calendar.lua')
+        self.assertEqual(status, 200)
+        self.assertTrue(source.startswith('-- Name: My Calendar'))
+        self.assertIn(self.request('/api/templates/../WEB/index.html')[0], (400, 404))
         self.assertEqual(self.request('/api/apps/6', 'PUT', 'return {}', trusted=False)[0], 403)
         self.assertEqual(self.request('/api/apps/6', 'DELETE', '', trusted=False)[0], 403)
         self.assertEqual(self.request('/api/run/0', 'POST', '', trusted=False)[0], 403)
+
+    def _edit_storage(self, edit):
+        from littlefs import LittleFS, UserContext
+
+        image = Path(self.directory.name) / 'flash.bin'
+        data = bytearray(image.read_bytes())
+        offset, size = 0x420000, 0xB90000
+        context = UserContext(buffer=data[offset : offset + size])
+        fs = LittleFS(
+            context=context,
+            mount=False,
+            block_size=4096,
+            block_count=size // 4096,
+            read_size=16,
+            prog_size=16,
+            cache_size=64,
+            lookahead_size=32,
+            block_cycles=512,
+        )
+        fs.mount()
+        edit(fs)
+        fs.unmount()
+        data[offset : offset + size] = context.buffer
+        image.write_bytes(data)
+
+    def test_interrupted_write_recovers_previous_app(self):
+        try:
+            import littlefs  # noqa: F401
+        except ImportError:
+            self.skipTest('littlefs-python required')
+        old = '-- Name: Recovery\nreturn {render=function() return {} end}'
+        self.assertEqual(self.request('/api/apps/6', 'PUT', old)[0], 200)
+        self.process.terminate()
+        self.process.wait(timeout=5)
+
+        def interrupt(fs):
+            fs.rename('/APPS/APP6.LUA', '/APPS/APP6.BAK')
+            with fs.open('/APPS/APP6.TMP', 'w') as f:
+                f.write('incomplete update')
+
+        self._edit_storage(interrupt)
+        self.start()
+        self.assertEqual(self.request('/api/apps/6'), (200, old))
+        self.assertEqual(self.request('/api/apps/6', 'DELETE', '')[0], 200)
+
+    def test_website_and_template_are_read_from_storage(self):
+        try:
+            import littlefs  # noqa: F401
+        except ImportError:
+            self.skipTest('littlefs-python required')
+        self.process.terminate()
+        self.process.wait(timeout=5)
+        source = '-- Name: Flash Template\nreturn {render=function() return {} end}'
+
+        def update(fs):
+            with fs.open('/templates/clock.lua', 'w') as f:
+                f.write(source)
+            with fs.open('/index.html', 'w') as f:
+                f.write('<html>Flash website marker</html>')
+
+        self._edit_storage(update)
+        self.start()
+        self.assertEqual(self.request('/api/templates/clock.lua'), (200, source))
+        self.assertIn(
+            {'name': 'Flash Template', 'file': 'clock.lua'},
+            json.loads(self.request('/api/templates')[1]),
+        )
+        self.assertEqual(self.request('/'), (200, '<html>Flash website marker</html>'))
+        self.process.terminate()
+        self.process.wait(timeout=5)
+        root = ROOT / 'applications/desk-hub/data'
+
+        def restore(fs):
+            with fs.open('/templates/clock.lua', 'w') as f:
+                f.write((root / 'templates/clock.lua').read_text())
+            with fs.open('/index.html', 'w') as f:
+                f.write((root / 'index.html').read_text())
+
+        self._edit_storage(restore)
+        self.start()
+
+    def test_esp32_storage_image_mounts_in_simulator(self):
+        try:
+            from littlefs import LittleFS, UserContext
+        except ImportError:
+            self.skipTest('littlefs-python required')
+        self.process.terminate()
+        self.process.wait(timeout=5)
+        flash = Path(self.directory.name) / 'flash.bin'
+        original = flash.read_bytes()
+        image = Path(self.directory.name) / 'esp-storage.img'
+        tool = ROOT / 'applications/desk-hub/tools/prepare_storage.py'
+        try:
+            subprocess.run(
+                [os.sys.executable, str(tool), str(image)], check=True, stdout=subprocess.DEVNULL
+            )
+            context = UserContext(buffer=bytearray(image.read_bytes()))
+            fs = LittleFS(
+                context=context,
+                mount=False,
+                block_size=4096,
+                block_count=0xB90000 // 4096,
+                read_size=16,
+                prog_size=16,
+                cache_size=64,
+                lookahead_size=32,
+                block_cycles=512,
+            )
+            fs.mount()
+            with fs.open('/index.html', 'w') as f:
+                f.write('<html>ESP storage image</html>')
+            with fs.open('/.assets-ready', 'w'):
+                pass
+            fs.unmount()
+            data = bytearray(original)
+            data[0x420000:0xFB0000] = context.buffer
+            flash.write_bytes(data)
+            self.start()
+            self.assertEqual(self.request('/'), (200, '<html>ESP storage image</html>'))
+            self.assertEqual(self.request('/api/templates/clock.lua')[0], 200)
+        finally:
+            if self.process.poll() is None:
+                self.process.terminate()
+                self.process.wait(timeout=5)
+            flash.write_bytes(original)
+            self.start()
+
+    def test_unknown_filesystem_is_not_formatted(self):
+        self.process.terminate()
+        self.process.wait(timeout=5)
+        image = Path(self.directory.name) / 'flash.bin'
+        original = image.read_bytes()
+        corrupt = bytearray(original)
+        corrupt[0x420000:0xFB0000] = bytes(0xB90000)
+        image.write_bytes(corrupt)
+        try:
+            self.start()
+            self.assertEqual(self.request('/api/apps')[0], 503)
+            self.process.terminate()
+            self.process.wait(timeout=5)
+            self.assertEqual(image.read_bytes()[0x420000:0xFB0000], bytes(0xB90000))
+        finally:
+            if self.process.poll() is None:
+                self.process.terminate()
+                self.process.wait(timeout=5)
+            image.write_bytes(original)
+            self.start()
+
+    def test_website_and_app_save_can_share_storage(self):
+        source = '-- Name: Concurrent\nreturn {render=function() return {} end}'
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for _ in range(10):
+                page = pool.submit(self.request, '/')
+                save = pool.submit(self.request, '/api/apps/5', 'PUT', source)
+                self.assertEqual(page.result()[0], 200)
+                self.assertEqual(save.result()[0], 200)
+        self.assertEqual(self.request('/api/apps/5'), (200, source))
 
 
 if __name__ == '__main__':

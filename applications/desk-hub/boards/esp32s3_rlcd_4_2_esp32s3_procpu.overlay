@@ -20,3 +20,9 @@
 	 */
 	remap-value = <0x00>;
 };
+
+#include "flash-layout.dtsi"
+
+&sdhc {
+	status = "disabled";
+};

@@ -9,7 +9,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #define SCRIPT_SLOTS      8
-#define SCRIPT_SOURCE_MAX 4096
+#define SCRIPT_SOURCE_MAX 16384
 #define SCRIPT_NAME_MAX   40
 
 /** @brief Menu metadata for one persistent slot. The array index is the slot ID. */
@@ -36,4 +36,6 @@ unsigned script_store_list(struct script_slot_info slots[SCRIPT_SLOTS]);
 bool script_store_contains(unsigned slot);
 /** @brief Read the current revision without copying slot names. */
 unsigned script_store_revision(void);
+/** @brief Whether app storage was mounted successfully at startup. */
+bool script_store_available(void);
 #endif

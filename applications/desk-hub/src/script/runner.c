@@ -122,6 +122,16 @@ static int clock_source(lua_State *L)
 	return 1;
 }
 
+static int buttons_source(lua_State *L)
+{
+	lua_newtable(L);
+	lua_pushboolean(L, desk_hub_button_is_pressed(DESK_HUB_BUTTON_LEFT));
+	lua_setfield(L, -2, "left");
+	lua_pushboolean(L, desk_hub_button_is_pressed(DESK_HUB_BUTTON_RIGHT));
+	lua_setfield(L, -2, "right");
+	return 1;
+}
+
 static void open_app_environment(lua_State *L)
 {
 	luaL_requiref(L, "_G", luaopen_base, 1);
@@ -139,7 +149,8 @@ static void open_app_environment(lua_State *L)
 		lua_setglobal(L, removed[i]);
 	}
 	lua_newtable(L);
-	const luaL_Reg functions[] = {{"clock", clock_source}, {NULL, NULL}};
+	const luaL_Reg functions[] = {
+		{"clock", clock_source}, {"buttons", buttons_source}, {NULL, NULL}};
 	luaL_setfuncs(L, functions, 0);
 #ifdef CONFIG_HTTP_CLIENT
 	script_http_register(L);

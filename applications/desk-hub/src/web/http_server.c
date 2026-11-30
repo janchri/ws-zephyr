@@ -5,8 +5,8 @@
  */
 
 #include "web.h"
-#include "website.h"
 #include "store.h"
+#include "script_memory.h"
 #include "network.h"
 #include <string.h>
 #include <strings.h>
@@ -47,8 +47,8 @@ HTTP_RESOURCE_DEFINE(desk_hub_setup_page, desk_hub_setup_http, "/wifi", &setup_p
 
 /* The root and API resources share buffers. Release their owner on completion or abort. */
 static struct http_client_ctx *web_owner;
-static char request_body[SCRIPT_SOURCE_MAX + 1];
-static char reply[WEB_RESPONSE_MAX];
+static char request_body[SCRIPT_SOURCE_MAX + 1] SCRIPT_RAM;
+static char reply[WEB_RESPONSE_MAX] SCRIPT_RAM;
 static size_t request_length;
 static bool overflow;
 static bool trusted;
@@ -104,18 +104,6 @@ static int handler(struct http_client_ctx *client, enum http_transaction_status 
 			     : client->method == HTTP_PUT    ? "PUT"
 			     : client->method == HTTP_DELETE ? "DELETE"
 							     : "POST";
-	if (client->method == HTTP_GET &&
-	    (!strcmp((const char *)client->url_buffer, "/") ||
-	     !strcmp((const char *)client->url_buffer, "/index.html"))) {
-		response_headers[0].value = "text/html; charset=utf-8";
-		response->headers = response_headers;
-		response->header_count = ARRAY_SIZE(response_headers);
-		response->status = HTTP_200_OK;
-		response->body = (const uint8_t *)website;
-		response->body_len = sizeof(website) - 1;
-		response->final_chunk = true;
-		return 0;
-	}
 	const char *type;
 	int code;
 	if (client->method != HTTP_GET && !trusted) {
@@ -142,11 +130,11 @@ static int handler(struct http_client_ctx *client, enum http_transaction_status 
 	response->final_chunk = true;
 	return 0;
 }
-static struct http_resource_detail_dynamic root_detail = {
-	.common = {.type = HTTP_RESOURCE_TYPE_DYNAMIC,
+static struct http_resource_detail_static_fs root_detail = {
+	.common = {.type = HTTP_RESOURCE_TYPE_STATIC_FS,
 		   .bitmask_of_supported_http_methods = BIT(HTTP_GET),
 		   .content_type = "text/html; charset=utf-8"},
-	.cb = handler};
+	.fs_path = "/data"};
 static struct http_resource_detail_dynamic api_detail = {
 	.common = {.type = HTTP_RESOURCE_TYPE_DYNAMIC,
 		   .bitmask_of_supported_http_methods =

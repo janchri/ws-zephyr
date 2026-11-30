@@ -82,10 +82,11 @@ static void update_label(lua_State *L, int index, lv_obj_t *obj, bool inverse)
 	lv_obj_set_style_text_color(obj, inverse ? lv_color_white() : lv_color_black(), 0);
 	lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, 0);
 	lua_getfield(L, index, "align");
+	const char *align = luaL_optstring(L, -1, "left");
 	lv_obj_set_style_text_align(obj,
-				    !strcmp(luaL_optstring(L, -1, "left"), "center")
-					    ? LV_TEXT_ALIGN_CENTER
-					    : LV_TEXT_ALIGN_LEFT,
+				    !strcmp(align, "center")  ? LV_TEXT_ALIGN_CENTER
+				    : !strcmp(align, "right") ? LV_TEXT_ALIGN_RIGHT
+							      : LV_TEXT_ALIGN_LEFT,
 				    0);
 	lua_pop(L, 1);
 	lv_obj_set_width(obj, field(L, index, "width", 400, 1, 400));
