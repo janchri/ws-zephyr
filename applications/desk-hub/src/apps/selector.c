@@ -55,6 +55,9 @@ static void draw_menu(const struct menu *menu)
 				   : desk_hub_app_at(menu->selected - menu->scripts)->name;
 
 	app_ui_clear(false);
+	if (!script_store_available()) {
+		app_ui_text(8, 8, "APP CARD UNAVAILABLE - RESTART AFTER INSERT", 1, true);
+	}
 	if (menu->total > 1) {
 		app_ui_rect(4, 116, peek - 8, 96, true);
 		app_ui_rect(width - peek + 4, 116, peek - 8, 96, true);

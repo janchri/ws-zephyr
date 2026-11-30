@@ -80,7 +80,7 @@ local retained=app.render("tick")
 assert(#retained>2 and retained[#retained].text=="UPDATE FAILED", "retain data on error")
 '''
         subprocess.run(
-            [LUA, '-', str(ROOT / 'applications/desk-hub/examples/bundesliga.lua')],
+            [LUA, '-', str(ROOT / 'applications/desk-hub/data/templates/bundesliga.lua')],
             input=script,
             text=True,
             check=True,
@@ -106,7 +106,7 @@ assert(v[2].text=="Freiburg" and v[5].text=="2 : 2", "fresh score")
 assert(#calls==2, "no individual match requests")
 '''
         subprocess.run(
-            [LUA, '-', str(ROOT / 'applications/desk-hub/examples/bundesliga.lua')],
+            [LUA, '-', str(ROOT / 'applications/desk-hub/data/templates/bundesliga.lua')],
             input=script,
             text=True,
             check=True,

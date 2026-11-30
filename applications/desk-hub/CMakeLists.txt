@@ -29,16 +29,20 @@ target_sources(app PRIVATE
 )
 
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/generated)
-file(GLOB LUA_EXAMPLES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/examples/*.lua)
-add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/website.h
-  COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_web.py
-    ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/generated/website.h
-  DEPENDS web/index.html tools/embed_web.py ${LUA_EXAMPLES})
-add_custom_target(desk_hub_website DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/generated/website.h)
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/index.html
+  COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/prepare_web.py
+    ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/generated/index.html
+  DEPENDS data/index.html tools/prepare_web.py)
+add_custom_target(desk_hub_website DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/generated/index.html)
 add_dependencies(app desk_hub_website)
 if(CONFIG_BOARD_NATIVE_SIM)
   target_link_options(native_simulator INTERFACE -pthread)
-  target_sources(app PRIVATE src/platform/native_network.c src/platform/native_platform.c)
+  target_sources(app PRIVATE src/platform/native_network.c src/platform/native_platform.c
+    src/platform/native_disk.c)
+  target_sources(native_simulator INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src/platform/native_disk_host.c)
+  target_compile_definitions(app PRIVATE
+    DESK_HUB_WEBSITE_PATH="${CMAKE_CURRENT_BINARY_DIR}/generated/index.html"
+    DESK_HUB_TEMPLATES_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/templates")
   target_compile_definitions(app PRIVATE DESK_HUB_WEB_PORT=8080 DESK_HUB_WEB_HOST=\"127.0.0.1\")
 endif()
 target_sources_ifdef(CONFIG_DESK_HUB_EMULATOR app PRIVATE src/platform/emulator.c)

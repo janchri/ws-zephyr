@@ -30,14 +30,15 @@ A website launch follows four steps.
    ``scene.c`` applies the returned widget list to the LVGL tree.
 
 The store serializes saves and publishes a revision after each successful
-change. The selector uses that revision to refresh its menu. Both targets use
-Zephyr settings under ``desk_apps/<slot>``; the simulator uses file-backed
-emulated flash. The board accepts
-up to four HTTP clients, serializes settings request bodies and permits one
-firmware upload at a time.
+change. Apps, the website and templates live in the LittleFS partition mounted
+at ``/data``. Settings remain in a separate NVS partition. The simulator uses
+separate partitions of ``flash.bin`` and seeds assets on its first start.
+Old NVS app slots are copied once to empty LittleFS slots and left in NVS.
+The board accepts up to four HTTP clients and one firmware upload at a time.
 
-``web/index.html`` is buildless and has no external assets or dependencies.
-``tools/embed_web.py`` embeds it and the Lua examples at build time.
+``data/index.html`` and ``data/templates`` are packaged into a separate flash
+image by ``tools/prepare_storage.py``. Provisioning that image replaces all
+files in the storage partition, including saved apps.
 Lua 5.5.1 comes from the ``janchri/lua`` fork of the upstream ``lua/lua``
 repository, pinned in ``west.yml``. Its ``zephyr/`` directory provides module
 metadata and the Zephyr build integration. The application creates a
@@ -56,6 +57,8 @@ Wi-Fi APIs are available on the board only; writes require ``X-Desk-Hub: 1``:
 The API uses plain Lua source rather than JSON for app bodies:
 
 * ``GET /api/device``: platform capabilities (Wi-Fi configuration availability).
+* ``GET /api/templates``: list available templates as JSON.
+* ``GET /api/templates/<filename>``: read a template's Lua source.
 * ``GET /api/apps``: list all slots as JSON.
 * ``GET /api/apps/<0..7>``: get source, or 404 for an empty slot.
 * ``PUT /api/apps/<0..7>``: save source. ``DELETE`` removes it.

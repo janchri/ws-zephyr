@@ -11,7 +11,121 @@
 #include "platform.h"
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
+#include <zephyr/fs/fs.h>
 #include <zephyr/kernel.h>
+
+#define TEMPLATE_DIR "/data/templates"
+
+static bool template_filename(const char *name)
+{
+	size_t n = strlen(name);
+	if (n <= 4 || n > 63 || strcasecmp(name + n - 4, ".lua")) {
+		return false;
+	}
+	for (size_t i = 0; i < n - 4; ++i) {
+		char c = name[i];
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+		      c == '_' || c == '-')) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static int read_template(const char *name, char *response, size_t capacity)
+{
+	if (!template_filename(name)) {
+		return -EINVAL;
+	}
+	char path[sizeof(TEMPLATE_DIR) + 65];
+	snprintk(path, sizeof(path), TEMPLATE_DIR "/%.63s", name);
+	struct fs_dirent info;
+	int ret = fs_stat(path, &info);
+	if (ret) {
+		return ret;
+	}
+	if (info.type != FS_DIR_ENTRY_FILE || info.size > SCRIPT_SOURCE_MAX ||
+	    info.size >= capacity) {
+		return -EFBIG;
+	}
+	struct fs_file_t file;
+	fs_file_t_init(&file);
+	ret = fs_open(&file, path, FS_O_READ);
+	if (ret) {
+		return ret;
+	}
+	ssize_t n = fs_read(&file, response, info.size);
+	ret = n < 0 ? (int)n : (size_t)n != info.size ? -EIO : 0;
+	if (!ret && memchr(response, 0, info.size)) {
+		ret = -EINVAL;
+	}
+	if (!ret) {
+		response[info.size] = 0;
+	}
+	int close_ret = fs_close(&file);
+	return ret ? ret : close_ret;
+}
+
+static int list_templates(char *response, size_t capacity)
+{
+	struct fs_dir_t dir;
+	struct fs_dirent entry;
+	fs_dir_t_init(&dir);
+	int ret = fs_opendir(&dir, TEMPLATE_DIR);
+	if (ret == -ENOENT) {
+		snprintk(response, capacity, "[]");
+		return 0;
+	}
+	if (ret) {
+		return ret;
+	}
+	size_t pos = 0;
+	response[pos++] = '[';
+	while (!(ret = fs_readdir(&dir, &entry)) && entry.name[0]) {
+		if (entry.type != FS_DIR_ENTRY_FILE || !template_filename(entry.name) ||
+		    entry.size > SCRIPT_SOURCE_MAX) {
+			continue;
+		}
+		char path[sizeof(TEMPLATE_DIR) + 65], header[49] = {0};
+		snprintk(path, sizeof(path), TEMPLATE_DIR "/%.63s", entry.name);
+		struct fs_file_t file;
+		fs_file_t_init(&file);
+		if (fs_open(&file, path, FS_O_READ)) {
+			continue;
+		}
+		ssize_t n = fs_read(&file, header, sizeof(header) - 1);
+		(void)fs_close(&file);
+		if (n < 0) {
+			continue;
+		}
+		char *title = !strncmp(header, "-- Name: ", 9) ? header + 9 : entry.name;
+		size_t length = MIN(strcspn(title, "\r\n"), SCRIPT_NAME_MAX - 1);
+		char label[SCRIPT_NAME_MAX];
+		for (size_t j = 0; j < length; ++j) {
+			unsigned char c = title[j];
+			label[j] = c >= 32 && c < 127 && c != '"' && c != '\\' ? c : '?';
+		}
+		label[length] = 0;
+		int written = snprintk(response + pos, capacity - pos,
+				       "%s{\"name\":\"%s\",\"file\":\"%s\"}", pos > 1 ? "," : "",
+				       label, entry.name);
+		if (written < 0 || (size_t)written >= capacity - pos - 1) {
+			ret = -ENOSPC;
+			break;
+		}
+		pos += written;
+	}
+	int close_ret = fs_closedir(&dir);
+	if (!ret) {
+		ret = close_ret;
+	}
+	if (!ret) {
+		response[pos++] = ']';
+		response[pos] = 0;
+	}
+	return ret;
+}
 
 static int slot_path(const char *path, const char *prefix)
 {
@@ -71,12 +185,40 @@ int web_request(const char *method, const char *path, const char *body, size_t l
 		script_get_error(response, capacity);
 		return 200;
 	}
+	if (!strcmp(method, "GET") && !strncmp(path, "/api/templates", 14)) {
+		if (!script_store_available()) {
+			snprintk(response, capacity, "App storage unavailable");
+			return 503;
+		}
+		int ret;
+		if (!strcmp(path, "/api/templates")) {
+			ret = list_templates(response, capacity);
+			*content_type = "application/json";
+		} else if (path[14] == '/') {
+			ret = read_template(path + 15, response, capacity);
+		} else {
+			return 404;
+		}
+		if (ret) {
+			snprintk(response, capacity, "Template unavailable");
+			return ret == -ENOENT ? 404 : 400;
+		}
+		return 200;
+	}
 	if (!strcmp(method, "GET") && !strcmp(path, "/api/apps")) {
+		if (!script_store_available()) {
+			snprintk(response, capacity, "App storage unavailable");
+			return 503;
+		}
 		*content_type = "application/json";
 		return list_apps(response, capacity);
 	}
 	int slot = slot_path(path, "/api/apps/");
 	if (slot >= 0) {
+		if (!script_store_available()) {
+			snprintk(response, capacity, "App storage unavailable");
+			return 503;
+		}
 		if (!strcmp(method, "GET")) {
 			int ret = script_store_read(slot, response, capacity);
 			if (ret) {
@@ -100,6 +242,10 @@ int web_request(const char *method, const char *path, const char *body, size_t l
 	}
 	slot = slot_path(path, "/api/run/");
 	if (slot >= 0 && !strcmp(method, "POST")) {
+		if (!script_store_available()) {
+			snprintk(response, capacity, "App storage unavailable");
+			return 503;
+		}
 		if (!script_store_contains(slot)) {
 			snprintf(response, capacity, "App not found");
 			return 404;

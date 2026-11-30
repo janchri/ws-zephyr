@@ -10,9 +10,9 @@
 <main>
 <nav role="tablist" aria-label="Desk Hub sections"><button id="apps-tab" role="tab" aria-controls="apps" aria-selected="true">Apps</button><button id="settings-tab" role="tab" aria-controls="settings" aria-selected="false">Settings</button></nav>
 <section id="apps" role="tabpanel" aria-labelledby="apps-tab">
-<h1>Make it yours.</h1><p>Create an app, start with an example, and run it on your Desk Hub.</p>
-<div class="layout"><aside class="panel"><h2>Your apps</h2><div id="library" class="library"></div><footer>8 app slots · 3 KiB per app<br>Saved on your hub.</footer></aside>
-<div class="panel"><div class="toolbar"><div class="grow"><label for="name">App name</label><input id="name" maxlength="39" placeholder="My new app"></div><div><label for="example">Start from</label><select id="example"><option value="">Choose an example</option></select></div></div>
+<h1>Make it yours.</h1><p>Create an app, start with a template, and run it on your Desk Hub.</p>
+<div class="layout"><aside class="panel"><h2>Your apps</h2><div id="library" class="library"></div><footer>8 app slots · 16 KiB per app<br>Saved on your hub.</footer></aside>
+<div class="panel"><div class="toolbar"><div class="grow"><label for="name">App name</label><input id="name" maxlength="39" placeholder="My new app"></div><div><label for="example">Start from</label><select id="example"><option value="">Choose a template</option></select></div></div>
 <label for="source">Lua source</label><textarea id="source" wrap="off" spellcheck="false" aria-describedby="source-help"></textarea>
 <footer id="source-help">Layout and behavior live here. The firmware supplies generic clock and display services.</footer>
 <div class="actions"><button id="save" class="primary">Save app</button><button id="run">Save &amp; run on device</button><button id="download">Download</button><button id="delete" class="danger">Delete app</button></div>
@@ -26,7 +26,7 @@ Hold L+R always returns to the app menu.
 
 hub.clock()       → UTC time, date, year, month, day
 math.random()     → Lua app randomness
-Calendar and Life logic are editable Lua examples.
+Calendar and Life logic are editable Lua templates.
 hub.width / hub.height → display dimensions</pre><p>Maximum 80 widgets, one grid, 256 bytes per label, 256 KiB Lua heap. Filesystem, network access, and dynamic code loading are unavailable to scripts. Failed apps show an error on the device; edit and run again to recover.</p></details>
 </div></div></section>
 <section id="settings" class="settings" role="tabpanel" aria-labelledby="settings-tab" hidden><h1>Settings</h1><p>Keep your hub connected.</p><div class="panel"><h2>Wi-Fi</h2><p id="wifi-state" role="status">Checking Wi-Fi availability…</p>
@@ -45,7 +45,7 @@ hub.width / hub.height → display dimensions</pre><p>Maximum 80 widgets, one gr
 </main>
 <script>
 'use strict';
-const examples=/* EXAMPLES */;
+let templates=[];const emptyTemplate='-- Name: My App\nreturn {render=function() return {} end}';
 const $=id=>document.getElementById(id);
 let wifiAvailable=false, wifiState=null, wifiBusy=false, wifiConnecting=false, wifiTimer=null, wifiRefresh=null;
 let selected=0, apps=[], dirty=false, firmwareAvailable=false, firmwareBusy=false, firmwareState=null, firmwareRefresh=null;
@@ -55,18 +55,18 @@ function changed(){dirty=true}
 $('source').addEventListener('input',changed);$('name').addEventListener('input',changed);
 async function refresh(){apps=JSON.parse(await api('/api/apps'));const library=$('library');library.replaceChildren();for(const app of apps){const button=document.createElement('button');button.classList.toggle('active',app.id===selected);button.textContent=app.used?app.name:'Empty slot';const small=document.createElement('small');small.textContent=`Slot ${app.id+1}${app.used?'':' · Create an app'}`;button.append(small);button.onclick=()=>select(app.id);library.append(button)}}
 function setSource(source){const lines=source.split('\n');$('name').value=lines[0].startsWith('-- Name: ')?lines.shift().slice(9):'My App';$('source').value=lines.join('\n')}
-async function select(slot){if(dirty&&!confirm('Discard unsaved changes?'))return;try{const source=apps[slot].used?await api(`/api/apps/${slot}`):examples['Desk Clock'];selected=slot;setSource(source);dirty=false;await refresh();message(apps[slot].used?'Ready to edit.':'Empty slot. Save to create your app.')}catch(error){message(error.message,true)}}
+async function select(slot){if(dirty&&!confirm('Discard unsaved changes?'))return;try{const clock=templates.find(template=>template.name==='Desk Clock');const source=apps[slot].used?await api(`/api/apps/${slot}`):clock?await api(`/api/templates/${clock.file}`):emptyTemplate;selected=slot;setSource(source);dirty=false;await refresh();message(apps[slot].used?'Ready to edit.':'Empty slot. Save to create your app.')}catch(error){message(error.message,true)}}
 function source(){const name=$('name').value.trim()||'My App';if(!/^[\x20-\x7e]+$/.test(name)||/["\\]/.test(name))throw new Error('Use a simple app name without quotes or backslashes.');return `-- Name: ${name}\n${$('source').value}`}
-async function save(run=false){try{const value=source();if(new TextEncoder().encode(value).length>4096)throw new Error('App exceeds the 4096-byte limit.');await api(`/api/apps/${selected}`,{method:'PUT',body:value});dirty=false;await refresh();if(run)await api(`/api/run/${selected}`,{method:'POST'});message(run?'Saved. Running on the device. Hold L+R to return to Apps.':'Saved on your hub.')}catch(error){message(error.message,true)}}
+async function save(run=false){try{const value=source();if(new TextEncoder().encode(value).length>16384)throw new Error('App exceeds the 16384-byte limit.');await api(`/api/apps/${selected}`,{method:'PUT',body:value});dirty=false;await refresh();if(run)await api(`/api/run/${selected}`,{method:'POST'});message(run?'Saved. Running on the device. Hold L+R to return to Apps.':'Saved on your hub.')}catch(error){message(error.message,true)}}
 $('save').onclick=()=>save();$('run').onclick=()=>save(true);
 $('delete').onclick=async()=>{if(!confirm('Delete this saved app? Download a copy first if you want to keep it.'))return;try{await api(`/api/apps/${selected}`,{method:'DELETE'});dirty=false;await refresh();await select(selected);message('App deleted.')}catch(error){message(error.message,true)}};
 $('download').onclick=()=>{try{const url=URL.createObjectURL(new Blob([source()],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=`desk-hub-${selected+1}.lua`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(error){message(error.message,true)}};
-for(const name of Object.keys(examples)){const option=document.createElement('option');option.value=name;option.textContent=name;$('example').append(option)}
-$('example').onchange=()=>{const name=$('example').value;if(!name)return;if(dirty&&!confirm('Replace your unsaved source?'))return;setSource(examples[name]);dirty=true;message('Example loaded. Save it to install this app.');$('example').value=''};
+async function loadTemplates(){templates=JSON.parse(await api('/api/templates'));templates.sort((a,b)=>a.name.localeCompare(b.name));for(const template of templates){const option=document.createElement('option');option.value=template.file;option.textContent=template.name;$('example').append(option)}}
+$('example').onchange=async()=>{const file=$('example').value;if(!file)return;if(dirty&&!confirm('Replace your unsaved source?'))return;try{setSource(await api(`/api/templates/${file}`));dirty=true;message('Template loaded. Save it to install this app.')}catch(error){message(error.message,true)}$('example').value=''};
 for(const tab of ['apps','settings'])$(tab+'-tab').onclick=()=>{for(const other of ['apps','settings']){$(other).hidden=other!==tab;$(other+'-tab').setAttribute('aria-selected',String(other===tab))}if(tab==='settings'){if(firmwareAvailable)refreshFirmware();if(wifiAvailable)openWifiSettings()}else{clearTimeout(wifiTimer)}};
 window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue=''}});
 $('source').addEventListener('keydown',event=>{if(event.key==='Tab'){event.preventDefault();const input=event.target;input.setRangeText('  ',input.selectionStart,input.selectionEnd,'end');dirty=true}});
-(async()=>{try{const device=JSON.parse(await api('/api/device'));firmwareAvailable=!!device.firmware;$('firmware-controls').hidden=!firmwareAvailable;if(firmwareAvailable)await refreshFirmware();else $('firmware-state').textContent='Firmware upload requires the ESP32 MCUboot build.';wifiAvailable=!!device.wifi;if(wifiAvailable){await refreshWifi();if(location.hash==='#settings')await openWifiSettings()}else $('wifi-state').textContent='Wi-Fi settings are unavailable in the simulator.';if(location.hash==='#settings')$('settings-tab').click();await refresh();await select(apps.find(app=>app.used)?.id??0)}catch(error){message('Cannot reach Desk Hub: '+error.message,true)}})();
+(async()=>{try{const device=JSON.parse(await api('/api/device'));firmwareAvailable=!!device.firmware;$('firmware-controls').hidden=!firmwareAvailable;if(firmwareAvailable)await refreshFirmware();else $('firmware-state').textContent='Firmware upload requires the ESP32 MCUboot build.';wifiAvailable=!!device.wifi;if(wifiAvailable){await refreshWifi();if(location.hash==='#settings')await openWifiSettings()}else $('wifi-state').textContent='Wi-Fi settings are unavailable in the simulator.';if(location.hash==='#settings')$('settings-tab').click();await loadTemplates();await refresh();await select(apps.find(app=>app.used)?.id??0)}catch(error){message('Cannot reach Desk Hub: '+error.message,true)}})();
 
 function wifiMessage(text,error=false){$('wifi-message').textContent=text;$('wifi-message').classList.toggle('error',error)}
 function wifiButtons(){const enabled=wifiAvailable&&wifiState?.enabled&&!wifiConnecting,canConfigure=enabled&&(wifiState?.sta_enabled!==false||wifiState?.ap_mode);$('wifi-fields').disabled=!canConfigure;$('wifi-scan').disabled=!canConfigure||wifiBusy||!!wifiState?.scanning;$('wifi-connect').disabled=!canConfigure||wifiBusy||!!wifiState?.scanning;$('wifi-networks').disabled=!canConfigure||wifiBusy||!!wifiState?.scanning}

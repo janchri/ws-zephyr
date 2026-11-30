@@ -14,22 +14,27 @@ sysbuild on the first migration; its bootloader goes at 0 and its signed
 application goes at 0x20000. Flashing the standalone image at 0 replaces MCUboot.
 No whole-chip erase is needed for the migration.
 
-The board's existing 16 MiB flash layout is shared by both images:
+The 16 MiB flash layout is shared by the application and MCUboot:
 
 =====================  ==========  =========
 Partition              Offset      Size
 =====================  ==========  =========
 MCUboot                0x000000    64 KiB
 System reserved        0x010000    64 KiB
-Primary firmware       0x020000    5952 KiB
-Secondary firmware     0x5F0000    5952 KiB
-Settings / Lua apps    0xFB0000    192 KiB
+Primary firmware       0x020000    2 MiB
+Secondary firmware     0x220000    2 MiB
+LittleFS storage       0x420000    11.5625 MiB
+NVS settings           0xFB0000    192 KiB
+Coredump               0xFFF000    4 KiB
 =====================  ==========  =========
 
-Unused auxiliary-core slots remain board-defined. Settings and Lua app storage
-stay at their previous address and are excluded from normal image flashing.
-Swap-using-move reserves space inside the primary slot for swapping and image
-trailers; usable image size is smaller than the partition size.
+The settings address is unchanged. The application and bootloader must be
+flashed together when migrating from the previous layout. Do not boot old
+firmware with the new layout: its update slot overlaps LittleFS storage. The
+LittleFS image is provisioned separately as described in the README. Flashing
+that image replaces saved apps; firmware updates do not replace it. Swap-using-move
+reserves space inside the primary slot for swapping and image trailers, so the
+maximum firmware image is smaller than 2 MiB.
 
 Sysbuild signs images with MCUboot's default RSA development key. For a private
 signing key, configure it at sysbuild generation time:
@@ -74,5 +79,6 @@ The firmware API (MCUboot board builds only):
 
 Firmware routes are unavailable on standalone and simulator builds. The local
 website has no login; anyone able to access it can request updates, confirmation
-or restart. Use it on a trusted network. Saved Wi-Fi and Lua app settings survive
-firmware swaps, but a rollback does not undo changes made to those settings.
+or restart. Use it on a trusted network. Saved Wi-Fi settings and LittleFS apps
+survive firmware swaps. Older firmware reads the old NVS app slots, so subsequent
+LittleFS edits are not reflected after rollback.

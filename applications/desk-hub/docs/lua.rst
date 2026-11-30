@@ -28,7 +28,7 @@ Widgets:
 
 * Label: ``{text="Hello", x=20, y=20, scale=2, width=360}``.
   Scale 1/2/3 selects 14/18/24 px fonts. Maximum 256 bytes of text; set
-  ``align="center"`` to center text within its width.
+  ``align="center"`` or ``align="right"`` to position text within its width.
 * Rectangle: ``{type="rect", x=10, y=60, width=100, height=2}``. Set
   ``inverse=1`` to make it white.
 * Circle outline: ``{type="circle", x=100, y=60, radius=20, border_width=2,
@@ -46,6 +46,9 @@ currently redraw the grid; labels update only when text changes.
 Available generic Lua services:
 
 * ``hub.width``, ``hub.height``: app-area dimensions.
+* ``hub.buttons()``: a table with boolean ``left`` and ``right`` fields for
+  the buttons currently held. Poll on ticks for continuous movement; ordinary
+  ``left`` and ``right`` events still arrive on release.
 * ``hub.clock()``: ``time``, ``date``, ``hour``, ``minute``, ``second``,
   ``year``, ``month``, and ``day`` in UTC.
   The simulator starts from its host clock. On the ESP32, the clock starts at
@@ -66,7 +69,7 @@ Available generic Lua services:
   network connection.
   The initial TLS trust store contains ISRG Root X1, which covers OpenLigaDB.
 
-The Bundesliga example discovers the current matchday, then refreshes that
+The Bundesliga template discovers the current matchday, then refreshes that
 specific matchday every 30 seconds. It automatically cycles through estimated
 live matches, or the whole matchday if none are live. Left and Right browse the
 whole matchday; after 10 seconds without input, automatic rotation resumes. A ``~`` before
@@ -77,16 +80,14 @@ The built-in fonts lack German umlauts, so the tracker displays names such as
 ``Köln`` as ``Koeln``.
 
 Calendar calculations, Conway's Life rules, patterns and presentation live in
-the editable Lua examples. Firmware C contains no app domain models.
+the editable Lua templates. Firmware C contains no app domain models.
 
 The system clock starts at firmware build time when unset. Lua clock values use UTC.
 
 Limits and recovery
 -------------------
 
-Eight slots accept up to 4096 source bytes each, but NVS needs space for
-metadata in each flash sector, so a source close to that limit can fail to
-save. The Lua VM has a dedicated
+Eight slots accept up to 16384 source bytes each in LittleFS. The Lua VM has a dedicated
 256 KiB heap, a 100000-instruction budget per callback, and at most 80 widgets.
 Lua C-call/parser and string-pattern recursion limits are reduced to 32 for the
 embedded thread stack. LVGL has a separate 128 KiB widget heap.
