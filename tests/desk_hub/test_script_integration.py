@@ -150,6 +150,22 @@ class ScriptIntegrationTests(unittest.TestCase):
         self.assertGreaterEqual(clock, before - 2)
         self.assertLessEqual(clock, after + 2)
 
+    def test_json_decode_can_recover_from_invalid_feed(self):
+        self.launch('''return {render=function()
+            local data = hub.http.json_decode('{"value":42}', true)
+            assert(data.value == 42)
+            local bad, message = hub.http.json_decode('{"value":', true)
+            assert(bad == nil and message == "invalid or deeply nested JSON")
+            local trailing, reason = hub.http.json_decode('{} extra', true)
+            assert(trailing == nil and reason == "trailing data after JSON")
+            error("recoverable JSON verified")
+        end}''')
+        self.wait_error('recoverable JSON verified')
+        self.launch('''return {render=function()
+            return hub.http.json_decode('{"value":')
+        end}''')
+        self.wait_error('invalid or deeply nested JSON')
+
     def test_retained_widgets_change_type_and_shrink(self):
         # The final marker proves all preceding widget lists rendered successfully.
         self.launch("""
