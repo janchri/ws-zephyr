@@ -29,7 +29,8 @@ local function update(e)
       pet.set_mood("sleep")
     end
     lastHour = now.hour
-    pet.step("tick")
+    local night = now.hour >= 22 or now.hour < 6
+    pet.step("tick", {embedded = true, ambient = true, focus_x = night and 70 or nil})
   end
 end
 

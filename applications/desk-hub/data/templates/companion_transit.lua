@@ -114,7 +114,13 @@ local function update(e)
   elseif age >= 300 then
     fetch()
   end
-  if pet then pet.step("tick") end
+  if pet then
+    local d = deps[idx]
+    local mins = d and depMinutes(d) or 9
+    local delayed = d and d.delay and d.delay >= 5
+    local fx = mins <= 2 and 74 or mins <= 5 and 68 or 60
+    pet.step("tick", {embedded = true, ambient = (mins > 5 and not delayed), focus_x = fx})
+  end
 end
 
 local function view()
