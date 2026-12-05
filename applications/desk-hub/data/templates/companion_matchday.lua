@@ -201,7 +201,7 @@ end
 
 local function view()
   local cols, scale = 100, 4
-  local rows = math.min(60, hub.height // scale)
+  local rows = math.min(73, (hub.height - 20) // scale)
   local ground = rows - 2
   local g = {}
   for i = 1, rows do g[i] = string.rep("0", cols) end
@@ -342,7 +342,11 @@ local function view()
     local now = hub.clock()
     local st = matchStatus(m, toMin(now.year, now.month, now.day, now.hour, now.minute))
     score = m.t1 .. " " .. (m.s1 or "-") .. ":" .. (m.s2 or "-") .. " " .. m.t2
-    sub = st .. " (" .. idx .. "/" .. #games .. ")" .. (status and (" · " .. status) or "")
+    if activeGoal and m.scorer then
+      sub = "GOAL! " .. m.scorer .. " · " .. st
+    else
+      sub = st .. " (" .. idx .. "/" .. #games .. ")" .. (status and (" · " .. status) or "")
+    end
   end
   local cap = (pet and pet.caption and pet.caption()) or ""
   local widgets = {

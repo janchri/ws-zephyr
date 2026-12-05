@@ -84,7 +84,7 @@ end
 
 local function view()
   local cols, scale = 100, 4
-  local rows = math.min(60, hub.height // scale)
+  local rows = math.min(73, (hub.height - 20) // scale)
   local ground = rows - 2
   local g = {}
   for i = 1, rows do g[i] = string.rep("0", cols) end
