@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "store.h"
+#include "avatar_store.h"
 #include "script_memory.h"
 #include <errno.h>
 #include <stdio.h>
@@ -315,6 +316,7 @@ int script_store_init(void)
 		LOG_WRN("Simulator website initialization failed (%d)", ret);
 	}
 #endif
+	(void)avatar_store_init();
 	return 0;
 unavailable:
 	LOG_WRN("Storage setup failed (%d)", ret);

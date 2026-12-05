@@ -440,6 +440,67 @@ end }
                 self.assertEqual(save.result()[0], 200)
         self.assertEqual(self.request('/api/apps/5'), (200, source))
 
+    def test_avatar_module_api_and_composable_clock(self):
+        # Verify hub.avatar.list(), current(), load(), set_mood(), draw(opts) and path rejection.
+        self.launch('''return {render=function()
+            local list = hub.avatar.list()
+            assert(#list >= 9, "expected seeded avatars")
+            local active = hub.avatar.current()
+            assert(type(active) == "string" and #active > 0)
+            local pet = hub.avatar.load("brays")
+            assert(pet.name == "Sir Brays-a-Lot")
+            pet.set_mood("cheer", "Goal!")
+            pet.step("tick")
+            local g = pet.draw({x=0, y=44, cols=100, rows=48, scale=4})
+            assert(g.type == "grid" and g.y == 44 and g.rows == 48 and #g.cells == 4800)
+            error("avatar api ok")
+        end}''')
+        self.wait_error('avatar api ok')
+        # Path traversal must be rejected.
+        self.launch('''return {render=function()
+            hub.avatar.load("../templates/clock")
+            return {}
+        end}''')
+        self.wait_error('unavailable')
+        # Composable templates run cleanly against /data/avatars/.
+        for tpl in (
+            'companion_clock.lua',
+            'companion_pomodoro.lua',
+            'companion_weather.lua',
+            'companion_matchday.lua',
+            'companion_transit.lua',
+        ):
+            src = (ROOT / 'applications/desk-hub/data/templates' / tpl).read_text()
+            self.launch(src)
+            time.sleep(0.15)
+            self.assertEqual(self.request('/api/status'), (200, ''), tpl)
+            self.assertIsNone(self.process.poll())
+
+        # Website /api/avatars & /api/run/companions endpoints.
+        status, body = self.request('/api/avatars')
+        self.assertEqual(status, 200)
+        info = json.loads(body)
+        self.assertIn('brays', info['avatars'])
+        status, src = self.request('/api/avatars/brays.lua')
+        self.assertEqual(status, 200)
+        self.assertIn('Sir Brays-a-Lot', src)
+        status, body = self.request('/api/avatars', 'PUT', 'active=kazoo&calm=1')
+        self.assertEqual(status, 200)
+        updated = json.loads(body)
+        self.assertEqual(updated['active'], 'kazoo')
+        self.assertTrue(updated['calm'])
+        self.assertEqual(self.request('/api/run/companions', 'POST', '')[0], 202)
+        time.sleep(0.15)
+        self.assertEqual(self.request('/api/status'), (200, ''))
+        self.assertIsNone(self.process.poll())
+        # Create, read back, and delete a custom companion via HTTP.
+        custom = '-- Name: Tiny\nreturn {name="Tiny",interval=200,render=function() return {} end}'
+        self.assertEqual(self.request('/api/avatars/tiny.lua', 'PUT', custom)[0], 200)
+        self.assertEqual(self.request('/api/avatars/tiny.lua'), (200, custom))
+        self.assertIn('tiny', json.loads(self.request('/api/avatars')[1])['avatars'])
+        self.assertEqual(self.request('/api/avatars/tiny.lua', 'DELETE', '')[0], 200)
+        self.assertNotIn('tiny', json.loads(self.request('/api/avatars')[1])['avatars'])
+
 
 if __name__ == '__main__':
     unittest.main()

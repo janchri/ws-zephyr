@@ -18,6 +18,10 @@ local function clamp(n,a,b) return math.max(a,math.min(b,n)) end
 
 local visit,frame,age=1,0,0
 local action,duration,caption=table.unpack(moves[1])
+local calm,pinned,pinText=false,nil,nil
+local moodMap={cheer={"firework",42,"Wait... it worked!!"},rain={"storm",44,"Wrong spell! *ZAP*"},
+  hurry={"hatdrop",40,"Who turned off the light?!"},alert={"levitate",46,"Wingardium... whoa!"},
+  sleep={"snooze",40,"Mana depleted... zzz"}}
 local x,target,vx,yaw=46,64,0,1
 local lift,stride,hatLag=0,0,0
 local STAR={"010","111","010"}
@@ -30,19 +34,37 @@ local function choose(name,frames,label,dest)
   target=dest or x
 end
 
+local function set_mood(m,text)
+  if m=="calm" then calm=true; pinned=nil; pinText=text; choose("orb",140,text or "Pondering...",50)
+  elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
+  elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
+  elseif moodMap[m] then
+    pinned=m; pinText=text
+    local mm=moodMap[m]
+    choose(mm[1],mm[2],text or mm[3],mm[1]=="hatdrop" and 66 or 50)
+  end
+end
+
 local function update(e)
   if e~="tick" then return end
   frame,age=frame+1,age+1
   if age>=duration then
-    visit=visit%#moves+1
-    local m=moves[visit]
-    local dest=x
-    if m[1]=="strut" then dest=x<50 and 70 or 30
-    elseif m[1]=="portal" then dest=34
-    elseif m[1]=="frog" or m[1]=="levitate" or m[1]=="storm"
-      or m[1]=="firework" or m[1]=="orb" or m[1]=="bow" or m[1]=="snooze" then dest=50
-    elseif m[1]=="hatdrop" then dest=66 end
-    choose(m[1],m[2],m[3],dest)
+    if pinned and moodMap[pinned] then
+      local mm=moodMap[pinned]
+      choose(mm[1],mm[2],pinText or mm[3],mm[1]=="hatdrop" and 66 or 50)
+    elseif calm and action~="orb" then
+      choose("orb",140,"Pondering...",50)
+    else
+      visit=visit%#moves+1
+      local m=moves[visit]
+      local dest=x
+      if m[1]=="strut" then dest=x<48 and 64 or 30
+      elseif m[1]=="portal" then dest=34
+      elseif m[1]=="frog" or m[1]=="levitate" or m[1]=="storm"
+        or m[1]=="firework" or m[1]=="orb" or m[1]=="bow" or m[1]=="snooze" then dest=50
+      elseif m[1]=="hatdrop" then dest=66 end
+      choose(m[1],m[2],m[3],dest)
+    end
   end
 
   -- Story beats & dynamic captions
@@ -67,7 +89,7 @@ local function update(e)
     wantVx=0
   end
   vx=vx+(wantVx-vx)*0.28
-  x=clamp(x+vx,18,82)
+  x=clamp(x+vx,18,64)
   stride=stride+abs(vx)*0.6
 
   local face=abs(delta)>1.5 and (delta>0 and 1 or -1) or yaw
@@ -78,7 +100,7 @@ local function update(e)
 
   local wantLift=0
   if action=="levitate" then
-    wantLift=age<40 and (13+2.5*sin(age*0.3)) or 0
+    wantLift=age<40 and (9+2*sin(age*0.3)) or 0
   elseif action=="frog" and age>=24 and age<44 then
     local hop=(age-24)%10
     wantLift=hop<5 and 6*sin(hop*pi/5) or 0
@@ -91,12 +113,11 @@ local function update(e)
   hatLag=hatLag+(wantLag-hatLag)*0.25
 end
 
-local function view()
-  local cols,scale=100,4
-  local rows=math.min(60,(hub.height-44)//scale)
-  local ground=rows-6
-  local grid={}
-  for i=1,rows do grid[i]=string.rep("0",cols) end
+local function draw_into(grid,opts)
+  opts=opts or {}
+  local rows=#grid
+  local cols=opts.cols or #grid[1]
+  local ground=opts.ground or (rows-6)
 
   local function span(y,a,b,ink)
     y,a,b=round(y),math.max(1,round(a)),math.min(cols,round(b))
@@ -183,8 +204,7 @@ local function view()
     oval(px,py,r*0.62,r*0.62,"0")
   end
 
-  -- Desk floor line
-  span(ground,1,cols)
+  if not opts.no_floor then span(ground,1,cols) end
 
   local bx=x
   local footY=ground-1-lift
@@ -229,7 +249,7 @@ local function view()
     if frame%8<5 then stamp(bx+12,ground-24,QMARK) end
   elseif upsideDown then
     -- Hovering completely UPSIDE DOWN with kicking boots and dangling pointy hat!
-    local cy=footY-10
+    local cy=math.max(opts.no_sky and 28 or 16,footY-10)
     -- Kicking boots sticking straight up in the air!
     for d=-1,1,2 do
       local kick=sin(frame*0.95+d*pi)*3.5
@@ -326,7 +346,7 @@ local function view()
 
     -- Spell props & backfire spectacles!
     if action=="portal" then
-      local px,py=74,ground-14
+      local px,py=68,ground-14
       if age<34 then
         -- Swirling tall magic portal!
         local r=clamp(age*0.8,2,8.5)
@@ -349,7 +369,7 @@ local function view()
       end
     elseif action=="storm" then
       -- Grumpy personal raincloud zapping Hex's own hat!
-      local cx,cy=wx,9
+      local cx,cy=wx,opts.no_sky and 16 or 9
       oval(cx-6,cy+1.5,5.5,3.2); oval(cx+6,cy+1.5,5.5,3.2)
       oval(cx-1,cy-0.5,6.5,4.2); oval(cx+3,cy,5,3.5)
       span(cy+4,cx-10,cx+10)
@@ -379,11 +399,12 @@ local function view()
       else
         -- Bursting ring of celebratory stars!
         local t=age-20
-        local r=3+t*0.85
+        local r=2+t*0.55
+        local fy0=opts.no_sky and 24 or 13
         for i=0,7 do
           local a=i*pi/4+t*0.06
-          local sx=wx+16+cos(a)*r
-          local sy=13+sin(a)*r*0.75
+          local sx=wx+12+cos(a)*r
+          local sy=fy0+sin(a)*r*0.7
           if i%2==0 then stamp(sx-1,sy-1,STAR) else span(sy,sx,sx) end
         end
       end
@@ -399,11 +420,28 @@ local function view()
     end
   end
 
+  return grid
+end
+local function draw(opts)
+  opts=opts or {}
+  local cols,scale=opts.cols or 100,opts.scale or 4
+  local x0,y0=opts.x or 0,opts.y or 24
+  local rows=opts.rows or math.min(60,(hub.height-y0-20)//scale)
+  local grid={}
+  for i=1,rows do grid[i]=string.rep("0",cols) end
+  draw_into(grid,opts)
+  return {type="grid",x=x0,y=y0,cols=cols,rows=rows,scale=scale,cells=table.concat(grid)}
+end
+local function view()
   return {
-    {type="grid",x=0,y=24,cols=cols,rows=rows,scale=scale,cells=table.concat(grid)},
+    draw(),
     {text="HEX",x=8,y=2},
     {text=caption,x=70,y=2,width=hub.width-78,align="right"},
   }
 end
-
-return {interval=100,render=function(e) update(e); return view() end}
+return {
+  name="Hex",interval=100,step=update,draw=draw,draw_into=draw_into,set_mood=set_mood,
+  anchor=function() return {x=round(x)} end,
+  caption=function() return caption end,
+  render=function(e) update(e); return view() end,
+}

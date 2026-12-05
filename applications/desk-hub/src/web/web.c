@@ -5,6 +5,7 @@
  */
 
 #include "web.h"
+#include "avatar_store.h"
 #include "script.h"
 #include "store.h"
 #include "network.h"
@@ -136,6 +137,51 @@ static int slot_path(const char *path, const char *prefix)
 		       : -1;
 }
 
+static int list_avatars_json(char *response, size_t capacity)
+{
+	char names[AVATAR_LIST_MAX][AVATAR_NAME_MAX];
+	char active[AVATAR_NAME_MAX] = {0};
+	size_t count = avatar_store_list(names, ARRAY_SIZE(names));
+	(void)avatar_store_get_active(active, sizeof(active));
+	bool calm = avatar_store_get_calm();
+	int pos = snprintf(response, capacity, "{\"active\":\"%s\",\"calm\":%s,\"avatars\":[",
+			   active, calm ? "true" : "false");
+	if (pos < 0 || (size_t)pos >= capacity) {
+		return 500;
+	}
+	for (size_t i = 0; i < count; ++i) {
+		int n = snprintf(response + pos, capacity - pos, "%s\"%s\"", i ? "," : "",
+				 names[i]);
+		if (n < 0 || (size_t)n >= capacity - pos) {
+			return 500;
+		}
+		pos += n;
+	}
+	int end = snprintf(response + pos, capacity - pos, "]}");
+	return (end < 0 || (size_t)end >= capacity - pos) ? 500 : 200;
+}
+
+static bool extract_form_value(const char *body, const char *key, char *out, size_t cap)
+{
+	size_t klen = strlen(key);
+	const char *p = body;
+	while (p && *p) {
+		const char *amp = strchr(p, '&');
+		size_t seg = amp ? (size_t)(amp - p) : strlen(p);
+		if (seg > klen && !strncmp(p, key, klen) && p[klen] == '=') {
+			size_t vlen = seg - klen - 1;
+			if (vlen >= cap) {
+				return false;
+			}
+			memcpy(out, p + klen + 1, vlen);
+			out[vlen] = 0;
+			return true;
+		}
+		p = amp ? amp + 1 : NULL;
+	}
+	return false;
+}
+
 static int list_apps(char *response, size_t capacity)
 {
 	struct script_slot_info slots[SCRIPT_SLOTS];
@@ -204,6 +250,77 @@ int web_request(const char *method, const char *path, const char *body, size_t l
 			return ret == -ENOENT ? 404 : 400;
 		}
 		return 200;
+	}
+	if (!strncmp(path, "/api/avatars", 12)) {
+		if (!script_store_available()) {
+			snprintk(response, capacity, "App storage unavailable");
+			return 503;
+		}
+		if (!strcmp(method, "GET") && !strcmp(path, "/api/avatars")) {
+			*content_type = "application/json";
+			return list_avatars_json(response, capacity);
+		}
+		if (!strcmp(method, "PUT") && !strcmp(path, "/api/avatars")) {
+			char val[AVATAR_NAME_MAX];
+			if (extract_form_value(body, "active", val, sizeof(val))) {
+				int ret = avatar_store_set_active(val);
+				if (ret) {
+					snprintk(response, capacity, "Unknown avatar");
+					return 400;
+				}
+			}
+			if (extract_form_value(body, "calm", val, sizeof(val))) {
+				bool calm = !strcmp(val, "1") || !strcmp(val, "true");
+				(void)avatar_store_set_calm(calm);
+			}
+			*content_type = "application/json";
+			return list_avatars_json(response, capacity);
+		}
+		if (path[12] == '/') {
+			const char *req = path + 13;
+			size_t n = strlen(req);
+			char name[AVATAR_NAME_MAX];
+			if (n > 4 && !strcasecmp(req + n - 4, ".lua")) {
+				n -= 4;
+			}
+			if (!n || n >= sizeof(name)) {
+				snprintk(response, capacity, "Invalid avatar name");
+				return 400;
+			}
+			memcpy(name, req, n);
+			name[n] = 0;
+			if (!strcmp(method, "GET")) {
+				int ret = avatar_store_read(name, response, capacity);
+				if (ret) {
+					snprintk(response, capacity, "Avatar unavailable");
+					return ret == -ENOENT ? 404 : 400;
+				}
+				return 200;
+			}
+			if (!strcmp(method, "PUT") || !strcmp(method, "DELETE")) {
+				size_t len = !strcmp(method, "DELETE") ? 0 : length;
+				int ret = avatar_store_write(name, body, len);
+				if (ret) {
+					snprintk(response, capacity,
+						 "Could not update avatar (invalid name, too "
+						 "large, or missing)");
+					return ret == -ENOENT ? 404 : 400;
+				}
+				snprintk(response, capacity, "%s", len ? "Saved" : "Deleted");
+				return 200;
+			}
+			return 405;
+		}
+		return 405;
+	}
+	if (!strcmp(method, "POST") && !strcmp(path, "/api/run/companions")) {
+		if (!script_store_available()) {
+			snprintk(response, capacity, "App storage unavailable");
+			return 503;
+		}
+		script_request_launch(SCRIPT_LAUNCH_COMPANIONS);
+		snprintk(response, capacity, "Companions launch requested");
+		return 202;
 	}
 	if (!strcmp(method, "GET") && !strcmp(path, "/api/apps")) {
 		if (!script_store_available()) {

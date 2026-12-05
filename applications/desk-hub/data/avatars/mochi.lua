@@ -18,6 +18,10 @@ local function clamp(n,a,b) return math.max(a,math.min(b,n)) end
 
 local visit,frame,age=1,0,0
 local action,duration,caption=table.unpack(moves[1])
+local calm,pinned,pinText=false,nil,nil
+local moodMap={cheer={"knead",34,"Making biscuits..."},rain={"box",44,"Staying dry in box"},
+  hurry={"zoomies",44,"3 AM zoomies!!"},alert={"cucumber",44,"Just vibing..."},
+  sleep={"loaf",40,"Maximum loaf... zzz"}}
 local x,target,vx,yaw=42,58,0,1
 local lift,stride,arch,tailPuff=0,0,0,0
 local mugX,mugY,mugFall=76,0,false
@@ -43,16 +47,34 @@ local function choose(name,frames,label,dest)
   end
 end
 
+local function set_mood(m,text)
+  if m=="calm" then calm=true; pinned=nil; pinText=text; choose("loaf",140,text or "Calm loaf...",50)
+  elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
+  elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
+  elseif moodMap[m] then
+    pinned=m; pinText=text
+    local mm=moodMap[m]
+    choose(mm[1],mm[2],text or mm[3],(mm[1]=="knead" or mm[1]=="loaf") and 50 or x)
+  end
+end
+
 local function update(e)
   if e~="tick" then return end
   frame,age=frame+1,age+1
   if age>=duration then
-    visit=visit%#moves+1
-    local m=moves[visit]
-    local dest=x
-    if m[1]=="prowl" then dest=x<50 and 70 or 32
-    elseif m[1]=="stretch" or m[1]=="knead" or m[1]=="loaf" or m[1]=="tail" then dest=50 end
-    choose(m[1],m[2],m[3],dest)
+    if pinned and moodMap[pinned] then
+      local mm=moodMap[pinned]
+      choose(mm[1],mm[2],pinText or mm[3],(mm[1]=="knead" or mm[1]=="loaf") and 50 or x)
+    elseif calm and action~="loaf" then
+      choose("loaf",140,"Calm loaf...",50)
+    else
+      visit=visit%#moves+1
+      local m=moves[visit]
+      local dest=x
+      if m[1]=="prowl" then dest=x<50 and 70 or 32
+      elseif m[1]=="stretch" or m[1]=="knead" or m[1]=="loaf" or m[1]=="tail" then dest=50 end
+      choose(m[1],m[2],m[3],dest)
+    end
   end
 
   -- Story beats
@@ -68,16 +90,16 @@ local function update(e)
     if age==13 then caption="WAIT... WHAT IS THAT?!"
     elseif age==19 then caption="AAAHH!! GREEN THING!!" end
   elseif action=="laser" then
-    laserX=50+34*sin(age*0.21)
-    laserY=28+15*cos(age*0.33)
-    target=clamp(laserX,18,82)
+    laserX=44+22*sin(age*0.21)
+    laserY=28+10*cos(age*0.33)
+    target=clamp(laserX,18,64)
   elseif action=="box" then
     if not inBox and abs(x-boxX)<5 then
       inBox=true; x=boxX; vx=0
     end
   elseif action=="zoomies" then
     if age==15 then target=22
-    elseif age==30 then target=78 end
+    elseif age==30 then target=64 end
   end
 
   if inBox then
@@ -90,7 +112,7 @@ local function update(e)
       or 1.15
     local wantVx=clamp(delta*0.22,-spd,spd)
     vx=vx+(wantVx-vx)*0.3
-    x=clamp(x+vx,18,82)
+    x=clamp(x+vx,18,64)
     stride=stride+abs(vx)*0.6
   end
 
@@ -104,9 +126,9 @@ local function update(e)
 
   local wantLift=0
   if action=="cucumber" and age>=18 and age<=36 then
-    wantLift=16*sin((age-18)*pi/18)
+    wantLift=9.5*sin((age-18)*pi/18)
   elseif action=="laser" and laserY<24 and abs(x-laserX)<14 then
-    wantLift=11*abs(sin(frame*0.5))
+    wantLift=8.5*abs(sin(frame*0.5))
   elseif action=="zoomies" then
     wantLift=4.5*abs(sin(frame*0.55))
   elseif action=="box" and not inBox and abs(x-boxX)<16 then
@@ -125,12 +147,11 @@ local function update(e)
   tailPuff=tailPuff+(wantPuff-tailPuff)*0.35
 end
 
-local function view()
-  local cols,scale=100,4
-  local rows=math.min(60,(hub.height-44)//scale)
-  local ground=rows-6
-  local grid={}
-  for i=1,rows do grid[i]=string.rep("0",cols) end
+local function draw_into(grid,opts)
+  opts=opts or {}
+  local rows=#grid
+  local cols=opts.cols or #grid[1]
+  local ground=opts.ground or (rows-6)
 
   local function span(y,a,b,ink)
     y,a,b=round(y),math.max(1,round(a)),math.min(cols,round(b))
@@ -250,31 +271,35 @@ local function view()
 
   -- Desk floor (leaves a tiny cliff gap on the far right during the mug gag!)
   local deskEnd=action=="mug" and 88 or cols
-  span(ground,1,deskEnd)
-  if action=="mug" then seg(deskEnd,ground,deskEnd,rows,0) end
+  if not opts.no_floor then
+    span(ground,1,deskEnd)
+    if action=="mug" then seg(deskEnd,ground,deskEnd,rows,0) end
+  end
 
   -- Mug prop + dramatic *CRASH!* burst off the desk edge
   if action=="mug" then
+    local mx=opts.no_sky and (mugX-15) or mugX
     local my=ground-8+mugY
     if my<rows then
-      rect(mugX-4,my,mugX+4,my+7)
-      rect(mugX-2.5,my+1.5,mugX+2.5,my+5.5,"0")
+      rect(mx-4,my,mx+4,my+7)
+      rect(mx-2.5,my+1.5,mx+2.5,my+5.5,"0")
       -- Mug handle
-      span(my+1.5,mugX+4,mugX+7); span(my+5.5,mugX+4,mugX+7)
-      seg(mugX+7,my+1.5,mugX+7,my+5.5,0)
+      span(my+1.5,mx+4,mx+7); span(my+5.5,mx+4,mx+7)
+      seg(mx+7,my+1.5,mx+7,my+5.5,0)
       -- Tiny steam wisp before it falls
       if not mugFall then
         local sw=sin(frame*0.35)*1.2
-        seg(mugX-1+sw,my-2,mugX+sw,my-5,0)
-        seg(mugX+2-sw,my-2,mugX+1-sw,my-4,0)
+        seg(mx-1+sw,my-2,mx+sw,my-5,0)
+        seg(mx+2-sw,my-2,mx+1-sw,my-4,0)
       end
     end
     if mugFall and mugY>8 and frame%6<4 then
       -- Comic crash rays rising from off-screen floor!
-      seg(91,rows-2,87,rows-9,0)
-      seg(94,rows-2,94,rows-11,0)
-      seg(97,rows-2,99,rows-8,0)
-      stamp(88,ground-14,BANG)
+      local cx0=opts.no_sky and 77 or 91
+      seg(cx0,rows-2,cx0-4,rows-9,0)
+      seg(cx0+3,rows-2,cx0+3,rows-11,0)
+      seg(cx0+6,rows-2,cx0+8,rows-8,0)
+      stamp(cx0-3,ground-14,BANG)
     end
   end
 
@@ -382,7 +407,7 @@ local function view()
 
     -- Comic effects
     if action=="cucumber" and age>=13 and age<=24 then
-      stamp(hx-1,hy-16,BANG)
+      stamp(hx-1,math.max(opts.no_sky and 13 or 1,hy-16),BANG)
     elseif action=="knead" and frame%10<6 then
       stamp(bx-2+sin(frame*0.3)*4,hy-15-(frame%10)*0.4,HEART)
     elseif action=="zoomies" and abs(vx)>1.2 then
@@ -391,11 +416,28 @@ local function view()
     end
   end
 
+  return grid
+end
+local function draw(opts)
+  opts=opts or {}
+  local cols,scale=opts.cols or 100,opts.scale or 4
+  local x0,y0=opts.x or 0,opts.y or 24
+  local rows=opts.rows or math.min(60,(hub.height-y0-20)//scale)
+  local grid={}
+  for i=1,rows do grid[i]=string.rep("0",cols) end
+  draw_into(grid,opts)
+  return {type="grid",x=x0,y=y0,cols=cols,rows=rows,scale=scale,cells=table.concat(grid)}
+end
+local function view()
   return {
-    {type="grid",x=0,y=24,cols=cols,rows=rows,scale=scale,cells=table.concat(grid)},
+    draw(),
     {text="MOCHI",x=8,y=2},
     {text=caption,x=70,y=2,width=hub.width-78,align="right"},
   }
 end
-
-return {interval=100,render=function(e) update(e); return view() end}
+return {
+  name="Mochi",interval=100,step=update,draw=draw,draw_into=draw_into,set_mood=set_mood,
+  anchor=function() return {x=round(x)} end,
+  caption=function() return caption end,
+  render=function(e) update(e); return view() end,
+}

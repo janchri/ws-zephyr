@@ -1,0 +1,105 @@
+-- Name: Companion Pomodoro
+-- 25/5 desk focus timer: calm companion while focusing, chaotic celebration on break.
+local FOCUS_SEC = 25 * 60
+local BREAK_SEC = 5 * 60
+
+local names = hub.avatar.list()
+local idx = 1
+local active = hub.avatar.current()
+for i, n in ipairs(names) do if n == active then idx = i end end
+local pet = hub.avatar.load(names[idx])
+
+local phase = "focus"
+local running = true
+local remain = FOCUS_SEC
+local subTicks = 0
+
+local function syncMood()
+  if not (pet and pet.set_mood) then return end
+  if phase == "break" then
+    pet.set_mood("alert", "BREAK TIME!! Stretch!")
+  elseif not running then
+    pet.set_mood("idle", "Paused · Select to start")
+  else
+    pet.set_mood("calm", "Quiet focus buddy...")
+  end
+end
+
+syncMood()
+
+local function update(e)
+  if e == "select" then
+    running = not running
+    syncMood()
+    return
+  elseif e == "left" then
+    remain = phase == "focus" and FOCUS_SEC or BREAK_SEC
+    subTicks = 0
+    syncMood()
+    return
+  elseif e == "right" then
+    phase = phase == "focus" and "break" or "focus"
+    remain = phase == "focus" and FOCUS_SEC or BREAK_SEC
+    subTicks = 0
+    running = true
+    syncMood()
+    return
+  elseif e ~= "tick" then
+    return
+  end
+
+  if running then
+    subTicks = subTicks + 1
+    if subTicks >= 10 then
+      subTicks = 0
+      if remain > 0 then
+        remain = remain - 1
+      else
+        phase = phase == "focus" and "break" or "focus"
+        remain = phase == "focus" and FOCUS_SEC or BREAK_SEC
+        syncMood()
+      end
+    end
+  end
+  if pet then pet.step("tick") end
+end
+
+local function view()
+  local cols, scale = 100, 4
+  local rows = math.min(60, hub.height // scale)
+  local ground = rows - 3
+  local g = {}
+  for i = 1, rows do g[i] = string.rep("0", cols) end
+
+  local function span(y, a, b)
+    a, b = math.max(1, math.floor(a + 0.5)), math.min(cols, math.floor(b + 0.5))
+    if g[y] and a <= b then
+      g[y] = g[y]:sub(1, a - 1) .. string.rep("1", b - a + 1) .. g[y]:sub(b + 1)
+    end
+  end
+
+  local total = phase == "focus" and FOCUS_SEC or BREAK_SEC
+  local done = 1 - remain / total
+  span(ground, 1, cols)
+  span(ground + 1, 1, math.max(1, cols * done))
+  span(ground + 2, 1, math.max(1, cols * done))
+
+  if pet and pet.draw_into then
+    pet.draw_into(g, {cols = cols, ground = ground, no_floor = true, no_sky = true})
+  end
+
+  local mm, ss = remain // 60, remain % 60
+  local label = not running and "PAUSED" or (phase == "break" and "BREAK!" or "FOCUS")
+  local cap = (pet and pet.caption and pet.caption()) or ""
+  return {
+    {type = "grid", x = 0, y = 0, cols = cols, rows = rows, scale = scale, cells = table.concat(g)},
+    {text = string.format("%02d:%02d", mm, ss), x = 14, y = 8, scale = 3},
+    {text = label, x = 14, y = 36},
+    {text = cap, x = 8, y = hub.height - 16, width = hub.width - 16, align = "center"},
+  }
+end
+
+return {
+  interval = pet and pet.interval or 100,
+  render = function(e) update(e); return view() end,
+}

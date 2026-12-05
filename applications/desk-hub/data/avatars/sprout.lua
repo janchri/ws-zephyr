@@ -16,9 +16,13 @@ local sin,cos,abs,pi=math.sin,math.cos,math.abs,math.pi
 local function round(n) return math.floor(n+0.5) end
 local function clamp(n,a,b) return math.max(a,math.min(b,n)) end
 
-local potX=24
+local potX=26
 local visit,frame,age=1,0,0
 local action,duration,caption=table.unpack(moves[1])
+local calm,pinned,pinText=false,nil,nil
+local moodMap={cheer={"bloom",44,"Look! I bloomed!"},rain={"rain",42,"Free shower!"},
+  hurry={"zoomies",52,"Desk zoomies!"},alert={"pollen",44,"Achoo!! Pollen!"},
+  sleep={"snooze",40,"Photosynthesizing..."}}
 local x,target,vx,yaw=potX,potX,0,1
 local lift,squash,stride,potShake=0,1,0,0
 local leafSpread,bloomSize,peekUp=0.6,0,0
@@ -44,48 +48,47 @@ local function choose(name,frames,label,dest)
   end
 end
 
-local function update(e)
-  if e=="left" then
-    inPot=false
-    choose("zoomies",32,"Scampering left!",clamp(x-26,potX+14,82))
-    return
-  elseif e=="right" then
-    inPot=false
-    choose("zoomies",32,"Scampering right!",clamp(x+26,potX+14,82))
-    return
-  elseif e=="select" then
-    if inPot then
-      choose("escape",30,"Surprise!!",54)
-    else
-      local gags={
-        {"pollen",42,"ACHOO!! Bless me!"},
-        {"caught",46,"WHOA! Act natural!"},
-        {"bloom",42,"Surprise bloom!"},
-      }
-      local g=gags[(frame%#gags)+1]
-      choose(g[1],g[2],g[3],g[1]=="caught" and potX or x)
-    end
-    return
+local function set_mood(m,text)
+  if m=="calm" then calm=true; pinned=nil; pinText=text; choose("innocent",140,text or "Just a normal plant.",potX)
+  elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
+  elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
+  elseif moodMap[m] then
+    pinned=m; pinText=text
+    local mm=moodMap[m]
+    local dest=mm[1]=="zoomies" and 78 or mm[1]=="snooze" and potX or 58
+    if inPot and mm[1]~="snooze" then x=50 end
+    choose(mm[1],mm[2],text or mm[3],dest)
   end
+end
+
+local function update(e)
   if e~="tick" then return end
   frame,age=frame+1,age+1
   if age>=duration then
-    visit=visit%#moves+1
-    local m=moves[visit]
-    local dest=x
-    if m[1]=="zoomies" then dest=78
-    elseif m[1]=="wave" or m[1]=="rain" or m[1]=="bloom" then dest=58
-    elseif m[1]=="pollen" then dest=54 end
-    choose(m[1],m[2],m[3],dest)
+    if pinned and moodMap[pinned] then
+      local mm=moodMap[pinned]
+      local dest=mm[1]=="zoomies" and 78 or mm[1]=="snooze" and potX or 58
+      choose(mm[1],mm[2],pinText or mm[3],dest)
+    elseif calm and action~="innocent" then
+      choose("innocent",140,"Just a normal plant.",potX)
+    else
+      visit=visit%#moves+1
+      local m=moves[visit]
+      local dest=x
+      if m[1]=="zoomies" then dest=78
+      elseif m[1]=="wave" or m[1]=="rain" or m[1]=="bloom" then dest=58
+      elseif m[1]=="pollen" then dest=54 end
+      choose(m[1],m[2],m[3],dest)
+    end
   end
 
   -- Multi-beat choreography inside specific actions
   if action=="zoomies" then
     if age==18 then target=45
-    elseif age==34 then target=78 end
+    elseif age==34 then target=66 end
   elseif action=="pollen" then
     -- Recoil backward on the giant sneeze (staying clear of the pot)!
-    if age==15 then vx=-(yaw>=0 and 1 or -1)*3.4; target=clamp(x-(yaw>=0 and 1 or -1)*16,45,82) end
+    if age==15 then vx=-(yaw>=0 and 1 or -1)*3.4; target=clamp(x-(yaw>=0 and 1 or -1)*16,45,66) end
   elseif action=="caught" then
     if age<7 then
       -- Freeze in panic!
@@ -113,7 +116,7 @@ local function update(e)
     local minX=(action=="escape" or action=="caught") and 18 or (action=="drum" and potX+14 or 44)
     local wantVx=clamp(delta*0.24,-spd,spd)
     vx=vx+(wantVx-vx)*0.3
-    x=clamp(x+vx,minX,84)
+    x=clamp(x+vx,minX,66)
     stride=stride+abs(vx)*0.65
   end
 
@@ -171,12 +174,11 @@ local function update(e)
   end
 end
 
-local function view()
-  local cols,scale=100,4
-  local rows=math.min(60,(hub.height-44)//scale)
-  local ground=rows-6
-  local grid={}
-  for i=1,rows do grid[i]=string.rep("0",cols) end
+local function draw_into(grid,opts)
+  opts=opts or {}
+  local rows=#grid
+  local cols=opts.cols or #grid[1]
+  local ground=opts.ground or (rows-6)
 
   local function span(y,a,b,ink)
     y,a,b=round(y),math.max(1,round(a)),math.min(cols,round(b))
@@ -243,8 +245,7 @@ local function view()
     span(topY+1,px-9.5,px+9.5,"0")
   end
 
-  -- Desk surface
-  span(ground,1,cols)
+  if not opts.no_floor then span(ground,1,cols) end
 
   local px=potX+potShake
   local potTop=ground-17
@@ -362,7 +363,7 @@ local function view()
     -- Giant absurd tipping daisy flower during bloom!
     if bloomSize>0.1 then
       local flX=topX+bloomTilt*1.8
-      local flY=topY-5-11.5*bloomSize
+      local flY=topY-4-9.5*bloomSize
       seg(topX,topY-2,flX,flY+4,0.9)
       local pr=4.5*bloomSize
       for i=0,5 do
@@ -412,13 +413,13 @@ local function view()
       for i=1,6 do
         local px2=bx+dir*(8+t*1.6+i*3.2)
         local py2=bodyY-2+sin(t*0.4+i*1.7)*(3+t*0.35)-(i%3)*2
-        if px2>=2 and px2<=cols-2 then
+        if px2>=2 and px2<=(opts.no_sky and 84 or cols-2) then
           if i%2==0 then stamp(px2,py2,SPARK) else oval(px2,py2,1.1,1.1) end
         end
       end
     elseif action=="rain" then
       -- Fluffy personal mini raincloud overhead!
-      local cx,cy=bx,8
+      local cx,cy=bx,opts.no_sky and 17 or 8
       oval(cx-6,cy+1.5,5.5,3.2); oval(cx+6,cy+1.5,5.5,3.2)
       oval(cx-1,cy-0.5,6.5,4.2); oval(cx+3,cy,5,3.5)
       span(cy+4,cx-10,cx+10)
@@ -433,11 +434,28 @@ local function view()
     end
   end
 
+  return grid
+end
+local function draw(opts)
+  opts=opts or {}
+  local cols,scale=opts.cols or 100,opts.scale or 4
+  local x0,y0=opts.x or 0,opts.y or 24
+  local rows=opts.rows or math.min(60,(hub.height-y0-20)//scale)
+  local grid={}
+  for i=1,rows do grid[i]=string.rep("0",cols) end
+  draw_into(grid,opts)
+  return {type="grid",x=x0,y=y0,cols=cols,rows=rows,scale=scale,cells=table.concat(grid)}
+end
+local function view()
   return {
-    {type="grid",x=0,y=24,cols=cols,rows=rows,scale=scale,cells=table.concat(grid)},
+    draw(),
     {text="SPROUT",x=8,y=2},
     {text=caption,x=70,y=2,width=hub.width-78,align="right"},
   }
 end
-
-return {interval=100,render=function(e) update(e); return view() end}
+return {
+  name="Sprout",interval=100,step=update,draw=draw,draw_into=draw_into,set_mood=set_mood,
+  anchor=function() return {x=round(x)} end,
+  caption=function() return caption end,
+  render=function(e) update(e); return view() end,
+}

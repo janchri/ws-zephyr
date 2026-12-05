@@ -16,13 +16,17 @@ local sin,cos,abs,pi=math.sin,math.cos,math.abs,math.pi
 local function round(n) return math.floor(n+0.5) end
 local function clamp(n,a,b) return math.max(a,math.min(b,n)) end
 
-local canX=21
+local canX=25
 local visit,frame,age=1,0,0
 local action,duration,caption=table.unpack(moves[1])
+local calm,pinned,pinText=false,nil,nil
+local moodMap={cheer={"helmet",42,"Behold! Sir Trash!"},rain={"wash",36,"Puddle wash!"},
+  hurry={"heist",48,"Gotta bolt!"},alert={"chitter",40,"*CHITTER* *GRUMBLE*"},
+  sleep={"snooze",40,"Trash coma... zzz"}}
 local x,target,vx,yaw=52,72,0,1
 local squash,lift,stride,canShake=1,0,0,0
 local inCan,hasLid,hasLoot=false,false,false
-local lootX=78
+local lootX=68
 local BANG={"11","11","11","00","11"}
 local QMARK={"1110","0011","0110","0000","0100"}
 local ZZZ={"1111","0010","0100","1111"}
@@ -35,11 +39,11 @@ local function choose(name,frames,label,dest)
   if name=="dive" then
     target=canX; hasLid=false; hasLoot=false
   elseif name=="helmet" then
-    hasLid=true; hasLoot=false; x=canX+16; target=70
+    hasLid=true; hasLoot=false; x=canX+16; target=66
   elseif name=="cotton" then
     hasLid=false; hasLoot=false; target=56
   elseif name=="heist" then
-    hasLid=false; hasLoot=false; lootX=78; target=lootX
+    hasLid=false; hasLoot=false; lootX=68; target=lootX
   elseif name=="chitter" then
     hasLid=false; hasLoot=false; target=canX
   else
@@ -47,18 +51,38 @@ local function choose(name,frames,label,dest)
   end
 end
 
+local function set_mood(m,text)
+  if m=="calm" then calm=true; pinned=nil; pinText=text; choose("snooze",140,text or "Calm nap...",48)
+  elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
+  elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
+  elseif moodMap[m] then
+    pinned=m; pinText=text
+    local mm=moodMap[m]
+    local dest=mm[1]=="wash" and 58 or mm[1]=="snooze" and 48 or x
+    choose(mm[1],mm[2],text or mm[3],dest)
+  end
+end
+
 local function update(e)
   if e~="tick" then return end
   frame,age=frame+1,age+1
   if age>=duration then
-    visit=visit%#moves+1
-    local m=moves[visit]
-    local dest=x
-    if m[1]=="slink" then dest=x<52 and 74 or 42
-    elseif m[1]=="peek" then dest=54
-    elseif m[1]=="wash" then dest=58
-    elseif m[1]=="snooze" then dest=48 end
-    choose(m[1],m[2],m[3],dest)
+    if pinned and moodMap[pinned] then
+      local mm=moodMap[pinned]
+      local dest=mm[1]=="wash" and 58 or mm[1]=="snooze" and 48 or x
+      choose(mm[1],mm[2],pinText or mm[3],dest)
+    elseif calm and action~="snooze" then
+      choose("snooze",140,"Calm nap...",48)
+    else
+      visit=visit%#moves+1
+      local m=moves[visit]
+      local dest=x
+      if m[1]=="slink" then dest=x<52 and 68 or 42
+      elseif m[1]=="peek" then dest=54
+      elseif m[1]=="wash" then dest=58
+      elseif m[1]=="snooze" then dest=48 end
+      choose(m[1],m[2],m[3],dest)
+    end
   end
 
   -- Multi-beat story beats
@@ -87,7 +111,7 @@ local function update(e)
     local minX=(action=="dive" or action=="chitter") and canX or 38
     local wantVx=clamp(delta*0.22,-spd,spd)
     vx=vx+(wantVx-vx)*0.28
-    x=clamp(x+vx,minX,83)
+    x=clamp(x+vx,minX,68)
     stride=stride+abs(vx)*0.6
   end
 
@@ -107,8 +131,8 @@ local function update(e)
   if action=="dive" and not inCan and abs(x-canX)<16 then
     wantLift=11*sin(clamp((16-abs(x-canX))/16,0,1)*pi)
   elseif action=="chitter" then
-    if abs(x-canX)<5 then wantLift=16+2*abs(sin(frame*0.65))
-    else wantLift=10*sin(clamp((22-abs(x-canX))/22,0,1)*pi) end
+    if abs(x-canX)<5 then wantLift=11.5+1.5*abs(sin(frame*0.65))
+    else wantLift=9*sin(clamp((22-abs(x-canX))/22,0,1)*pi) end
   elseif action=="helmet" then
     wantLift=2*abs(sin(stride))
   elseif action=="heist" and hasLoot then
@@ -120,12 +144,11 @@ local function update(e)
   else canShake=canShake*0.75 end
 end
 
-local function view()
-  local cols,scale=100,4
-  local rows=math.min(60,(hub.height-44)//scale)
-  local ground=rows-6
-  local grid={}
-  for i=1,rows do grid[i]=string.rep("0",cols) end
+local function draw_into(grid,opts)
+  opts=opts or {}
+  local rows=#grid
+  local cols=opts.cols or #grid[1]
+  local ground=opts.ground or (rows-6)
 
   local function span(y,a,b,ink)
     y,a,b=round(y),math.max(1,round(a)),math.min(cols,round(b))
@@ -218,19 +241,18 @@ local function view()
     end
   end
 
-  -- Desk floor line
-  span(ground,1,cols)
+  if not opts.no_floor then span(ground,1,cols) end
 
   local cx=canX+canShake
   -- Puddle for cotton candy tragedy & paw washing
   if action=="cotton" or action=="wash" then
-    oval(73,ground,11,2)
-    oval(73,ground,8,0.8,"0")
+    oval(68,ground,10,2)
+    oval(68,ground,7,0.8,"0")
     if action=="cotton" and age>=18 and age<=30 then
       -- Dissolving fizz bubbles!
       for i=1,3 do
         local p=(age+i*4)%10
-        span(ground-2-p*0.7,70+i*2.5,70+i*2.5)
+        span(ground-2-p*0.7,65+i*2.5,65+i*2.5)
       end
     end
   end
@@ -361,8 +383,9 @@ local function view()
         seg(bx+d*6,bodyY-1,bx+d*11,bodyY-5+wv,1.0)
       end
       if frame%6<4 then
-        stamp(hx+11,hy-9,BANG)
-        stamp(hx+15,hy-10,QMARK)
+        local by=math.max(opts.no_sky and 13 or 1,hy-9)
+        stamp(hx+11,by,BANG)
+        stamp(hx+15,by,QMARK)
       end
     elseif action=="cotton" then
       -- Holding cotton candy -> dunking in puddle -> empty betrayed paws!
@@ -397,11 +420,28 @@ local function view()
     end
   end
 
+  return grid
+end
+local function draw(opts)
+  opts=opts or {}
+  local cols,scale=opts.cols or 100,opts.scale or 4
+  local x0,y0=opts.x or 0,opts.y or 24
+  local rows=opts.rows or math.min(60,(hub.height-y0-20)//scale)
+  local grid={}
+  for i=1,rows do grid[i]=string.rep("0",cols) end
+  draw_into(grid,opts)
+  return {type="grid",x=x0,y=y0,cols=cols,rows=rows,scale=scale,cells=table.concat(grid)}
+end
+local function view()
   return {
-    {type="grid",x=0,y=24,cols=cols,rows=rows,scale=scale,cells=table.concat(grid)},
+    draw(),
     {text="BANDIT",x=8,y=2},
     {text=caption,x=70,y=2,width=hub.width-78,align="right"},
   }
 end
-
-return {interval=100,render=function(e) update(e); return view() end}
+return {
+  name="Bandit",interval=100,step=update,draw=draw,draw_into=draw_into,set_mood=set_mood,
+  anchor=function() return {x=round(x)} end,
+  caption=function() return caption end,
+  render=function(e) update(e); return view() end,
+}

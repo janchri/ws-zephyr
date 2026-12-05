@@ -8,6 +8,7 @@
 #include "script.h"
 #include "app_runtime.h"
 #include "app_ui.h"
+#include "avatar_store.h"
 #include "store.h"
 #include "scene.h"
 #include "script_memory.h"
@@ -31,6 +32,7 @@ static uint8_t lua_memory[256 * 1024] SCRIPT_RAM;
 static char source[SCRIPT_SOURCE_MAX + 1] SCRIPT_RAM;
 static struct sys_heap heap;
 static unsigned instructions;
+static bool loading_avatar;
 
 static atomic_t launch = ATOMIC_INIT(-1);
 /* The UI thread writes this text. HTTP readers take a snapshot under status_lock. */
@@ -132,6 +134,82 @@ static int buttons_source(lua_State *L)
 	return 1;
 }
 
+static int avatar_list_lua(lua_State *L)
+{
+	char names[AVATAR_LIST_MAX][AVATAR_NAME_MAX];
+	size_t count = avatar_store_list(names, ARRAY_SIZE(names));
+	lua_createtable(L, (int)count, 0);
+	for (size_t i = 0; i < count; ++i) {
+		lua_pushstring(L, names[i]);
+		lua_rawseti(L, -2, (lua_Integer)(i + 1));
+	}
+	return 1;
+}
+
+static int avatar_current_lua(lua_State *L)
+{
+	char name[AVATAR_NAME_MAX];
+	if (avatar_store_get_active(name, sizeof(name)) != 0) {
+		lua_pushnil(L);
+	} else {
+		lua_pushstring(L, name);
+	}
+	return 1;
+}
+
+static int avatar_load_lua(lua_State *L)
+{
+	if (loading_avatar) {
+		return luaL_error(L, "nested avatar load is not allowed");
+	}
+	char name[AVATAR_NAME_MAX];
+	if (lua_isnoneornil(L, 1)) {
+		if (avatar_store_get_active(name, sizeof(name)) != 0) {
+			return luaL_error(L, "no avatars installed");
+		}
+	} else {
+		const char *arg = luaL_checkstring(L, 1);
+		if (strlen(arg) >= sizeof(name)) {
+			return luaL_error(L, "invalid avatar name");
+		}
+		snprintk(name, sizeof(name), "%s", arg);
+	}
+	/* Reuse the static source buffer; caller chunk is already compiled to bytecode. */
+	int ret = avatar_store_read(name, source, sizeof(source));
+	if (ret) {
+		return luaL_error(L, "avatar '%s' unavailable (%d)", name, ret);
+	}
+	loading_avatar = true;
+	lua_gc(L, LUA_GCCOLLECT, 0);
+	ret = luaL_loadbufferx(L, source, strlen(source), name, "t");
+	if (ret) {
+		loading_avatar = false;
+		return lua_error(L);
+	}
+	int call_rc = lua_pcall(L, 0, 1, 0);
+	loading_avatar = false;
+	if (call_rc) {
+		return lua_error(L);
+	}
+	if (!lua_istable(L, -1)) {
+		return luaL_error(L, "avatar '%s' must return a table", name);
+	}
+	return 1;
+}
+
+static void register_avatar_service(lua_State *L)
+{
+	lua_newtable(L);
+	const luaL_Reg funcs[] = {
+		{"list", avatar_list_lua},
+		{"current", avatar_current_lua},
+		{"load", avatar_load_lua},
+		{NULL, NULL},
+	};
+	luaL_setfuncs(L, funcs, 0);
+	lua_setfield(L, -2, "avatar");
+}
+
 static void open_app_environment(lua_State *L)
 {
 	luaL_requiref(L, "_G", luaopen_base, 1);
@@ -152,12 +230,16 @@ static void open_app_environment(lua_State *L)
 	const luaL_Reg functions[] = {
 		{"clock", clock_source}, {"buttons", buttons_source}, {NULL, NULL}};
 	luaL_setfuncs(L, functions, 0);
+	register_avatar_service(L);
 #ifdef CONFIG_HTTP_CLIENT
 	script_http_register(L);
 #endif
 	integer(L, "width", app_ui_width());
 	integer(L, "height", app_ui_height());
 	lua_setglobal(L, "hub");
+	lua_gc(L, LUA_GCINC, 0);
+	lua_gc(L, LUA_GCPARAM, LUA_GCPPAUSE, 115);
+	lua_gc(L, LUA_GCPARAM, LUA_GCPSTEPMUL, 400);
 	lua_sethook(L, limit, LUA_MASKCOUNT, 1000);
 }
 
@@ -188,6 +270,7 @@ static int load_app(lua_State *L, int *interval)
 	lua_Integer requested = lua_isinteger(L, -1) ? lua_tointeger(L, -1) : 1000;
 	*interval = (int)CLAMP(requested, 50, 60000);
 	lua_pop(L, 1);
+	lua_gc(L, LUA_GCCOLLECT, 0);
 	return 0;
 }
 
@@ -225,6 +308,12 @@ static int run_frames(lua_State *L, int interval)
 		if (ret) {
 			return ret;
 		}
+		lua_settop(L, 1);
+		if (lua_gc(L, LUA_GCCOUNT, 0) > 140) {
+			lua_gc(L, LUA_GCCOLLECT, 0);
+		} else {
+			lua_gc(L, LUA_GCSTEP, 16);
+		}
 		next = k_uptime_get() + interval;
 	}
 	return 0;
@@ -258,6 +347,7 @@ int script_run(unsigned slot)
 	if (!L) {
 		return -ENOMEM;
 	}
+	loading_avatar = false;
 	script_scene_reset();
 	script_report_error("");
 	open_app_environment(L);
@@ -278,5 +368,123 @@ int script_run(unsigned slot)
 	}
 	LOG_INF("app=lua slot=%u lifecycle=done rc=%d duration_ms=%lld", slot + 1, ret,
 		k_uptime_get() - started);
+	return ret;
+}
+
+static int apply_avatar_pacing(lua_State *L, bool calm, const char *label)
+{
+	lua_settop(L, 1);
+	lua_pushliteral(L, "set_mood");
+	lua_rawget(L, 1);
+	if (!lua_isfunction(L, -1)) {
+		lua_pop(L, 1);
+		return 0;
+	}
+	lua_pushstring(L, calm ? "calm" : "lively");
+	if (label) {
+		lua_pushstring(L, label);
+	} else {
+		lua_pushnil(L);
+	}
+	instructions = 0;
+	return lua_pcall(L, 2, 0, 0);
+}
+
+static int run_avatar_frames(lua_State *L, int interval, bool *calm_mode,
+			     enum desk_hub_event *exit_event)
+{
+	int ret = 0;
+	if (calm_mode && *calm_mode) {
+		ret = apply_avatar_pacing(L, true, NULL);
+		if (ret) {
+			return ret;
+		}
+	}
+	app_ui_clear(true);
+	int64_t next = 0;
+	*exit_event = DESK_HUB_EVENT_BACK;
+	while (true) {
+		enum desk_hub_event event;
+		bool received = app_runtime_next_event(&event) == 0;
+		if (received &&
+		    (event == DESK_HUB_EVENT_BACK || event == DESK_HUB_EVENT_SHORT_LEFT ||
+		     event == DESK_HUB_EVENT_SHORT_RIGHT)) {
+			*exit_event = event;
+			break;
+		}
+		if (received && event == DESK_HUB_EVENT_SELECT && calm_mode) {
+			*calm_mode = !*calm_mode;
+			(void)avatar_store_set_calm(*calm_mode);
+			ret = apply_avatar_pacing(L, *calm_mode,
+						  *calm_mode ? "Calm mode" : "Lively mode");
+			if (ret) {
+				return ret;
+			}
+			next = 0;
+		}
+		if (!received && k_uptime_get() < next) {
+			continue;
+		}
+		lua_settop(L, 1);
+		lua_pushliteral(L, "render");
+		lua_rawget(L, 1);
+		lua_pushliteral(L, "tick");
+		instructions = 0;
+		ret = lua_pcall(L, 1, 1, 0);
+		if (ret) {
+			return ret;
+		}
+		lua_pushcfunction(L, script_scene_draw);
+		lua_insert(L, -2);
+		instructions = 0;
+		ret = lua_pcall(L, 1, 0, 0);
+		if (ret) {
+			return ret;
+		}
+		lua_settop(L, 1);
+		if (lua_gc(L, LUA_GCCOUNT, 0) > 140) {
+			lua_gc(L, LUA_GCCOLLECT, 0);
+		} else {
+			lua_gc(L, LUA_GCSTEP, 16);
+		}
+		next = k_uptime_get() + interval;
+	}
+	return 0;
+}
+
+int script_run_avatar(const char *name, bool *calm_mode, enum desk_hub_event *exit_event)
+{
+	if (!name || !exit_event) {
+		return -EINVAL;
+	}
+	*exit_event = DESK_HUB_EVENT_BACK;
+	int ret = avatar_store_read(name, source, sizeof(source));
+	if (ret) {
+		return ret;
+	}
+	sys_heap_init(&heap, lua_memory, sizeof(lua_memory));
+	lua_State *L = lua_newstate(allocate, NULL, sys_rand32_get());
+	if (!L) {
+		return -ENOMEM;
+	}
+	loading_avatar = false;
+	script_scene_reset();
+	script_report_error("");
+	open_app_environment(L);
+	int interval;
+	ret = load_app(L, &interval);
+	if (!ret) {
+		ret = run_avatar_frames(L, interval, calm_mode, exit_event);
+	}
+	if (ret) {
+		const char *message = lua_tostring(L, -1);
+		script_report_error(message ? message : "Lua error");
+		LOG_ERR("app=companion name=%s error=%s", name, last_error);
+		ret = -EINVAL;
+	}
+	lua_close(L);
+	if (ret) {
+		show_app_error();
+	}
 	return ret;
 }

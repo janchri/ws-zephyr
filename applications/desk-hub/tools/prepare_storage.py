@@ -28,8 +28,13 @@ def main():
         block_cycles=512,
     )
     fs.mkdir('/templates')
-    for source in [root / 'index.html', *sorted((root / 'templates').glob('*.lua'))]:
-        destination = '/index.html' if source.name == 'index.html' else '/templates/' + source.name
+    fs.mkdir('/avatars')
+    files = [
+        (root / 'index.html', '/index.html'),
+        *((p, '/templates/' + p.name) for p in sorted((root / 'templates').glob('*.lua'))),
+        *((p, '/avatars/' + p.name) for p in sorted((root / 'avatars').glob('*.lua'))),
+    ]
+    for source, destination in files:
         with fs.open(destination, 'wb') as output:
             output.write(source.read_bytes())
     fs.unmount()

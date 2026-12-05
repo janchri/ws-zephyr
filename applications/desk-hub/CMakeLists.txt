@@ -21,7 +21,9 @@ target_sources(app PRIVATE
   src/core/event.c
   src/platform/clock.c
   src/platform/display_backend.c
+  src/apps/companions.c
   src/apps/selector.c
+  src/script/avatar_store.c
   src/script/runner.c
   src/script/scene.c
   src/script/store.c
@@ -42,7 +44,8 @@ if(CONFIG_BOARD_NATIVE_SIM)
   target_sources(native_simulator INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src/platform/native_disk_host.c)
   target_compile_definitions(app PRIVATE
     DESK_HUB_WEBSITE_PATH="${CMAKE_CURRENT_BINARY_DIR}/generated/index.html"
-    DESK_HUB_TEMPLATES_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/templates")
+    DESK_HUB_TEMPLATES_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/templates"
+    DESK_HUB_AVATARS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/avatars")
   target_compile_definitions(app PRIVATE DESK_HUB_WEB_PORT=8080 DESK_HUB_WEB_HOST=\"127.0.0.1\")
 endif()
 target_sources_ifdef(CONFIG_DESK_HUB_EMULATOR app PRIVATE src/platform/emulator.c)
