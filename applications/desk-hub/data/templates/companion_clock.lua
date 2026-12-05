@@ -1,5 +1,5 @@
 -- Name: Companion Clock
--- Unified living clock: the avatar inhabits the clock's sky and desk, not a split screen.
+-- Unified living Munich clock (CET/CEST) with tap-to-pet hearts and adaptive night pacing.
 local names = hub.avatar.list()
 local idx = 1
 local current = hub.avatar.current()
@@ -7,35 +7,75 @@ for i, n in ipairs(names) do
   if n == current then idx = i end
 end
 local pet = hub.avatar.load(names[idx])
-local ticks, lastHour = 0, -1
+local ticks, lastHour, petTimer = 0, -1, 0
+local HEART = {"01010", "11111", "11111", "01110", "00100"}
+
+local function isLeap(y) return y % 4 == 0 and (y % 100 ~= 0 or y % 400 == 0) end
+local function mdays(y, m)
+  local t = {31, isLeap(y) and 29 or 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+  return t[m]
+end
+local function dow(y, m, d)
+  if m < 3 then y, m = y - 1, m + 12 end
+  return (d + (13 * (m + 1)) // 5 + y + y // 4 - y // 100 + y // 400 + 6) % 7
+end
+local function munichNow()
+  local c = hub.clock()
+  local y, m, d, h, mi = c.year, c.month, c.day, c.hour, c.minute
+  local cest = false
+  if m > 3 and m < 10 then
+    cest = true
+  elseif m == 3 or m == 10 then
+    local ls = 31 - dow(y, m, 31)
+    cest = m == 3 and (d > ls or (d == ls and h >= 1)) or (d < ls or (d == ls and h < 1))
+  end
+  h = h + (cest and 2 or 1)
+  if h >= 24 then
+    h = h - 24; d = d + 1
+    if d > mdays(y, m) then d = 1; m = m + 1; if m > 12 then m = 1; y = y + 1 end end
+  end
+  return {
+    hour = h, minute = mi,
+    hhmm = string.format("%02d:%02d", h, mi),
+    date = string.format("%04d-%02d-%02d %s", y, m, d, cest and "CEST" or "CET"),
+  }
+end
+
+local app = {interval = pet and pet.interval or 100}
 
 local function switchPet(delta)
   if #names == 0 then return end
   idx = (idx - 1 + delta) % #names + 1
   pet = hub.avatar.load(names[idx])
+  lastHour = -1
 end
 
 local function update(e)
+  local now = munichNow()
+  local night = now.hour >= 22 or now.hour < 6
   if e == "left" then switchPet(-1)
   elseif e == "right" then switchPet(1)
   elseif e == "select" and pet then
-    pet.set_mood("alert")
+    petTimer = 18
+    pet.set_mood("cheer", "<3 Happy buddy!")
   elseif e == "tick" and pet then
     ticks = ticks + 1
-    local now = hub.clock()
-    if lastHour >= 0 and now.hour ~= lastHour then
-      pet.set_mood("alert", now.time:sub(1, 5) .. "!!")
-    elseif lastHour < 0 and (now.hour >= 22 or now.hour < 6) then
+    if petTimer > 0 then
+      petTimer = petTimer - 1
+      if petTimer == 0 then pet.set_mood(night and "sleep" or "idle") end
+    elseif lastHour >= 0 and now.hour ~= lastHour then
+      pet.set_mood("alert", now.hhmm .. "!!")
+    elseif lastHour < 0 and night then
       pet.set_mood("sleep")
     end
     lastHour = now.hour
-    local night = now.hour >= 22 or now.hour < 6
-    pet.step("tick", {embedded = true, ambient = true, focus_x = night and 70 or nil})
+    pet.step("tick", {embedded = true, ambient = (petTimer == 0), focus_x = night and 70 or nil})
   end
+  app.interval = (night and petTimer == 0) and 600 or (pet and pet.interval or 100)
 end
 
 local function view()
-  local now = hub.clock()
+  local now = munichNow()
   local cols, scale = 100, 4
   local rows = math.min(73, (hub.height - 20) // scale)
   local ground = rows - 2
@@ -54,8 +94,15 @@ local function view()
       span(y, cx - dx, cx + dx, ink)
     end
   end
+  local function stamp(px, py, shape)
+    px, py = math.floor(px + 0.5), math.floor(py + 0.5)
+    for i, line in ipairs(shape) do
+      for j = 1, #line do
+        if line:sub(j, j) == "1" then span(py + i - 1, px + j - 1, px + j - 1) end
+      end
+    end
+  end
 
-  -- One shared sky: moon & twinkling stars at night, subtle sun rays by day.
   local night = now.hour >= 22 or now.hour < 6
   if night then
     oval(86, 10, 4.5, 4.5); oval(88.2, 9, 4, 4, "0")
@@ -71,16 +118,14 @@ local function view()
     end
   end
 
-  -- Cozy desk lamp on the far right (clicks ON with a warm dotted light cone at night!).
+  -- Cozy desk lamp on the far right (clicks ON with a dotted warm cone at night).
   local lx = 93
   span(ground - 1, lx - 3, lx + 3); span(ground - 2, lx - 2, lx + 2)
   for y = ground - 11, ground - 3 do span(y, lx + 1, lx + 1) end
   span(ground - 12, lx - 1, lx + 1); span(ground - 13, lx - 2, lx)
-  -- Lampshade angled left over the desk
   span(ground - 13, lx - 4, lx - 2); span(ground - 12, lx - 5, lx - 1)
   span(ground - 11, lx - 6, lx - 1); span(ground - 10, lx - 6, lx - 2)
   if night then
-    -- Soft glowing light cone pooling onto the desk
     for dy = 1, 8 do
       local spread = dy * 0.65
       local cx = lx - 4 - dy * 0.35
@@ -91,22 +136,26 @@ local function view()
     end
   end
 
-  -- Desk edge & companion living right on it.
   span(ground, 1, cols)
   if pet and pet.draw_into then
     pet.draw_into(grid, {cols = cols, ground = ground, no_floor = true, no_sky = true})
   end
 
+  -- Floating tap-to-pet heart rising above the companion!
+  if petTimer > 0 then
+    local ax = (pet and pet.anchor and pet.anchor().x) or 50
+    local rise = (18 - petTimer) * 0.7
+    stamp(ax - 2 + math.sin(petTimer * 0.5) * 3, math.max(13, ground - 26 - rise), HEART)
+  end
+
   local cap = (pet and pet.caption and pet.caption()) or ""
   return {
     {type = "grid", x = 0, y = 0, cols = cols, rows = rows, scale = scale, cells = table.concat(grid)},
-    {text = now.time:sub(1, 5), x = 14, y = 8, scale = 3},
-    {text = now.date .. " UTC", x = 16, y = 36},
+    {text = now.hhmm, x = 14, y = 8, scale = 3},
+    {text = now.date, x = 16, y = 36},
     {text = cap, x = 8, y = hub.height - 16, width = hub.width - 16, align = "center"},
   }
 end
 
-return {
-  interval = pet and pet.interval or 100,
-  render = function(e) update(e); return view() end,
-}
+app.render = function(e) update(e); return view() end
+return app

@@ -1,7 +1,9 @@
 -- Name: Companion Pomodoro
 -- 25/5 desk focus timer: calm companion while focusing, chaotic celebration on break.
-local FOCUS_SEC = 25 * 60
-local BREAK_SEC = 5 * 60
+local FOCUS_MIN = 25
+local BREAK_MIN = 5
+local FOCUS_SEC = FOCUS_MIN * 60
+local BREAK_SEC = BREAK_MIN * 60
 
 local names = hub.avatar.list()
 local idx = 1
@@ -12,7 +14,8 @@ local pet = hub.avatar.load(names[idx])
 local phase = "focus"
 local running = true
 local remain = FOCUS_SEC
-local subTicks = 0
+local msAccum, animTick = 0, 0
+local app = {interval = 500}
 
 local function syncMood()
   if not (pet and pet.set_mood) then return end
@@ -34,13 +37,13 @@ local function update(e)
     return
   elseif e == "left" then
     remain = phase == "focus" and FOCUS_SEC or BREAK_SEC
-    subTicks = 0
+    msAccum = 0
     syncMood()
     return
   elseif e == "right" then
     phase = phase == "focus" and "break" or "focus"
     remain = phase == "focus" and FOCUS_SEC or BREAK_SEC
-    subTicks = 0
+    msAccum = 0
     running = true
     syncMood()
     return
@@ -48,10 +51,12 @@ local function update(e)
     return
   end
 
+  local dt = app.interval or 100
+  animTick = animTick + 1
   if running then
-    subTicks = subTicks + 1
-    if subTicks >= 10 then
-      subTicks = 0
+    msAccum = msAccum + dt
+    while msAccum >= 1000 do
+      msAccum = msAccum - 1000
       if remain > 0 then
         remain = remain - 1
       else
@@ -64,6 +69,7 @@ local function update(e)
   if pet then
     pet.step("tick", {embedded = true, ambient = (phase == "focus"), focus_x = (phase == "focus") and 68 or nil})
   end
+  app.interval = (running and phase == "focus") and 500 or (pet and pet.interval or 100)
 end
 
 local function view()
@@ -105,7 +111,7 @@ local function view()
   end
   span(hmid, hx - 1, hx + 1)
   if running and remain > 0 then
-    local grainY = hmid + 1 + (subTicks % 5)
+    local grainY = hmid + 1 + (animTick % 5)
     span(grainY, hx, hx)
   end
 
@@ -124,7 +130,5 @@ local function view()
   }
 end
 
-return {
-  interval = pet and pet.interval or 100,
-  render = function(e) update(e); return view() end,
-}
+app.render = function(e) update(e); return view() end
+return app

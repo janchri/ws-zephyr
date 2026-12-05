@@ -13,7 +13,9 @@ for i, n in ipairs(names) do if n == active then idx = i end end
 local pet = hub.avatar.load(names[idx])
 
 local req, wx, status = nil, nil, "Loading..."
-local ticks, age, lastKind = 0, 0, nil
+local ticks, ageMs, lastKind, petTimer = 0, 0, nil, 0
+local HEART = {"01010", "11111", "11111", "01110", "00100"}
+local app = {interval = pet and pet.interval or 100}
 
 local function classify(code, isDay)
   if isDay == 0 then return "night", "CLEAR" end
@@ -36,7 +38,7 @@ end
 local function fetch()
   if req or not (hub.http and hub.http.get) then return end
   local id, err = hub.http.get(URL)
-  if id then req = id; age = 0 else status = err or "Offline" end
+  if id then req = id; ageMs = 0 else status = err or "Offline" end
 end
 
 local function parse(body)
@@ -65,10 +67,18 @@ fetch()
 local function update(e)
   if e == "left" then switchPet(-1); return
   elseif e == "right" then switchPet(1); return
-  elseif e == "select" then fetch(); return
+  elseif e == "select" then
+    petTimer = 18
+    if pet and pet.set_mood then pet.set_mood("cheer", "<3 Cozy weather!") end
+    fetch(); return
   elseif e ~= "tick" then return end
 
-  ticks, age = ticks + 1, age + 1
+  local dt = app.interval or 100
+  ticks, ageMs = ticks + 1, ageMs + dt
+  if petTimer > 0 then
+    petTimer = petTimer - 1
+    if petTimer == 0 then syncMood() end
+  end
   if req then
     local r = hub.http.poll(req)
     if r then
@@ -76,14 +86,19 @@ local function update(e)
       if r.status == 200 and r.body then parse(r.body)
       else status = "Retained" end
     end
-  elseif age >= 3000 then
+  elseif ageMs >= 300000 then
     fetch()
   end
+  local k = wx and wx.kind or "cloud"
   if pet then
-    local k = wx and wx.kind or "cloud"
     local fx = (k == "snow" or k == "night") and 70 or nil
-    pet.step("tick", {embedded = true, ambient = (k == "night" or k == "cloud" or k == "sun"), focus_x = fx})
+    pet.step("tick", {
+      embedded = true,
+      ambient = (petTimer == 0 and (k == "night" or k == "cloud" or k == "sun")),
+      focus_x = fx,
+    })
   end
+  app.interval = (k == "night" and petTimer == 0 and not req) and 600 or (pet and pet.interval or 100)
 end
 
 local function view()
@@ -169,6 +184,16 @@ local function view()
   if pet and pet.draw_into then
     pet.draw_into(g, {cols = cols, ground = ground, no_floor = true, no_sky = true})
   end
+  if petTimer > 0 then
+    local ax = (pet and pet.anchor and pet.anchor().x) or 50
+    local py = math.max(13, round(ground - 26 - (18 - petTimer) * 0.7))
+    local px = round(ax - 2 + sin(petTimer * 0.5) * 3)
+    for i, line in ipairs(HEART) do
+      for j = 1, #line do
+        if line:sub(j, j) == "1" then span(py + i - 1, px + j - 1, px + j - 1) end
+      end
+    end
+  end
 
   local title = wx and (wx.temp .. " C  " .. wx.label) or (status or "MUNICH")
   local sub = "MUNICH" .. (wx and status and (" · " .. status) or "")
@@ -181,7 +206,5 @@ local function view()
   }
 end
 
-return {
-  interval = pet and pet.interval or 100,
-  render = function(e) update(e); return view() end,
-}
+app.render = function(e) update(e); return view() end
+return app
