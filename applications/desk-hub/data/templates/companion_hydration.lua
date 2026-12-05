@@ -16,7 +16,7 @@ local remain = REMIND_SEC
 local cups = 0
 local msAccum, ticks, sipTimer = 0, 0, 0
 local HEART = {"01010", "11111", "11111", "01110", "00100"}
-local app = {interval = 500}
+local app = {interval = pet and pet.interval or 100}
 
 local function syncMood()
   if not (pet and pet.set_mood) then return end
@@ -76,7 +76,7 @@ local function update(e)
       focus_x = (due or sipTimer > 0) and 72 or 66,
     })
   end
-  app.interval = (not due and sipTimer == 0) and 500 or (pet and pet.interval or 100)
+  app.interval = pet and pet.interval or 100
 end
 
 local function view()

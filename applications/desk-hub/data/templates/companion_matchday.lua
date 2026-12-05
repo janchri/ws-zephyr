@@ -259,8 +259,7 @@ local function update(e)
     end
     pet.step("tick", {embedded = true, no_props = true, ambient = (isNext or moodState == "fin_draw"), focus_x = fx})
   end
-  local slow = not req and goalTimer == 0 and (moodState == "fin_draw" or moodState == "fin_loss")
-  app.interval = slow and 500 or (not req and isNext and 300) or (pet and pet.interval or 100)
+  app.interval = pet and pet.interval or 100
 end
 
 local function view()

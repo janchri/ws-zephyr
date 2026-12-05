@@ -453,8 +453,7 @@ static int run_avatar_frames(lua_State *L, int interval, bool *calm_mode,
 		} else {
 			lua_gc(L, LUA_GCSTEP, 16);
 		}
-		int pace = (calm_mode && *calm_mode && interval < 500) ? 500 : interval;
-		next = k_uptime_get() + pace;
+		next = k_uptime_get() + interval;
 	}
 	return 0;
 }

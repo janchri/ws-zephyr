@@ -98,7 +98,7 @@ local function update(e)
       focus_x = fx,
     })
   end
-  app.interval = (k == "night" and petTimer == 0 and not req) and 600 or (pet and pet.interval or 100)
+  app.interval = pet and pet.interval or 100
 end
 
 local function view()
