@@ -18,10 +18,16 @@ local function clamp(n,a,b) return math.max(a,math.min(b,n)) end
 
 local visit,frame,age=1,0,0
 local action,duration,caption=table.unpack(moves[1])
-local calm,pinned,pinText=false,nil,nil
-local moodMap={cheer={"rave",44,"Beep-boop beats"},rain={"charge",40,"Waterproof mode"},
-  hurry={"zoom",44,"Turbo mode!"},alert={"overload",46,"Too much coffee!!"},
-  sleep={"charge",40,"Recharging... zzz"}}
+local calm,pinned,pinText,moodAlt=false,nil,nil,0
+local moodMap={
+  cheer={{"rave",44,"Beep-boop beats"},{"juggle",44,"Look, no hands!"}},
+  rain={{"charge",40,"Waterproof mode"},{"radio",36,"Checking radar..."}},
+  hurry={{"zoom",44,"Turbo mode!"},{"radio",32,"Incoming beep-boop"}},
+  alert={{"overload",46,"Too much coffee!!"},{"rave",38,"Alert!! Alert!!"}},
+  sleep={{"charge",40,"Recharging... zzz"}},
+}
+local embedSkip={scan=true,crash=true}
+local ambKeep={boot=true,peek=true,charge=true,radio=true}
 local x,target,vx,lean=50,50,0,0
 local headPop,antTip,stride,bounce=0,0,0,0
 local armL,armR,sit=0,0,0
@@ -34,38 +40,54 @@ local function choose(name,frames,label,dest)
   target=dest or x
 end
 
+local function pickMood(m)
+  local list=moodMap[m]
+  moodAlt=moodAlt+1
+  return list[(moodAlt-1)%#list+1]
+end
+
 local function set_mood(m,text)
   if m=="calm" then calm=true; pinned=nil; pinText=text; choose("charge",140,text or "Standby...",54)
   elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
   elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
   elseif moodMap[m] then
     pinned=m; pinText=text
-    local mm=moodMap[m]
+    local mm=pickMood(m)
     local dest=mm[1]=="zoom" and (x<46 and 64 or 24) or mm[1]=="charge" and 54 or 50
     choose(mm[1],mm[2],text or mm[3],dest)
   end
 end
 
-local function update(e)
+local function update(e,ctx)
   if e~="tick" then return end
+  ctx=ctx or {}
   frame,age=frame+1,age+1
   if age>=duration then
     if pinned and moodMap[pinned] then
-      local mm=moodMap[pinned]
-      local dest=mm[1]=="zoom" and (x<46 and 64 or 24) or mm[1]=="charge" and 54 or 50
+      local mm=pickMood(pinned)
+      local dest=ctx.focus_x and clamp(ctx.focus_x,20,64) or (mm[1]=="zoom" and (x<46 and 64 or 24) or mm[1]=="charge" and 54 or 50)
       choose(mm[1],mm[2],pinText or mm[3],dest)
     elseif calm and action~="charge" then
-      choose("charge",140,"Standby...",54)
+      choose("charge",140,"Standby...",ctx.focus_x and clamp(ctx.focus_x,20,56) or 54)
     else
-      visit=visit%#moves+1
-      local m=moves[visit]
-      local dest=x
-      if m[1]=="zoom" then dest=x<46 and 64 or 24
-      elseif m[1]=="juggle" or m[1]=="rave" or m[1]=="peek" then dest=50
-      elseif m[1]=="scan" then dest=34
-      elseif m[1]=="charge" then dest=54 end
+      local m
+      for _=1,#moves do
+        visit=visit%#moves+1
+        m=moves[visit]
+        if (not ctx.ambient or ambKeep[m[1]]) and (not ctx.embedded or not embedSkip[m[1]]) then break end
+      end
+      local dest=ctx.focus_x and clamp(ctx.focus_x,20,64) or x
+      if not ctx.focus_x then
+        if m[1]=="zoom" then dest=x<46 and 64 or 24
+        elseif m[1]=="juggle" or m[1]=="rave" or m[1]=="peek" then dest=50
+        elseif m[1]=="scan" then dest=34
+        elseif m[1]=="charge" then dest=54 end
+      end
       choose(m[1],m[2],m[3],dest)
     end
+  end
+  if ctx.focus_x then
+    target=clamp(ctx.focus_x,20,action=="charge" and 56 or 64)
   end
 
   local delta=target-x

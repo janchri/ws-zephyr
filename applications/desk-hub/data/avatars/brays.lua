@@ -18,10 +18,16 @@ local function clamp(n,a,b) return math.max(a,math.min(b,n)) end
 
 local visit,frame,age=1,0,0
 local action,duration,caption=table.unpack(moves[1])
-local calm,pinned,pinText=false,nil,nil
-local moodMap={cheer={"joust",44,"For honor! ...and oats!"},rain={"stubborn",36,"Nope. Rainy."},
-  hurry={"joust",44,"Gallop speed!"},alert={"bray",44,"HEEE..."},
-  sleep={"snooze",40,"Off duty... zzz"}}
+local calm,pinned,pinText,moodAlt=false,nil,nil,0
+local moodMap={
+  cheer={{"joust",44,"For honor! ...and oats!"},{"bray",40,"HEEE-HAAAWW!!"}},
+  rain={{"stubborn",36,"Nope. Rainy."},{"stare",32,"Wet hooves..."}},
+  hurry={{"joust",44,"Gallop speed!"},{"trot",30,"Clip-clop! Hurry!"}},
+  alert={{"bray",44,"HEEE..."},{"buck",34,"Watch the hooves!"}},
+  sleep={{"snooze",40,"Off duty... zzz"}},
+}
+local embedSkip={carrot=true,roll=true,fly=true}
+local ambKeep={trot=true,stare=true,snooze=true}
 local x,target,vx,yaw=42,56,0,1
 local stride,lift,neckUp,jaw=0,0,0,0
 local buckAmt,earDroop,hasCarrot=0,0,false
@@ -36,42 +42,57 @@ local function choose(name,frames,label,dest)
   hasCarrot=(name=="carrot")
 end
 
+local function pickMood(m)
+  local list=moodMap[m]
+  moodAlt=moodAlt+1
+  return list[(moodAlt-1)%#list+1]
+end
+
 local function set_mood(m,text)
   if m=="calm" then calm=true; pinned=nil; pinText=text; choose("snooze",140,text or "Off duty...",50)
   elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
   elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
   elseif moodMap[m] then
     pinned=m; pinText=text
-    local mm=moodMap[m]
+    local mm=pickMood(m)
     local dest=mm[1]=="joust" and (x<46 and 56 or 34) or 46
     choose(mm[1],mm[2],text or mm[3],dest)
   end
 end
 
-local function update(e)
+local function update(e,ctx)
   if e~="tick" then return end
+  ctx=ctx or {}
   frame,age=frame+1,age+1
   if age>=duration then
     if pinned and moodMap[pinned] then
-      local mm=moodMap[pinned]
-      local dest=mm[1]=="joust" and (x<46 and 56 or 34) or 46
+      local mm=pickMood(pinned)
+      local dest=ctx.focus_x and clamp(ctx.focus_x,26,58) or (mm[1]=="joust" and (x<46 and 56 or 34) or 46)
       choose(mm[1],mm[2],pinText or mm[3],dest)
     elseif calm and action~="snooze" then
-      choose("snooze",140,"Off duty...",50)
+      choose("snooze",140,"Off duty...",ctx.focus_x and clamp(ctx.focus_x,26,58) or 50)
     else
-      visit=visit%#moves+1
-      local m=moves[visit]
-      local dest=x
-      if m[1]=="trot" then dest=x<46 and 58 or 32
-      elseif m[1]=="carrot" then dest=54
-      elseif m[1]=="joust" then dest=x<46 and 56 or 34
-      elseif m[1]=="bray" or m[1]=="stubborn" or m[1]=="buck"
-        or m[1]=="fly" or m[1]=="roll" or m[1]=="stare" or m[1]=="snooze" then dest=46 end
+      local m
+      for _=1,#moves do
+        visit=visit%#moves+1
+        m=moves[visit]
+        if (not ctx.ambient or ambKeep[m[1]]) and (not ctx.embedded or not embedSkip[m[1]]) then break end
+      end
+      local dest=ctx.focus_x and clamp(ctx.focus_x,26,58) or x
+      if not ctx.focus_x then
+        if m[1]=="trot" then dest=x<46 and 58 or 32
+        elseif m[1]=="carrot" then dest=54
+        elseif m[1]=="joust" then dest=x<46 and 56 or 34
+        elseif m[1]=="bray" or m[1]=="stubborn" or m[1]=="buck"
+          or m[1]=="fly" or m[1]=="roll" or m[1]=="stare" or m[1]=="snooze" then dest=46 end
+      end
       choose(m[1],m[2],m[3],dest)
     end
   end
+  if ctx.focus_x and action~="stubborn" then
+    target=clamp(ctx.focus_x,26,58)
+  end
 
-  -- Story beats & dynamic captions
   if action=="bray" then
     if age==11 then caption="HEEE-HAAAWW!!" end
   elseif action=="carrot" then
@@ -94,7 +115,8 @@ local function update(e)
   stride=stride+abs(vx)*0.58
 
   local face=abs(target-x)>1.5 and (target>x and 1 or -1) or yaw
-  if action=="stare" then face=0
+  if ctx.focus_x and abs(ctx.focus_x-x)>6 and action~="snooze" then face=ctx.focus_x>x and 1 or -1
+  elseif action=="stare" then face=0
   elseif action=="bray" then face=x<50 and 1 or -1
   elseif action=="carrot" or action=="stubborn" or action=="fly" then face=1
   elseif action=="buck" or action=="snooze" then face=1 end
@@ -180,7 +202,6 @@ local function draw_into(grid,opts)
   end
 
   local function drawEar(ox,oy,dx,dy)
-    -- Huge signature donkey ear with crisp white inner stripe!
     local steps=8
     for i=1,steps do
       local u=i/steps
@@ -200,12 +221,10 @@ local function draw_into(grid,opts)
   local footY=ground-1-lift
 
   if action=="roll" then
-    -- Blissful dust-bath roll on his back with all 4 hooves kicking in the air!
     local ry=ground-7
     local wobble=sin(frame*0.45)*2.5
     oval(bx,ry,12.5,6.2)
     oval(bx,ry-1.5,7.5,3.2,"0")
-    -- Four hooved legs kicking joyfully skyward!
     for i=-1,1,2 do
       for j=-1,1,2 do
         local kick=sin(frame*0.75+i*1.7+j)*3.5
@@ -216,7 +235,6 @@ local function draw_into(grid,opts)
         rect(tx-1.6,ty-2,tx+1.6,ty)
       end
     end
-    -- Flopped head + giant sprawling donkey ears + happy squinted eyes!
     local hx=bx+12
     local hy=ry+1
     drawEar(hx-1,hy-3,-4,-9+sin(frame*0.5)*2)
@@ -225,39 +243,30 @@ local function draw_into(grid,opts)
     oval(hx+3.5,hy+1.5,3.2,2.8)
     oval(hx+3.5,hy+1.5,2.2,1.9,"0")
     span(hy-1,hx-1.5,hx+1.5,"0"); span(hy-2,hx-0.5,hx+0.5,"0")
-    -- Joyful dust clouds!
     for i=-1,1,2 do
       local p=(frame+i*5)%12
       oval(bx+i*(14+p*0.7),ground-2-p*0.4,math.max(0.8,2.2-p*0.14),math.max(0.7,1.8-p*0.12))
     end
   elseif abs(yaw)<0.4 then
-    -- Front-facing deadpan goofy donkey stare with HUGE outstretched ears!
     local bodyY=footY-11
-    -- Two sturdy front legs + hooves
     for d=-1,1,2 do
       seg(bx+d*3.8,bodyY+5,bx+d*4.2,footY-1,1.3)
       rect(bx+d*4.2-2,footY-2,bx+d*4.2+2,footY)
     end
-    -- Chest & white belly
     oval(bx,bodyY,8.5,7.2)
     oval(bx,bodyY+1.5,4.5,4.2,"0")
-    -- Head + GIANT wide-flapping donkey ears!
     local hx,hy=bx,bodyY-9.5
     local flap=sin(frame*0.35)*3.5
     drawEar(hx-4.5,hy-3,-11,-8+flap)
     drawEar(hx+4.5,hy-3,11,-8-flap)
-    -- Little fuzzy forelock tuft
     tri(hx-2,hy-5,hx,hy-10,hx+2,hy-5)
     oval(hx,hy,6.5,5.5)
-    -- Pale white donkey muzzle with nostrils & goofy toothy grin!
     oval(hx,hy+4.2,5.0,3.8)
     oval(hx,hy+4.2,3.8,2.8,"0")
     span(hy+3,hx-2,hx-1.5); span(hy+3,hx+1.5,hx+2)
-    -- Big goofy smile with two buck teeth!
     span(hy+5.2,hx-2.8,hx+2.8)
     rect(hx-1.5,hy+5.3,hx-0.4,hy+6.3,"0")
     rect(hx+0.4,hy+5.3,hx+1.5,hy+6.3,"0")
-    -- Expressive big eyes
     local blink=frame%47<2
     for d=-1,1,2 do
       local ex=hx+d*3.0
@@ -265,14 +274,12 @@ local function draw_into(grid,opts)
       else oval(ex,hy-1,1.7,1.9,"0"); span(hy-1,ex,ex) end
     end
   else
-    -- Classic side-profile articulated donkey!
     local snoozing=action=="snooze"
     local stub=action=="stubborn"
     local bodyY=snoozing and (ground-6) or (footY-12.5-buckAmt*2.5)
     local bodyRx=11.5
     local bodyRy=snoozing and 5.8 or 6.4
 
-    -- Tufted swishing donkey tail!
     local tailX=bx-dir*(bodyRx-1)
     local tailY=bodyY-1.5-buckAmt*3
     local swat=action=="fly" and (sin(frame*1.1)*9) or (sin(frame*0.3)*3)
@@ -281,9 +288,7 @@ local function draw_into(grid,opts)
     seg(tailX,tailY,tipX,tipY,0.6)
     oval(tipX,tipY+1,2.2,1.8)
 
-    -- Four sturdy hooved legs!
     if not snoozing then
-      -- Hind legs (kick straight up skyward during buck!)
       for j=0,1 do
         local hx0=bx-dir*(7.5+j*2.2)
         if buckAmt>0.1 then
@@ -300,7 +305,6 @@ local function draw_into(grid,opts)
           rect(fx-1.7,fy-2,fx+1.7,fy)
         end
       end
-      -- Front legs (dig forward stubbornly during stubborn!)
       for j=0,1 do
         local fx0=bx+dir*(6.5+j*2.2)
         local step=abs(vx)>0.15 and sin(stride+(j+0.5)*pi)*3.4 or 0
@@ -312,18 +316,15 @@ local function draw_into(grid,opts)
       end
     end
 
-    -- Sturdy donkey barrel torso + pale underbelly
     oval(bx,bodyY,bodyRx,bodyRy)
     oval(bx,bodyY+2.5,bodyRx*0.58,bodyRy*0.42,"0")
 
-    -- Thick neck + spiky upright donkey mane!
     local nx0=bx+dir*8
     local ny0=bodyY-2.5
     local leanBack=stub and (-dir*3.5) or 0
     local hx=nx0+dir*(4.5-neckUp*1.5)+leanBack
     local hy=ny0-7.5-neckUp*4.5+(snoozing and 3 or 0)+(buckAmt*4)
     seg(nx0,ny0,hx,hy,3.4)
-    -- Spiky upright mane tufts along back of neck
     for i=1,4 do
       local u=i/5
       local mx=nx0+(hx-nx0)*u-dir*2.8
@@ -331,7 +332,6 @@ local function draw_into(grid,opts)
       tri(mx,my-1,mx-dir*3.2,my-3.2,mx,my+1.5)
     end
 
-    -- Ears
     local earFly=action=="fly" and sin(frame*1.2)*4 or 0
     local ex0=hx-dir*1.5
     local ey0=hy-3.5
@@ -343,7 +343,6 @@ local function draw_into(grid,opts)
       drawEar(ex0+dir*2.5,ey0,dir*1.5-earFly,-12)
     end
 
-    -- Head + muzzle + jaw
     oval(hx,hy,5.6,4.8)
     local muzX=hx+dir*6.5
     local muzY=hy+1.5-neckUp*2.2
@@ -358,7 +357,6 @@ local function draw_into(grid,opts)
       span(jy-1.2,muzX-dir*1,muzX+dir*1.8,"0")
     end
 
-    -- Expressive eye
     local ex=hx+dir*1.8
     local ey=hy-1.2
     local blink=snoozing or frame%46<2

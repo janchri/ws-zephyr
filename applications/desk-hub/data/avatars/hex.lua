@@ -18,10 +18,16 @@ local function clamp(n,a,b) return math.max(a,math.min(b,n)) end
 
 local visit,frame,age=1,0,0
 local action,duration,caption=table.unpack(moves[1])
-local calm,pinned,pinText=false,nil,nil
-local moodMap={cheer={"firework",42,"Wait... it worked!!"},rain={"storm",44,"Wrong spell! *ZAP*"},
-  hurry={"hatdrop",40,"Who turned off the light?!"},alert={"levitate",46,"Wingardium... whoa!"},
-  sleep={"snooze",40,"Mana depleted... zzz"}}
+local calm,pinned,pinText,moodAlt=false,nil,nil,0
+local moodMap={
+  cheer={{"firework",42,"Wait... it worked!!"},{"bow",30,"No applause needed."}},
+  rain={{"storm",44,"Wrong spell! *ZAP*"},{"orb",36,"Checking the forecast..."}},
+  hurry={{"hatdrop",38,"Who turned off the light?!"},{"strut",28,"Hurry, magic!"}},
+  alert={{"levitate",44,"Wingardium... whoa!"},{"firework",36,"Heads up!!"}},
+  sleep={{"snooze",40,"Mana depleted... zzz"}},
+}
+local embedSkip={portal=true,frog=true}
+local ambKeep={strut=true,orb=true,bow=true,snooze=true}
 local x,target,vx,yaw=46,64,0,1
 local lift,stride,hatLag=0,0,0
 local STAR={"010","111","010"}
@@ -34,37 +40,54 @@ local function choose(name,frames,label,dest)
   target=dest or x
 end
 
+local function pickMood(m)
+  local list=moodMap[m]
+  moodAlt=moodAlt+1
+  return list[(moodAlt-1)%#list+1]
+end
+
 local function set_mood(m,text)
   if m=="calm" then calm=true; pinned=nil; pinText=text; choose("orb",140,text or "Pondering...",50)
   elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
   elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
   elseif moodMap[m] then
     pinned=m; pinText=text
-    local mm=moodMap[m]
-    choose(mm[1],mm[2],text or mm[3],mm[1]=="hatdrop" and 66 or 50)
+    local mm=pickMood(m)
+    choose(mm[1],mm[2],text or mm[3],mm[1]=="hatdrop" and 64 or 50)
   end
 end
 
-local function update(e)
+local function update(e,ctx)
   if e~="tick" then return end
+  ctx=ctx or {}
   frame,age=frame+1,age+1
   if age>=duration then
     if pinned and moodMap[pinned] then
-      local mm=moodMap[pinned]
-      choose(mm[1],mm[2],pinText or mm[3],mm[1]=="hatdrop" and 66 or 50)
+      local mm=pickMood(pinned)
+      local dest=ctx.focus_x and clamp(ctx.focus_x,20,64) or (mm[1]=="hatdrop" and 64 or 50)
+      choose(mm[1],mm[2],pinText or mm[3],dest)
     elseif calm and action~="orb" then
-      choose("orb",140,"Pondering...",50)
+      choose("orb",140,"Pondering...",ctx.focus_x and clamp(ctx.focus_x,20,64) or 50)
     else
-      visit=visit%#moves+1
-      local m=moves[visit]
-      local dest=x
-      if m[1]=="strut" then dest=x<48 and 64 or 30
-      elseif m[1]=="portal" then dest=34
-      elseif m[1]=="frog" or m[1]=="levitate" or m[1]=="storm"
-        or m[1]=="firework" or m[1]=="orb" or m[1]=="bow" or m[1]=="snooze" then dest=50
-      elseif m[1]=="hatdrop" then dest=66 end
+      local m
+      for _=1,#moves do
+        visit=visit%#moves+1
+        m=moves[visit]
+        if (not ctx.ambient or ambKeep[m[1]]) and (not ctx.embedded or not embedSkip[m[1]]) then break end
+      end
+      local dest=ctx.focus_x and clamp(ctx.focus_x,20,64) or x
+      if not ctx.focus_x then
+        if m[1]=="strut" then dest=x<48 and 64 or 30
+        elseif m[1]=="portal" then dest=34
+        elseif m[1]=="frog" or m[1]=="levitate" or m[1]=="storm"
+          or m[1]=="firework" or m[1]=="orb" or m[1]=="bow" or m[1]=="snooze" then dest=50
+        elseif m[1]=="hatdrop" then dest=64 end
+      end
       choose(m[1],m[2],m[3],dest)
     end
+  end
+  if ctx.focus_x and action~="hatdrop" then
+    target=clamp(ctx.focus_x,20,64)
   end
 
   -- Story beats & dynamic captions
@@ -93,7 +116,8 @@ local function update(e)
   stride=stride+abs(vx)*0.6
 
   local face=abs(delta)>1.5 and (delta>0 and 1 or -1) or yaw
-  if action=="portal" or action=="orb" then face=1
+  if ctx.focus_x and abs(ctx.focus_x-x)>6 and action~="snooze" then face=ctx.focus_x>x and 1 or -1
+  elseif action=="portal" or action=="orb" then face=1
   elseif action=="frog" or action=="levitate" or action=="storm"
     or action=="firework" or action=="bow" or action=="snooze" then face=0 end
   yaw=yaw+(face-yaw)*0.26

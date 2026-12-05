@@ -10,10 +10,15 @@ local moves={
 }
 local visit,frame,age=1,0,0
 local action,duration,caption=table.unpack(moves[1])
-local calm,pinned,pinText=false,nil,nil
-local moodMap={cheer={"dance",45,"Dragon jig"},rain={"sulk",28,"Rainy scales..."},
-  hurry={"fly",60,"On the wing!"},alert={"fire",44,"One giant sneeze!"},
-  sleep={"sleep",40,"A little snooze"}}
+local calm,pinned,pinText,moodAlt=false,nil,nil,0
+local moodMap={
+  cheer={{"dance",45,"Dragon jig"},{"purr",28,"Happy scales!"}},
+  rain={{"sulk",28,"Rainy scales..."},{"duck",24,"Staying dry..."}},
+  hurry={{"fly",50,"On the wing!"},{"walk",40,"Quick patrol!"}},
+  alert={{"fire",44,"One giant sneeze!"},{"tall",28,"Heads up!!"}},
+  sleep={{"sleep",40,"A little snooze"}},
+}
+local ambKeep={front=true,walk=true,purr=true,sleep=true}
 local x,target,velocity,yaw,height,lift,stride=49,49,0,0,1,0,0
 local sin,abs=math.sin,math.abs
 local function round(n) return math.floor(n+0.5) end
@@ -21,41 +26,55 @@ local function choose(name,frames,label,destination)
   action,duration,caption,age=name,frames,label,0
   target=destination or x
 end
+local function pickMood(m)
+  local list=moodMap[m]
+  moodAlt=moodAlt+1
+  return list[(moodAlt-1)%#list+1]
+end
 local function set_mood(m,text)
   if m=="calm" then calm=true; pinned=nil; pinText=text; choose("sleep",140,text or "Calm snooze",x)
   elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
   elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
   elseif moodMap[m] then
     pinned=m; pinText=text
-    local mm=moodMap[m]
+    local mm=pickMood(m)
     local roam=mm[1]=="walk" or mm[1]=="fly"
     choose(mm[1],mm[2],text or mm[3],roam and (x<46 and 62 or 26) or x)
   end
 end
-local function animate(e)
+local function animate(e,ctx)
   if e=="tick" then
+    ctx=ctx or {}
     frame,age=frame+1,age+1
     if age>=duration then
       if pinned and moodMap[pinned] then
-        local mm=moodMap[pinned]
+        local mm=pickMood(pinned)
         local roam=mm[1]=="walk" or mm[1]=="fly"
-        choose(mm[1],mm[2],pinText or mm[3],roam and (x<46 and 62 or 26) or x)
+        local dest=ctx.focus_x and math.max(24,math.min(64,ctx.focus_x)) or (roam and (x<46 and 62 or 26) or x)
+        choose(mm[1],mm[2],pinText or mm[3],dest)
       elseif calm and action~="sleep" then
-        choose("sleep",140,"Calm snooze",x)
+        choose("sleep",140,"Calm snooze",ctx.focus_x and math.max(24,math.min(64,ctx.focus_x)) or x)
       else
-        visit=visit%#moves+1
-        local move=moves[visit]
+        local move
+        for _=1,#moves do
+          visit=visit%#moves+1
+          move=moves[visit]
+          if (not ctx.ambient or ambKeep[move[1]]) and (not ctx.embedded or move[1]~="eat") then break end
+        end
         local roam=move[1]=="walk" or move[1]=="fly"
-        choose(move[1],move[2],move[3],roam and (x<46 and 62 or 26))
+        local dest=ctx.focus_x and math.max(24,math.min(64,ctx.focus_x)) or (roam and (x<46 and 62 or 26))
+        choose(move[1],move[2],move[3],dest)
       end
     end
+    if ctx.focus_x then target=math.max(24,math.min(64,ctx.focus_x)) end
     local delta=target-x
     local speed=action=="fly" and 1.5 or 0.95
     velocity=velocity+(math.max(-speed,math.min(speed,delta*0.17))-velocity)*0.25
     x=x+velocity
     stride=stride+abs(velocity)*0.46
     local facing=abs(delta)>1 and (delta>0 and 1 or -1) or 0
-    if action=="fire" or action=="eat" then facing=x<44 and 1 or -1 end
+    if ctx.focus_x and abs(ctx.focus_x-x)>6 and action~="sleep" then facing=ctx.focus_x>x and 1 or -1
+    elseif action=="fire" or action=="eat" then facing=x<44 and 1 or -1 end
     yaw=yaw+(facing-yaw)*0.23
     local low=action=="duck" or action=="eat" or action=="sleep"
     local pose=low and 0.48 or action=="tall" and 1.34 or 1
