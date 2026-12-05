@@ -501,6 +501,45 @@ end }
         self.assertEqual(self.request('/api/avatars/tiny.lua', 'DELETE', '')[0], 200)
         self.assertNotIn('tiny', json.loads(self.request('/api/avatars')[1])['avatars'])
 
+    def test_avatars_size_and_memory_stability(self):
+        # Every built-in avatar must fit the 16 KiB storage limit.
+        avatar_dir = ROOT / 'applications/desk-hub/data/avatars'
+        avatars = sorted(avatar_dir.glob('*.lua'))
+        self.assertGreaterEqual(len(avatars), 9)
+        for path in avatars:
+            self.assertLessEqual(path.stat().st_size, 16384, f'{path.name} exceeds 16384 B')
+
+        # Heavy avatar + large JSON decode + 100 full-grid frames must fit in 256 KiB.
+        self.assertEqual(self.request('/api/avatars', 'PUT', 'active=brays&calm=0')[0], 200)
+        tpl = ROOT / 'applications/desk-hub/data/templates/companion_matchday.lua'
+        self.assertLessEqual(len(tpl.read_bytes()), 16384)
+        # Drive 100 fast 50 ms frames after a ~9 KB JSON decode to catch GC/heap regressions.
+        harness = (
+            'local pet = hub.avatar.load("brays")\n'
+            'local item = \'{"matchID":1,"matchIsFinished":false,'
+            '"team1":{"teamId":87,"shortName":"Gladbach"},'
+            '"team2":{"teamId":7,"shortName":"BVB"},'
+            '"matchResults":[{"resultOrderID":2,"pointsTeam1":2,"pointsTeam2":1}],'
+            '"goals":[{"scoreTeam1":2,"scoreTeam2":1,"goalGetterName":"Kleindienst"}]}\'\n'
+            'local payload = "[" .. item .. string.rep("," .. item, 35) .. "]"\n'
+            'local parsed = hub.http.json_decode(payload, true)\n'
+            'assert(type(parsed) == "table" and #parsed == 36)\n'
+            'parsed = nil; payload = nil\n'
+            'local n = 0\n'
+            'return {interval = 50, render = function(e)\n'
+            '  n = n + 1\n'
+            '  if n > 100 then error("memory stability ok") end\n'
+            '  pet.step("tick")\n'
+            '  local g = {}\n'
+            '  for i = 1, 63 do g[i] = string.rep("0", 100) end\n'
+            '  pet.draw_into(g, {cols = 100, ground = 61, no_floor = true, no_sky = true})\n'
+            '  return {{type="grid", x=0, y=0, cols=100, rows=63, scale=4,\n'
+            '    cells=table.concat(g)}}\n'
+            'end}\n'
+        )
+        self.launch(harness)
+        self.wait_error('memory stability ok', timeout=20)
+
 
 if __name__ == '__main__':
     unittest.main()
