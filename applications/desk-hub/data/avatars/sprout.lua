@@ -19,10 +19,16 @@ local function clamp(n,a,b) return math.max(a,math.min(b,n)) end
 local potX=26
 local visit,frame,age=1,0,0
 local action,duration,caption=table.unpack(moves[1])
-local calm,pinned,pinText=false,nil,nil
-local moodMap={cheer={"bloom",44,"Look! I bloomed!"},rain={"rain",42,"Free shower!"},
-  hurry={"zoomies",52,"Desk zoomies!"},alert={"pollen",44,"Achoo!! Pollen!"},
-  sleep={"snooze",40,"Photosynthesizing..."}}
+local calm,pinned,pinText,moodAlt=false,nil,nil,0
+local moodMap={
+  cheer={{"bloom",44,"Look! I bloomed!"},{"wave",34,"Yay!!"}},
+  rain={{"rain",42,"Free shower!"},{"wave",34,"Love the rain!"}},
+  hurry={{"zoomies",44,"Desk zoomies!"},{"wave",30,"Hurry up!"}},
+  alert={{"pollen",44,"Achoo!! Pollen!"},{"zoomies",36,"Move!! Move!!"}},
+  sleep={{"snooze",40,"Photosynthesizing..."}},
+}
+local embedSkip={drum=true,caught=true,escape=true}
+local ambKeep={innocent=true,wave=true,bloom=true,snooze=true}
 local x,target,vx,yaw=potX,potX,0,1
 local lift,squash,stride,potShake=0,1,0,0
 local leafSpread,bloomSize,peekUp=0.6,0,0
@@ -48,50 +54,69 @@ local function choose(name,frames,label,dest)
   end
 end
 
+local function pickMood(m)
+  local list=moodMap[m]
+  moodAlt=moodAlt+1
+  return list[(moodAlt-1)%#list+1]
+end
+
 local function set_mood(m,text)
   if m=="calm" then calm=true; pinned=nil; pinText=text; choose("innocent",140,text or "Just a normal plant.",potX)
   elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
   elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
   elseif moodMap[m] then
     pinned=m; pinText=text
-    local mm=moodMap[m]
-    local dest=mm[1]=="zoomies" and 78 or mm[1]=="snooze" and potX or 58
+    local mm=pickMood(m)
+    local dest=mm[1]=="zoomies" and 66 or mm[1]=="snooze" and potX or 58
     if inPot and mm[1]~="snooze" then x=50 end
     choose(mm[1],mm[2],text or mm[3],dest)
   end
 end
 
-local function update(e)
+local function update(e,ctx)
   if e~="tick" then return end
+  ctx=ctx or {}
   frame,age=frame+1,age+1
+  if ctx.no_props and (inPot or action=="innocent" or action=="snooze" or action=="drum" or action=="caught") then
+    inPot=false; diving=false; if x==potX then x=50 end; if action=="innocent" or action=="snooze" then action="wave" end
+  end
   if age>=duration then
     if pinned and moodMap[pinned] then
-      local mm=moodMap[pinned]
-      local dest=mm[1]=="zoomies" and 78 or mm[1]=="snooze" and potX or 58
-      choose(mm[1],mm[2],pinText or mm[3],dest)
-    elseif calm and action~="innocent" then
+      local mm=pickMood(pinned)
+      local act=mm[1]
+      if ctx.no_props and act=="snooze" then act="wave" end
+      local dest=ctx.focus_x and clamp(ctx.focus_x,24,66) or (act=="zoomies" and 66 or act=="snooze" and potX or 58)
+      choose(act,mm[2],pinText or mm[3],dest)
+    elseif calm and action~="innocent" and not ctx.no_props then
       choose("innocent",140,"Just a normal plant.",potX)
     else
-      visit=visit%#moves+1
-      local m=moves[visit]
-      local dest=x
-      if m[1]=="zoomies" then dest=78
-      elseif m[1]=="wave" or m[1]=="rain" or m[1]=="bloom" then dest=58
-      elseif m[1]=="pollen" then dest=54 end
+      local m
+      for _=1,#moves do
+        visit=visit%#moves+1
+        m=moves[visit]
+        if (not ctx.ambient or ambKeep[m[1]]) and (not ctx.embedded or not embedSkip[m[1]])
+          and (not ctx.no_props or (m[1]~="innocent" and m[1]~="snooze" and m[1]~="drum" and m[1]~="caught" and m[1]~="escape")) then break end
+      end
+      local dest=ctx.focus_x and clamp(ctx.focus_x,24,66) or x
+      if not ctx.focus_x then
+        if m[1]=="zoomies" then dest=66
+        elseif m[1]=="wave" or m[1]=="rain" or m[1]=="bloom" then dest=58
+        elseif m[1]=="pollen" then dest=54 end
+      end
       choose(m[1],m[2],m[3],dest)
     end
   end
+  if ctx.focus_x and not inPot then
+    target=clamp(ctx.focus_x,ctx.no_props and 22 or 44,66)
+  end
 
-  -- Multi-beat choreography inside specific actions
   if action=="zoomies" then
     if age==18 then target=45
     elseif age==34 then target=66 end
   elseif action=="pollen" then
-    -- Recoil backward on the giant sneeze (staying clear of the pot)!
     if age==15 then vx=-(yaw>=0 and 1 or -1)*3.4; target=clamp(x-(yaw>=0 and 1 or -1)*16,45,66) end
   elseif action=="caught" then
     if age<7 then
-      -- Freeze in panic!
       target=x
     elseif not inPot then
       target=potX
@@ -113,7 +138,7 @@ local function update(e)
       or action=="drum" and 2.0
       or action=="escape" and 1.7
       or 1.2
-    local minX=(action=="escape" or action=="caught") and 18 or (action=="drum" and potX+14 or 44)
+    local minX=(action=="escape" or action=="caught" or ctx.no_props) and 22 or (action=="drum" and potX+14 or 44)
     local wantVx=clamp(delta*0.24,-spd,spd)
     vx=vx+(wantVx-vx)*0.3
     x=clamp(x+vx,minX,66)
@@ -121,12 +146,12 @@ local function update(e)
   end
 
   local face=abs(target-x)>1.5 and (target>x and 1 or -1) or yaw
-  if action=="wave" or action=="rain" or action=="bloom" or inPot then face=0
+  if ctx.focus_x and abs(ctx.focus_x-x)>6 and not inPot then face=ctx.focus_x>x and 1 or -1
+  elseif action=="wave" or action=="rain" or action=="bloom" or inPot then face=0
   elseif action=="drum" then face=-1
   elseif action=="pollen" then face=x<55 and 1 or -1 end
   yaw=yaw+(face-yaw)*0.28
 
-  -- Jump arcs & bounciness
   local wantLift=0
   if action=="escape" then
     wantLift=age<18 and 15*sin(age*pi/18) or 0
@@ -217,7 +242,6 @@ local function draw_into(grid,opts)
   end
 
   local function drawLeaf(ox,oy,dx,dy,thick)
-    -- Tapered leaf blade with crisp white center vein
     local steps=10
     for i=1,steps do
       local u=i/steps
@@ -231,16 +255,13 @@ local function draw_into(grid,opts)
 
   local function drawPot(px)
     local topY=ground-14
-    -- Tapered terracotta body
     for dy=0,13 do
       local u=dy/13
       local half=9.5-u*3.0
       span(topY+dy,px-half,px+half)
     end
-    -- White decorative stripe across pot waist
     span(topY+7,px-7.3,px+7.3,"0")
     span(topY+9,px-6.7,px+6.7,"0")
-    -- Overhanging pot rim + white rim divider line
     rect(px-11,topY-3,px+11,topY)
     span(topY+1,px-9.5,px+9.5,"0")
   end
@@ -250,7 +271,6 @@ local function draw_into(grid,opts)
   local px=potX+potShake
   local potTop=ground-17
 
-  -- Dust puffs behind zoomies
   if action=="zoomies" and abs(vx)>1.1 then
     local dd=vx>0 and -1 or 1
     for i=1,2 do
@@ -259,10 +279,8 @@ local function draw_into(grid,opts)
     end
   end
 
-  -- Draw Sprout! Either inside the pot (innocent/peeking/diving/snoozing) or roaming free!
-  if inPot then
+  if inPot and not opts.no_props then
     if diving then
-      -- Hilarious dive-in: two stubby feet kicking wildly above the rattling pot rim!
       for d=-1,1,2 do
         local kick=sin(frame*1.1+d*pi)*3.2
         local fx=px+d*4.5+kick*0.4
@@ -271,18 +289,14 @@ local function draw_into(grid,opts)
         oval(fx+d*1.5,fy-0.8,2.6,1.4)
       end
       drawPot(px)
-      -- Comic rattle lines on sides of pot
       for d=-1,1,2 do
         seg(px+d*14,potTop+4,px+d*15,potTop+9,0)
       end
     else
-      -- Nestled inside pot: leaves rise above rim, eyes peek when curious!
       local hy=potTop+3-peekUp*5.5
       local sway=sin(frame*0.14)*(action=="innocent" and age<12 and 0.4 or 1.4)
-      -- Head bulb peeking out
       if peekUp>0.15 then
         oval(px,hy,6.8,5.8)
-        -- Sneaky peeking eyes!
         local lookX=action=="innocent" and (sin(age*0.28)*1.3) or 0
         for d=-1,1,2 do
           local ex=px+d*2.7
@@ -294,7 +308,6 @@ local function draw_into(grid,opts)
           end
         end
       end
-      -- Stem & two lively leaves rising from the top of the pot/head
       local stemY=peekUp>0.15 and (hy-5.5) or (potTop+1)
       local leafLift=action=="snooze" and -1.5 or (-7-leafSpread*3)
       seg(px,stemY+2,px+sway*0.4,stemY-4,1)
@@ -306,8 +319,7 @@ local function draw_into(grid,opts)
       end
     end
   else
-    -- Pot sits empty on the left while Sprout causes chaos!
-    drawPot(px)
+    if not opts.no_props then drawPot(px) end
 
     local dir=yaw>=0 and 1 or -1
     local bloomTilt=bloomSize>0.65 and sin((age-18)*0.16)*4.5 or 0
@@ -318,7 +330,6 @@ local function draw_into(grid,opts)
     local bodyRy=7.0*squash+(action=="pollen" and age<15 and 1.4 or 0)
     local bodyY=footY-5-bodyRy
 
-    -- Nimble root-legs
     for d=-1,1,2 do
       local step=abs(vx)>0.2 and sin(stride)*d*3.2 or 0
       local fx=bx+d*3+step
@@ -327,13 +338,11 @@ local function draw_into(grid,opts)
       span(fy,fx-1.5,fx+1.5)
     end
 
-    -- Stubby expressive arms (flailing on zoomies, bongo-drumming on pot, waving!)
     local drumHit=action=="drum" and abs(x-(potX+15))<4
     for d=-1,1,2 do
       local sx,sy=bx+d*(bodyRx-0.5),bodyY+1
       local ex,ey
       if drumHit then
-        -- Reach left over the pot rim and bang alternating hands!
         local beat=(frame+(d==1 and 3 or 0))%6<3 and -4 or 1
         ex=px+5+(d==1 and 2 or -3)
         ey=potTop+beat
@@ -349,10 +358,8 @@ local function draw_into(grid,opts)
       oval(ex,ey,1.4,1.4)
     end
 
-    -- Chubby bulb body
     oval(bx,bodyY,bodyRx,bodyRy)
 
-    -- Bouncy stem + two rabbit-ear leaves on top!
     local topX=bx+bloomTilt*0.8
     local topY=bodyY-bodyRy
     local flop=sin(frame*0.45)*2.2-vx*1.5
@@ -360,7 +367,6 @@ local function draw_into(grid,opts)
     drawLeaf(topX+flop*0.2,topY-3,-11*leafSpread+flop,-6.5-leafSpread*2.5,2.9)
     drawLeaf(topX+flop*0.2,topY-3,11*leafSpread+flop,-6.5-leafSpread*2.5,2.9)
 
-    -- Giant absurd tipping daisy flower during bloom!
     if bloomSize>0.1 then
       local flX=topX+bloomTilt*1.8
       local flY=topY-4-9.5*bloomSize
@@ -374,7 +380,6 @@ local function draw_into(grid,opts)
       oval(flX,flY,pr*0.36,pr*0.36)
     end
 
-    -- Expressive face right on the bulb
     local blink=frame%45<2
     local happy=action=="rain" or action=="wave" or (action=="bloom" and bloomSize>0.5)
     local panic=action=="caught" or (action=="pollen" and age<15)
@@ -391,7 +396,6 @@ local function draw_into(grid,opts)
         span(ey,ex+yaw*0.7,ex+yaw*0.7)
       end
     end
-    -- Mouth
     local mx=bx+yaw*1.6
     if action=="rain" or action=="escape" or (action=="pollen" and age>=15 and age<26) or (action=="caught" and age<12) then
       oval(mx,bodyY+3,2,1.8,"0")
@@ -399,16 +403,13 @@ local function draw_into(grid,opts)
       span(bodyY+3,mx-1.8,mx+1.8,"0")
     end
 
-    -- Visual sound effects & weather props!
     if drumHit and frame%6<3 then
-      -- Comic bongo beat arcs radiating above the pot!
       for i=-1,1 do
         local rx=px+i*6
         local ry=potTop-9-abs(i)*2
         seg(rx,ry,rx+i*2,ry-3,0)
       end
     elseif action=="pollen" and age>=15 then
-      -- Swirling sparkly pollen burst!
       local t=age-15
       for i=1,6 do
         local px2=bx+dir*(8+t*1.6+i*3.2)
@@ -418,7 +419,6 @@ local function draw_into(grid,opts)
         end
       end
     elseif action=="rain" then
-      -- Fluffy personal mini raincloud overhead!
       local cx,cy=bx,opts.no_sky and 17 or 8
       oval(cx-6,cy+1.5,5.5,3.2); oval(cx+6,cy+1.5,5.5,3.2)
       oval(cx-1,cy-0.5,6.5,4.2); oval(cx+3,cy,5,3.5)

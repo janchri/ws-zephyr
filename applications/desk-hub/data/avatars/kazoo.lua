@@ -23,10 +23,16 @@ end
 
 local visit,frame,age=1,0,0
 local action,duration,caption=table.unpack(moves[1])
-local calm,pinned,pinText=false,nil,nil
-local moodMap={cheer={"boogie",42,"Disco feathers"},rain={"fluff",36,"Puffed for rain!"},
-  hurry={"heist",52,"Gotta dash!"},alert={"daynight",62,"Nighttime..."},
-  sleep={"snooze",40,"Power nap... zzz"}}
+local calm,pinned,pinText,moodAlt=false,nil,nil,0
+local moodMap={
+  cheer={{"boogie",42,"Disco feathers"},{"opera",40,"High C!!"}},
+  rain={{"fluff",36,"Puffed for rain!"},{"glare",34,"Wet feathers..."}},
+  hurry={{"strut",26,"Gotta dash!"},{"headbang",36,"Move it!!"}},
+  alert={{"shriek",36,"Heads up!!"},{"boogie",36,"Alert!! Alert!!"}},
+  sleep={{"snooze",40,"Power nap... zzz"}},
+}
+local embedSkip={daynight=true,heist=true,bonk=true}
+local ambKeep={strut=true,sneak=true,glare=true,snooze=true}
 local x,target,vx,yaw=48,66,0,1
 local squash,lift,stride,headBob=1,0,0,0
 local crest,beak,puff=0.6,0,0
@@ -48,35 +54,48 @@ local function choose(name,frames,label,dest)
   end
 end
 
+local function pickMood(m)
+  local list=moodMap[m]
+  moodAlt=moodAlt+1
+  return list[(moodAlt-1)%#list+1]
+end
+
 local function set_mood(m,text)
   if m=="calm" then calm=true; pinned=nil; pinText=text; choose("snooze",140,text or "Calm perch",50)
   elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
   elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
   elseif moodMap[m] then
     pinned=m; pinText=text
-    local mm=moodMap[m]
+    local mm=pickMood(m)
     choose(mm[1],mm[2],text or mm[3],mm[1]=="boogie" and 50 or x)
   end
 end
 
-local function update(e)
+local function update(e,ctx)
   if e~="tick" then return end
+  ctx=ctx or {}
   frame,age=frame+1,age+1
   if age>=duration then
     if pinned and moodMap[pinned] then
-      local mm=moodMap[pinned]
-      choose(mm[1],mm[2],pinText or mm[3],mm[1]=="boogie" and 50 or x)
+      local mm=pickMood(pinned)
+      local dest=ctx.focus_x and clamp(ctx.focus_x,20,64) or (mm[1]=="boogie" and 50 or x)
+      choose(mm[1],mm[2],pinText or mm[3],dest)
     elseif calm and action~="snooze" then
-      choose("snooze",140,"Calm perch",50)
+      choose("snooze",140,"Calm perch",ctx.focus_x and clamp(ctx.focus_x,20,64) or 50)
     else
-      visit=visit%#moves+1
-      local m=moves[visit]
+      local m
+      for _=1,#moves do
+        visit=visit%#moves+1
+        m=moves[visit]
+        if (not ctx.ambient or ambKeep[m[1]]) and (not ctx.embedded or not embedSkip[m[1]]) then break end
+      end
       local roam=m[1]=="strut" or m[1]=="sneak"
-      local dest=roam and (x<50 and 72 or 28) or x
-      if m[1]=="glare" or m[1]=="boogie" or m[1]=="daynight" then dest=50 end
+      local dest=ctx.focus_x and clamp(ctx.focus_x,20,64) or (roam and (x<48 and 64 or 28) or x)
+      if not ctx.focus_x and (m[1]=="glare" or m[1]=="boogie" or m[1]=="daynight") then dest=50 end
       choose(m[1],m[2],m[3],dest)
     end
   end
+  if ctx.focus_x and action~="heist" then target=clamp(ctx.focus_x,20,64) end
   if action=="daynight" then
     caption=pinText or (isNightPhase(age) and "Nighttime..." or "DAYTIME!!")
   end
@@ -96,7 +115,8 @@ local function update(e)
   stride=stride+abs(vx)*0.55
 
   local face=abs(delta)>1.5 and (delta>0 and 1 or -1) or yaw
-  if action=="glare" or action=="boogie" or action=="fluff" or action=="daynight" then face=0
+  if ctx.focus_x and abs(ctx.focus_x-x)>6 and action~="snooze" then face=ctx.focus_x>x and 1 or -1
+  elseif action=="glare" or action=="boogie" or action=="fluff" or action=="daynight" then face=0
   elseif action=="opera" or action=="shriek" then face=x<50 and 1 or -1 end
   yaw=yaw+(face-yaw)*0.25
 
@@ -201,7 +221,6 @@ local function draw_into(grid,opts)
 
   if not opts.no_floor then span(ground,1,cols) end
 
-  -- Unclaimed shiny trinket on the floor during heist
   if action=="heist" and not hasShiny then
     oval(shinyX,ground-3,2.5,2.5)
     oval(shinyX,ground-3,1.1,1.1,"0")
@@ -219,7 +238,6 @@ local function draw_into(grid,opts)
   local bodyRx=8+3.6*puff+(bonked and 2 or 0)
   local bodyRy=7.5*squash+3.2*puff
 
-  -- Legs and feet (tuck one foot when snoozing, kick behind when bonked)
   if bonked then
     for d=-1,1,2 do
       local kick=sin(frame*0.85+d*2)*3
@@ -238,23 +256,18 @@ local function draw_into(grid,opts)
       span(fy,fx-2,fx+2.2)
     end
   end
-
-  -- Forked tail feathers opposite facing direction
   local dnNight=action=="daynight" and isNightPhase(age)
   local dnDay=action=="daynight" and not dnNight
   if dnNight then
     if not opts.no_sky then
       oval(82,10,4.5,4.5); oval(84.2,9,4,4,"0")
-      local stars={{16,9},{28,16},{68,14},{91,19}}
-      for i,s in ipairs(stars) do
+      for i,s in ipairs({{16,9},{28,16},{68,14},{91,19}}) do
         if (frame+i*3)%8<6 then stamp(s[1],s[2],STAR) else span(s[2]+1,s[1]+1,s[1]+1) end
       end
     end
-    -- Wings clamped tightly up and over head like a hooded cloak!
     oval(bx,bodyY-5,11.5,12.5)
     tri(bx-11,bodyY-4,bx-13.5,bodyY+7,bx,bodyY+7)
     tri(bx+11,bodyY-4,bx+13.5,bodyY+7,bx,bodyY+7)
-    -- Crisp curved white wing-fold seams & center cloak parting
     for d=-1,1,2 do
       seg(bx+d*2,bodyY-16,bx+d*7.5,bodyY-9,0,"0")
       seg(bx+d*7.5,bodyY-9,bx+d*9.5,bodyY+4,0,"0")
@@ -267,27 +280,19 @@ local function draw_into(grid,opts)
     tri(bx+tdir*5,bodyY+2,bx+tdir*16,bodyY+5+wag,bx+tdir*13,bodyY-1+wag)
     tri(bx+tdir*6,bodyY+3,bx+tdir*14,bodyY+8+wag,bx+tdir*11,bodyY+2+wag)
   end
-
-  -- Plump torso + crisp white belly patch
   oval(bx,bodyY,bodyRx,bodyRy)
   oval(bx+yaw*2.2,bodyY+1.5,bodyRx*0.5,bodyRy*0.55,"0")
-
-  -- Flapping / posed wings
   local wingFlap=action=="boogie" and sin(frame*0.42)*7
     or action=="shriek" and (5+3*sin(frame*0.8))
     or action=="headbang" and sin(frame*0.75)*5
     or (action=="bonk" and not bonked) and 8*sin(age*0.9)
     or 0
   if dnDay then
-    -- DAYTIME!! Massive dramatic wings flung wide open!
     local flare=sin(frame*0.9)*1.5
     for d=-1,1,2 do
       tri(bx+d*5,bodyY-4,bx+d*24,bodyY-10+flare,bx+d*20,bodyY+3+flare)
       tri(bx+d*5,bodyY+4,bx+d*21,bodyY+3+flare,bx+d*8,bodyY-3)
-      -- Fanned primary feather tips & crisp white wing bar
-      for f=0,2 do
-        seg(bx+d*20,bodyY-7+f*4+flare,bx+d*(25-f),bodyY-9+f*5+flare,0.5)
-      end
+      for f=0,2 do seg(bx+d*20,bodyY-7+f*4+flare,bx+d*(25-f),bodyY-9+f*5+flare,0.5) end
       seg(bx+d*8,bodyY-2,bx+d*18,bodyY-4+flare,0,"0")
     end
   elseif abs(yaw)<0.45 then
@@ -297,17 +302,11 @@ local function draw_into(grid,opts)
       seg(bx+d*7,bodyY,bx+d*11,wy+2,0,"0")
     end
   else
-    -- Side wing with crisp white contour arc so it pops from the body
-    local wx=bx-dir*2
-    local wy=bodyY-wingFlap*0.6
-    oval(wx,wy+1,5.5,4.2)
-    seg(wx-dir*3,wy-1,wx+dir*3,wy+3,0,"0")
-    if wingFlap>1.5 then
-      tri(wx,wy-1,wx-dir*10,wy-7-wingFlap*0.4,wx-dir*4,wy+2)
-    end
+    local wx=bx-dir*2; local wy=bodyY-wingFlap*0.6
+    oval(wx,wy+1,5.5,4.2); seg(wx-dir*3,wy-1,wx+dir*3,wy+3,0,"0")
+    if wingFlap>1.5 then tri(wx,wy-1,wx-dir*10,wy-7-wingFlap*0.4,wx-dir*4,wy+2) end
   end
 
-  -- Head position (articulated for opera tilt, headbang whip, bonk slump)
   local hx=bx+yaw*(4.5+headBob*0.55)+(bonked and dir*5.5 or 0)
   local hy=bodyY-bodyRy-3.5+abs(headBob)*0.45+(bonked and 3.5 or 0)
   if action=="opera" then hx=hx-dir*1.5; hy=hy-1.2 end
@@ -315,7 +314,6 @@ local function draw_into(grid,opts)
   local headRx=6.3+1.5*puff
   local headRy=5.5+1.3*puff
 
-  -- Iconic punk mohawk crest: 5 articulated feathers!
   local fan=crest
   for i=-2,2 do
     local baseA=-pi/2-yaw*0.35+headBob*0.09
@@ -329,23 +327,17 @@ local function draw_into(grid,opts)
     tri(rx-1.1,ry,rx+1.1,ry,tx,ty)
   end
 
-  -- Head circle
   oval(hx,hy,headRx,headRy)
 
-  -- Articulated hinged beak (side profile or cute front diamond)
   local mx,my=hx+yaw*(headRx-0.5),hy+1
   if abs(yaw)>0.35 then
     local open=beak*5.5
-    -- Upper hooked beak
     tri(mx,my-2.5,mx+dir*7.5,my-0.5-open*0.65,mx,my+0.4-open*0.3)
-    -- Lower jaw swings down when screaming/singing
     tri(mx,my+0.3,mx+dir*5.8,my+1.5+open,mx,my+2.6+open*0.4)
     if beak>0.25 then
-      -- White mouth interior makes the scream pop!
       tri(mx+dir*0.5,my-0.2,mx+dir*5,my+0.2,mx+dir*4,my+1+open*0.7,"0")
     end
   else
-    -- Front-facing beak (opens wide for DAYTIME!!)
     local open=beak*3.0
     if beak>=0.5 then
       tri(hx-2.0,my+0.4,hx+2.0,my+0.4,hx,my+2.6+open,"0")
@@ -355,14 +347,12 @@ local function draw_into(grid,opts)
     end
   end
 
-  -- Shiny treasure held proudly in beak!
   if hasShiny then
     local sx,sy=mx+dir*6.5,my+1.5
     oval(sx,sy,2.4,2.4)
     oval(sx,sy,1.0,1.0,"0")
   end
 
-  -- Expressive eyes
   local blinking=action=="snooze" or frame%47<2
   local happy=action=="boogie" or (action=="opera" and age%14<8)
   local angry=action=="glare"
@@ -374,7 +364,6 @@ local function draw_into(grid,opts)
       if blinking then
         span(ey,ex-1.5,ex+1.5,"0")
       elseif bonked then
-        -- Stunned X eyes
         span(ey-1,ex-1,ex-1,"0"); span(ey-1,ex+1,ex+1,"0")
         span(ey,ex,ex,"0")
         span(ey+1,ex-1,ex-1,"0"); span(ey+1,ex+1,ex+1,"0")
@@ -393,7 +382,6 @@ local function draw_into(grid,opts)
     end
   end
 
-  -- Visual sound effects & comic props!
   if dnDay then
     if not opts.no_sky then
       oval(82,10,4.2,4.2)
@@ -418,7 +406,6 @@ local function draw_into(grid,opts)
       stamp(nx,ny,NOTE)
     end
   elseif action=="shriek" then
-    -- Expanding bold shockwave arcs + exclamation mark clear of crest
     for r=1,3 do
       local rad=6+((age*2+r*7)%18)
       for k=-3,3 do
@@ -430,13 +417,11 @@ local function draw_into(grid,opts)
     end
     if frame%4<2 then stamp(hx-dir*15,hy-11,BANG) end
   elseif bonked then
-    -- Orbiting dizzy stars above bonked bird
     for i=1,3 do
       local a=frame*0.28+i*2*pi/3
       stamp(hx+cos(a)*8-1,hy-10+sin(a)*2.5-1,STAR)
     end
   elseif action=="fluff" and puff>0.3 then
-    -- Floating shed feathers
     for i=1,4 do
       local p=(age+i*7)%22
       local fx=bx+(i-2.5)*11+sin(p*0.4+i)*3

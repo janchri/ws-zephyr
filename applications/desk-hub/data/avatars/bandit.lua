@@ -19,10 +19,16 @@ local function clamp(n,a,b) return math.max(a,math.min(b,n)) end
 local canX=25
 local visit,frame,age=1,0,0
 local action,duration,caption=table.unpack(moves[1])
-local calm,pinned,pinText=false,nil,nil
-local moodMap={cheer={"helmet",42,"Behold! Sir Trash!"},rain={"wash",36,"Puddle wash!"},
-  hurry={"heist",48,"Gotta bolt!"},alert={"chitter",40,"*CHITTER* *GRUMBLE*"},
-  sleep={"snooze",40,"Trash coma... zzz"}}
+local calm,pinned,pinText,moodAlt=false,nil,nil,0
+local moodMap={
+  cheer={{"helmet",42,"Behold! Sir Trash!"},{"peek",32,"Got any snacks?"}},
+  rain={{"wash",36,"Puddle wash!"},{"slink",34,"Wet fur..."}},
+  hurry={{"slink",30,"Gotta bolt!"},{"peek",28,"Hurry up!"}},
+  alert={{"chitter",40,"*CHITTER* *GRUMBLE*"},{"caught",34,"Whoa!! Move!!"}},
+  sleep={{"snooze",40,"Trash coma... zzz"}},
+}
+local embedSkip={dive=true,cotton=true,heist=true}
+local ambKeep={slink=true,peek=true,snooze=true}
 local x,target,vx,yaw=52,72,0,1
 local squash,lift,stride,canShake=1,0,0,0
 local inCan,hasLid,hasLoot=false,false,false
@@ -51,38 +57,60 @@ local function choose(name,frames,label,dest)
   end
 end
 
+local function pickMood(m)
+  local list=moodMap[m]
+  moodAlt=moodAlt+1
+  return list[(moodAlt-1)%#list+1]
+end
+
 local function set_mood(m,text)
   if m=="calm" then calm=true; pinned=nil; pinText=text; choose("snooze",140,text or "Calm nap...",48)
   elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
   elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
   elseif moodMap[m] then
     pinned=m; pinText=text
-    local mm=moodMap[m]
+    local mm=pickMood(m)
     local dest=mm[1]=="wash" and 58 or mm[1]=="snooze" and 48 or x
     choose(mm[1],mm[2],text or mm[3],dest)
   end
 end
 
-local function update(e)
+local function update(e,ctx)
   if e~="tick" then return end
+  ctx=ctx or {}
   frame,age=frame+1,age+1
+  if ctx.no_props and (action=="dive" or action=="chitter" or action=="helmet") then
+    inCan=false; hasLid=false; action="peek"
+  end
   if age>=duration then
     if pinned and moodMap[pinned] then
-      local mm=moodMap[pinned]
-      local dest=mm[1]=="wash" and 58 or mm[1]=="snooze" and 48 or x
-      choose(mm[1],mm[2],pinText or mm[3],dest)
+      local mm=pickMood(pinned)
+      local act=mm[1]
+      if ctx.no_props and (act=="chitter" or act=="helmet") then act=pinned=="alert" and "caught" or "peek" end
+      local dest=ctx.focus_x and clamp(ctx.focus_x,24,68) or (act=="wash" and 58 or act=="snooze" and 48 or x)
+      choose(act,mm[2],pinText or mm[3],dest)
     elseif calm and action~="snooze" then
-      choose("snooze",140,"Calm nap...",48)
+      choose("snooze",140,"Calm nap...",ctx.focus_x and clamp(ctx.focus_x,24,68) or 48)
     else
-      visit=visit%#moves+1
-      local m=moves[visit]
-      local dest=x
-      if m[1]=="slink" then dest=x<52 and 68 or 42
-      elseif m[1]=="peek" then dest=54
-      elseif m[1]=="wash" then dest=58
-      elseif m[1]=="snooze" then dest=48 end
+      local m
+      for _=1,#moves do
+        visit=visit%#moves+1
+        m=moves[visit]
+        if (not ctx.ambient or ambKeep[m[1]]) and (not ctx.embedded or not embedSkip[m[1]])
+          and (not ctx.no_props or (m[1]~="dive" and m[1]~="chitter" and m[1]~="helmet")) then break end
+      end
+      local dest=ctx.focus_x and clamp(ctx.focus_x,24,68) or x
+      if not ctx.focus_x then
+        if m[1]=="slink" then dest=x<52 and 68 or 42
+        elseif m[1]=="peek" then dest=54
+        elseif m[1]=="wash" then dest=58
+        elseif m[1]=="snooze" then dest=48 end
+      end
       choose(m[1],m[2],m[3],dest)
     end
+  end
+  if ctx.focus_x and not inCan and action~="dive" and action~="chitter" then
+    target=clamp(ctx.focus_x,ctx.no_props and 22 or 38,68)
   end
 
   -- Multi-beat story beats
@@ -108,7 +136,7 @@ local function update(e)
       or action=="chitter" and 2.0
       or (action=="heist" and hasLoot) and 1.35
       or 1.25
-    local minX=(action=="dive" or action=="chitter") and canX or 38
+    local minX=(action=="dive" or action=="chitter") and canX or (ctx.no_props and 22 or 38)
     local wantVx=clamp(delta*0.22,-spd,spd)
     vx=vx+(wantVx-vx)*0.28
     x=clamp(x+vx,minX,68)
@@ -116,7 +144,8 @@ local function update(e)
   end
 
   local face=abs(target-x)>1.5 and (target>x and 1 or -1) or yaw
-  if action=="caught" or action=="peek" or action=="snooze" then face=0
+  if ctx.focus_x and abs(ctx.focus_x-x)>6 and action~="snooze" then face=ctx.focus_x>x and 1 or -1
+  elseif action=="caught" or action=="peek" or action=="snooze" then face=0
   elseif action=="cotton" or action=="wash" then face=1
   elseif action=="chitter" then face=1 end
   yaw=yaw+(face-yaw)*0.26
@@ -245,7 +274,7 @@ local function draw_into(grid,opts)
 
   local cx=canX+canShake
   -- Puddle for cotton candy tragedy & paw washing
-  if action=="cotton" or action=="wash" then
+  if not opts.no_props and (action=="cotton" or action=="wash") then
     oval(68,ground,10,2)
     oval(68,ground,7,0.8,"0")
     if action=="cotton" and age>=18 and age<=30 then
@@ -277,8 +306,8 @@ local function draw_into(grid,opts)
       stamp(cx+11,ground-25,BANG)
     end
   else
-    -- Trash can sits on the left (lid missing if Bandit is wearing it!)
-    drawCan(cx,not hasLid)
+    -- Trash can sits on the left (hidden when no_props is set, e.g. football pitch)
+    if not opts.no_props then drawCan(cx,not hasLid) end
 
     local dir=yaw>=0 and 1 or -1
     local bx=x

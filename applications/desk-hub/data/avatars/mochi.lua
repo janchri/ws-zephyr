@@ -18,10 +18,16 @@ local function clamp(n,a,b) return math.max(a,math.min(b,n)) end
 
 local visit,frame,age=1,0,0
 local action,duration,caption=table.unpack(moves[1])
-local calm,pinned,pinText=false,nil,nil
-local moodMap={cheer={"knead",34,"Making biscuits..."},rain={"box",44,"Staying dry in box"},
-  hurry={"zoomies",44,"3 AM zoomies!!"},alert={"cucumber",44,"Just vibing..."},
-  sleep={"loaf",40,"Maximum loaf... zzz"}}
+local calm,pinned,pinText,moodAlt=false,nil,nil,0
+local moodMap={
+  cheer={{"knead",34,"Making biscuits..."},{"stretch",32,"Biiiig stretch!"}},
+  rain={{"loaf",38,"Staying dry..."},{"stretch",30,"Wet paws..."}},
+  hurry={{"zoomies",42,"3 AM zoomies!!"},{"prowl",28,"On the move!"}},
+  alert={{"zoomies",36,"Whoa!! Move!!"},{"tail",32,"Wait... who's there?!"}},
+  sleep={{"loaf",40,"Maximum loaf... zzz"}},
+}
+local embedSkip={mug=true,cucumber=true,box=true,laser=true}
+local ambKeep={prowl=true,stretch=true,knead=true,loaf=true}
 local x,target,vx,yaw=42,58,0,1
 local lift,stride,arch,tailPuff=0,0,0,0
 local mugX,mugY,mugFall=76,0,false
@@ -47,34 +53,51 @@ local function choose(name,frames,label,dest)
   end
 end
 
+local function pickMood(m)
+  local list=moodMap[m]
+  moodAlt=moodAlt+1
+  return list[(moodAlt-1)%#list+1]
+end
+
 local function set_mood(m,text)
   if m=="calm" then calm=true; pinned=nil; pinText=text; choose("loaf",140,text or "Calm loaf...",50)
   elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
   elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
   elseif moodMap[m] then
     pinned=m; pinText=text
-    local mm=moodMap[m]
+    local mm=pickMood(m)
     choose(mm[1],mm[2],text or mm[3],(mm[1]=="knead" or mm[1]=="loaf") and 50 or x)
   end
 end
 
-local function update(e)
+local function update(e,ctx)
   if e~="tick" then return end
+  ctx=ctx or {}
   frame,age=frame+1,age+1
   if age>=duration then
     if pinned and moodMap[pinned] then
-      local mm=moodMap[pinned]
-      choose(mm[1],mm[2],pinText or mm[3],(mm[1]=="knead" or mm[1]=="loaf") and 50 or x)
+      local mm=pickMood(pinned)
+      local dest=ctx.focus_x and clamp(ctx.focus_x,20,64) or ((mm[1]=="knead" or mm[1]=="loaf") and 50 or x)
+      choose(mm[1],mm[2],pinText or mm[3],dest)
     elseif calm and action~="loaf" then
-      choose("loaf",140,"Calm loaf...",50)
+      choose("loaf",140,"Calm loaf...",ctx.focus_x and clamp(ctx.focus_x,20,64) or 50)
     else
-      visit=visit%#moves+1
-      local m=moves[visit]
-      local dest=x
-      if m[1]=="prowl" then dest=x<50 and 70 or 32
-      elseif m[1]=="stretch" or m[1]=="knead" or m[1]=="loaf" or m[1]=="tail" then dest=50 end
+      local m
+      for _=1,#moves do
+        visit=visit%#moves+1
+        m=moves[visit]
+        if (not ctx.ambient or ambKeep[m[1]]) and (not ctx.embedded or not embedSkip[m[1]]) then break end
+      end
+      local dest=ctx.focus_x and clamp(ctx.focus_x,20,64) or x
+      if not ctx.focus_x then
+        if m[1]=="prowl" then dest=x<48 and 64 or 30
+        elseif m[1]=="stretch" or m[1]=="knead" or m[1]=="loaf" or m[1]=="tail" then dest=50 end
+      end
       choose(m[1],m[2],m[3],dest)
     end
+  end
+  if ctx.focus_x and not inBox and action~="mug" and action~="laser" then
+    target=clamp(ctx.focus_x,20,64)
   end
 
   -- Story beats
@@ -117,7 +140,8 @@ local function update(e)
   end
 
   local face=abs(target-x)>1.5 and (target>x and 1 or -1) or yaw
-  if action=="mug" and age>=12 then face=0
+  if ctx.focus_x and abs(ctx.focus_x-x)>6 and action~="loaf" then face=ctx.focus_x>x and 1 or -1
+  elseif action=="mug" and age>=12 then face=0
   elseif action=="cucumber" then face=age<13 and 1 or -1
   elseif action=="box" or action=="knead" or action=="loaf" then face=0
   elseif action=="tail" then face=sin(frame*0.55)>=0 and 1 or -1

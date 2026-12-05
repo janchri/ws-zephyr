@@ -9,7 +9,7 @@ local frame,age,state=0,0,"chase"
 local calm,pinned,customCap=false,nil,nil
 local x,y,vx,vy=27,H*0.43,0,0
 local lampX,lampY,glow=68,H*0.58,0
-local caught,phase=0,0
+local caught,phase,embeddedMode,focusX=0,0,false,nil
 local function pose(s) state,age=s,0 end
 local function nextLight()
   lampX=x<50 and 71 or 26
@@ -24,42 +24,65 @@ local function set_mood(m,text)
   elseif m=="lively" then calm=false; pinned=nil; customCap=nil; nextLight(); pose("chase")
   elseif m=="idle" or not m then pinned=nil; customCap=nil; nextLight(); pose("chase")
   elseif m=="sleep" or m=="rain" then pinned=m; pose("perch")
-  elseif m=="cheer" or m=="alert" then pinned=m; glow=14; pose("twirl")
-  elseif m=="hurry" then pinned=m; nextLight(); pose("chase") end
+  elseif m=="cheer" then pinned=m; glow=14; pose("twirl")
+  elseif m=="alert" or m=="hurry" then pinned=m; pose("chase") end
 end
-local function update(e)
+local function update(e,ctx)
   if e~="tick" then return end
+  ctx=ctx or {}
+  embeddedMode=ctx.embedded or false
+  focusX=ctx.focus_x
   frame,age=frame+1,age+1
   local tx,ty=light()
+  if ctx.no_props and (state=="perch" or state=="hang") then
+    pose("chase")
+  end
+  if focusX and (state=="chase" or state=="twirl") then
+    local fx=clamp(focusX,20,68)
+    if state=="chase" then
+      tx=fx+8*cos(frame*0.18)
+      ty=pinned=="alert" and (H*0.36+3*sin(frame*0.45)) or (H*0.52+5*sin(frame*0.22))
+    end
+  end
   if state=="chase" then
-    if (x-tx)^2+(y-ty)^2<30 then
+    if not focusX and (x-tx)^2+(y-ty)^2<30 then
       caught=caught+1; glow=14; pose("twirl")
+    elseif focusX and age>=44 and (pinned=="cheer" or (not pinned and caught%2==0)) then
+      caught=caught+1; glow=14; pose("twirl")
+    elseif focusX and not pinned and age>=70 and not ctx.no_props then
+      caught=caught+1; pose("perch")
     end
   elseif state=="twirl" then
-    tx=x+10*cos(age*pi/12); ty=y-9*sin(age*pi/12)
+    tx=(focusX and clamp(focusX,20,66) or x)+10*cos(age*pi/12)
+    ty=(focusX and H*0.44 or y)-8*sin(age*pi/12)
     if age>=24 then
-      if pinned=="cheer" or pinned=="alert" then glow=14; pose("twirl")
-      elseif calm or caught%3==0 then pose("perch")
+      if pinned=="cheer" then glow=14; pose(caught%2==0 and "chase" or "twirl"); caught=caught+1
+      elseif (calm or ctx.ambient) and not ctx.no_props then pose("perch")
+      elseif not pinned and caught%3==0 and not ctx.no_props then pose("perch")
       else nextLight(); pose("chase") end
     end
   elseif state=="perch" then
     tx,ty=23,12
     if math.abs(x-tx)+math.abs(y-ty)<2 then pose("hang") end
   elseif state=="hang" then
-    local napLen=calm and 140 or 26
+    local napLen=(calm or ctx.ambient) and 140 or 26
     if pinned~="sleep" and pinned~="rain" and age>=napLen then nextLight(); pose("chase") end
     return
   end
   local dx,dy=tx-x,ty-y
-  local boost=pinned=="hurry" and 1.35 or 1
+  local boost=pinned=="alert" and 1.55 or pinned=="hurry" and 1.35 or 1
   vx=vx+(clamp(dx*0.21,-2.3*boost,2.3*boost)-vx)*0.25
   vy=vy+(clamp(dy*0.23,-1.7*boost,1.7*boost)-vy)*0.26
   x,y=clamp(x+vx,16,84),clamp(y+vy,11,H-10)
-  phase=phase+0.52+math.abs(vy)*0.08
+  phase=phase+(pinned=="alert" and 0.78 or 0.52)+math.abs(vy)*0.08
   glow=math.max(0,glow-1)
 end
 local moodText={chase="Firefly tag",twirl="Got you!",perch="Back to the branch",hang="Upside-down nap"}
-local function curCaption() return customCap or (calm and state=="hang" and "Calm nap" or moodText[state]) end
+local embedText={chase="Swooping around!",twirl="Victory loop!",perch="Taking a perch",hang="Upside-down nap"}
+local function curCaption()
+  local mt=(embeddedMode and focusX) and embedText or moodText
+  return customCap or (calm and state=="hang" and "Calm nap" or mt[state])
+end
 local function draw_into(rows,opts)
   opts=opts or {}
   H=#rows
@@ -78,13 +101,14 @@ local function draw_into(rows,opts)
       span(i,cx-r,cx+r,ink)
     end
   end
-  -- Forked roost (shifted below app header text when no_sky is set).
-  local bx0=opts.no_sky and 1 or 1
-  local by0=opts.no_sky and 14 or 3
-  for i=bx0,28 do
-    local by=by0+0.10*i
-    span(by,i,i); span(by+1,i,i)
-    if i<9 then span(by0+8-i*0.6,i,i+1) end
+  -- Forked roost (shifted below app header text when no_sky; hidden on open pitch when no_props).
+  if not opts.no_props then
+    local by0=opts.no_sky and 14 or 3
+    for i=1,28 do
+      local by=by0+0.10*i
+      span(by,i,i); span(by+1,i,i)
+      if i<9 then span(by0+8-i*0.6,i,i+1) end
+    end
   end
   if not opts.no_sky then
     oval(89,9,4,4); oval(91,8,3.7,3.7,"0")
@@ -93,7 +117,7 @@ local function draw_into(rows,opts)
   local lx,ly=light()
   if opts.no_sky then lx=clamp(lx,18,64) end
   ly=clamp(ly+yOff,minY,math.max(minY+1,H-10))
-  if state=="chase" or glow>0 then
+  if (not (embeddedMode and focusX)) and (state=="chase" or glow>0) then
     local radius=glow>0 and (14-glow)*0.46+2 or 2+sin(frame*0.4)
     for d=-1,1,2 do
       span(ly,lx+d*radius,lx+d*radius); span(ly+d*radius,lx,lx)
@@ -133,7 +157,10 @@ local function draw_into(rows,opts)
     oval(fx+d*1.8,cy-flip,1,1.15,"0")
   end
   span(cy+flip,fx-1,fx+1,"0")
-  if hanging then span(cy+6,fx+6,fx+8); span(cy+7,fx+7,fx+7); span(cy+8,fx+6,fx+8) end
+  if hanging then span(cy+6,fx+6,fx+8); span(cy+7,fx+7,fx+7); span(cy+8,fx+6,fx+8)
+  elseif pinned=="alert" and frame%6<4 then
+    span(cy-8,fx+7,fx+8); span(cy-7,fx+7,fx+8); span(cy-6,fx+7,fx+8); span(cy-4,fx+7,fx+8)
+  end
   return rows
 end
 local function draw(opts)
