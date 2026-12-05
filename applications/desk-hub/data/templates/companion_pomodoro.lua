@@ -66,7 +66,7 @@ end
 
 local function view()
   local cols, scale = 100, 4
-  local rows = math.min(60, hub.height // scale)
+  local rows = math.min(73, (hub.height - 20) // scale)
   local ground = rows - 3
   local g = {}
   for i = 1, rows do g[i] = string.rep("0", cols) end
@@ -83,6 +83,29 @@ local function view()
   span(ground, 1, cols)
   span(ground + 1, 1, math.max(1, cols * done))
   span(ground + 2, 1, math.max(1, cols * done))
+
+  -- Live pixel hourglass on the far right (top bulb drains as bottom bulb fills!).
+  local hx, hbot = 92, ground - 1
+  local htop = hbot - 16
+  local hmid = hbot - 8
+  span(htop, hx - 5, hx + 5); span(htop + 1, hx - 4, hx + 4)
+  span(hbot, hx - 5, hx + 5); span(hbot - 1, hx - 4, hx + 4)
+  local topFill = math.floor((1 - done) * 6 + 0.5)
+  local botFill = math.floor(done * 6 + 0.5)
+  for i = 1, 6 do
+    local w = 4 - math.floor(i * 0.55)
+    -- Top glass walls + remaining sand
+    span(htop + 1 + i, hx - w, hx - w); span(htop + 1 + i, hx + w, hx + w)
+    if i > (6 - topFill) and w > 1 then span(htop + 1 + i, hx - w + 1, hx + w - 1) end
+    -- Bottom glass walls + accumulated sand
+    span(hbot - 1 - i, hx - w, hx - w); span(hbot - 1 - i, hx + w, hx + w)
+    if i <= botFill and w > 1 then span(hbot - 1 - i, hx - w + 1, hx + w - 1) end
+  end
+  span(hmid, hx - 1, hx + 1)
+  if running and remain > 0 then
+    local grainY = hmid + 1 + (subTicks % 5)
+    span(grainY, hx, hx)
+  end
 
   if pet and pet.draw_into then
     pet.draw_into(g, {cols = cols, ground = ground, no_floor = true, no_sky = true})

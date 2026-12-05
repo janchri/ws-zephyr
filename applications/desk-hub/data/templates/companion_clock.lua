@@ -36,7 +36,7 @@ end
 local function view()
   local now = hub.clock()
   local cols, scale = 100, 4
-  local rows = math.min(60, hub.height // scale)
+  local rows = math.min(73, (hub.height - 20) // scale)
   local ground = rows - 2
   local grid = {}
   for i = 1, rows do grid[i] = string.rep("0", cols) end
@@ -58,7 +58,7 @@ local function view()
   local night = now.hour >= 22 or now.hour < 6
   if night then
     oval(86, 10, 4.5, 4.5); oval(88.2, 9, 4, 4, "0")
-    local st = {{12, 8}, {22, 16}, {72, 14}, {93, 19}}
+    local st = {{56, 12}, {66, 17}, {72, 14}, {93, 19}}
     for i, s in ipairs(st) do
       if (ticks + i * 3) % 10 < 7 then span(s[2], s[1], s[1]) end
     end
@@ -70,7 +70,27 @@ local function view()
     end
   end
 
-  -- Soft dashed desk edge & companion living right on it.
+  -- Cozy desk lamp on the far right (clicks ON with a warm dotted light cone at night!).
+  local lx = 93
+  span(ground - 1, lx - 3, lx + 3); span(ground - 2, lx - 2, lx + 2)
+  for y = ground - 11, ground - 3 do span(y, lx + 1, lx + 1) end
+  span(ground - 12, lx - 1, lx + 1); span(ground - 13, lx - 2, lx)
+  -- Lampshade angled left over the desk
+  span(ground - 13, lx - 4, lx - 2); span(ground - 12, lx - 5, lx - 1)
+  span(ground - 11, lx - 6, lx - 1); span(ground - 10, lx - 6, lx - 2)
+  if night then
+    -- Soft glowing light cone pooling onto the desk
+    for dy = 1, 8 do
+      local spread = dy * 0.65
+      local cx = lx - 4 - dy * 0.35
+      if (dy + ticks) % 2 == 0 then
+        span(ground - 10 + dy, cx - spread, cx - spread)
+        span(ground - 10 + dy, cx + spread * 0.6, cx + spread * 0.6)
+      end
+    end
+  end
+
+  -- Desk edge & companion living right on it.
   span(ground, 1, cols)
   if pet and pet.draw_into then
     pet.draw_into(grid, {cols = cols, ground = ground, no_floor = true, no_sky = true})

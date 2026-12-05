@@ -119,7 +119,7 @@ end
 
 local function view()
   local cols, scale = 100, 4
-  local rows = math.min(60, hub.height // scale)
+  local rows = math.min(73, (hub.height - 20) // scale)
   local ground = rows - 2
   local g = {}
   for i = 1, rows do g[i] = string.rep("0", cols) end
@@ -153,14 +153,19 @@ local function view()
   rect(sx + 2, ground - 22, sx + 2, ground - 18)
   span(ground - 20, sx - 1, sx + 2)
 
-  -- Upper-right Donnersbergerbruecke deck with animated Bus or S-Bahn (clear of text & avatar).
-  local deckY = 14
+  -- Upper-right Donnersbergerbruecke deck with urgency-paced Bus or S-Bahn (clear of text & avatar).
+  local deckY = 15
   span(deckY, 72, 99)
   span(deckY + 1, 74, 75); span(deckY + 2, 74, 75)
   span(deckY + 1, 95, 96); span(deckY + 2, 95, 96)
   local d = deps[idx]
   local isSbahn = d and d.kind == "SBAHN"
-  local vx = 74 + (ticks // 2) % 14
+  local minsNow = d and depMinutes(d) or 9
+  local stepDiv = minsNow <= 2 and 1 or (d and d.delay and d.delay >= 5) and 5 or 2
+  local vx = 74 + (ticks // stepDiv) % 14
+  if minsNow <= 2 then
+    span(deckY - 4, vx - 3, vx - 2); span(deckY - 2, vx - 4, vx - 2)
+  end
   if isSbahn then
     -- Streamlined S-Bahn train gliding over the bridge!
     rect(vx, deckY - 5, vx + 15, deckY - 1)
@@ -192,10 +197,13 @@ local function view()
     sub = FILTERS[filterIdx][2] .. " · " .. (status or "Loading...")
   end
   local cap = (pet and pet.caption and pet.caption()) or ""
+  local flt = FILTERS[filterIdx][2]
   return {
     {type = "grid", x = 0, y = 0, cols = cols, rows = rows, scale = scale, cells = table.concat(g)},
     {text = title, x = 8, y = 4, scale = 2, width = 276},
     {text = sub, x = 8, y = 26, width = 276},
+    {type = "rect", x = hub.width - 70, y = 4, width = 62, height = 18},
+    {text = flt, x = hub.width - 70, y = 6, width = 62, align = "center", inverse = 1},
     {text = cap, x = 8, y = hub.height - 16, width = hub.width - 16, align = "center"},
   }
 end

@@ -54,6 +54,7 @@ hub.width / hub.height → display dimensions</pre><p>Maximum 80 widgets, one gr
 <option value="clock">Living Clock</option>
 <option value="pomodoro">Living Pomodoro</option>
 </select></div>
+<button id="comp-install-scene" class="primary" type="button">Install &amp; run scene</button>
 <div class="row">
 <button id="comp-pause" type="button">Pause</button>
 <button id="comp-step" type="button">Step</button>
@@ -67,7 +68,7 @@ hub.width / hub.height → display dimensions</pre><p>Maximum 80 widgets, one gr
 <div class="grow"><label for="comp-id">Companion ID (letters, digits, _ or -)</label><input id="comp-id" maxlength="31" placeholder="my_pet"></div>
 <button id="comp-preview-btn" type="button">Preview edits</button>
 </div>
-<label for="comp-source" style="width:100%">Companion Lua source</label>
+<div class="toolbar" style="width:100%;margin:.2rem 0 .3rem;align-items:baseline"><label for="comp-source" class="grow" style="margin:0">Companion Lua source</label><small id="comp-bytes" style="font-variant-numeric:tabular-nums">0 / 16,384 B</small></div>
 <textarea id="comp-source" wrap="off" spellcheck="false" style="min-height:300px"></textarea>
 <div class="actions">
 <button id="comp-save" class="primary" type="button">Save companion</button>
@@ -189,8 +190,11 @@ return {interval=pet.interval or 100,
     span(ground,1,cols)
     local sx=93; rect(sx,ground-16,sx+1,ground-1); oval(sx+.5,ground-20,4.4,4.4); oval(sx+.5,ground-20,3,3,"0")
     rect(sx-1,ground-22,sx-1,ground-18); rect(sx+2,ground-22,sx+2,ground-18); span(ground-20,sx-1,sx+2)
-    local deckY=14; span(deckY,72,99); span(deckY+1,74,75); span(deckY+2,74,75); span(deckY+1,95,96); span(deckY+2,95,96)
-    local d=LIVE_TRANSIT[TRANSIT_IDX]; local vx=74+(t//2)%14
+    local deckY=15; span(deckY,72,99); span(deckY+1,74,75); span(deckY+2,74,75); span(deckY+1,95,96); span(deckY+2,95,96)
+    local d=LIVE_TRANSIT[TRANSIT_IDX]; local mins=d and d.mins or 9
+    local div=mins<=2 and 1 or (d and d.delay and d.delay>=5) and 5 or 2
+    local vx=74+(t//div)%14
+    if mins<=2 then span(deckY-4,vx-3,vx-2); span(deckY-2,vx-4,vx-2) end
     if d and d.kind=="SBAHN" then
       rect(vx,deckY-5,vx+15,deckY-1); span(deckY-5,vx,vx,"0"); span(deckY-5,vx+15,vx+15,"0")
       for wx=2,11,3 do rect(vx+wx,deckY-4,vx+wx+1,deckY-3,"0") end
@@ -201,8 +205,10 @@ return {interval=pet.interval or 100,
     pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true})
     local title=d and d.title or "DONNERSBERGERBR."
     local sub=d and (d.sub.." ("..TRANSIT_IDX.."/"..#LIVE_TRANSIT..")") or "Loading MVG..."
+    local flt=TRANSIT_FLT or "ALL"
     return {{type="grid",x=0,y=0,cols=cols,rows=rows,scale=scale,cells=table.concat(g)},
       {text=title,x=8,y=4,scale=2,width=276},{text=sub,x=8,y=26,width=276},
+      {type="rect",x=hub.width-70,y=4,width=62,height=18},{text=flt,x=hub.width-70,y=6,width=62,align="center",inverse=1},
       {text=pet.caption(),x=8,y=hub.height-16,width=hub.width-16,align="center"}}
   end}`,
   weather:COMP_HELPERS+`
@@ -294,8 +300,12 @@ return {interval=pet.interval or 100,
     mode=m or "day"; pet.set_mood(mode=="night" and "sleep" or mode=="chime" and "alert" or "idle") end,
   render=function(e) t=t+1; pet.step(e); local now=hub.clock()
     local g,cols,rows,scale,span,oval=makeGrid(); local ground=rows-2
-    if mode=="night" then oval(86,10,4.5,4.5); oval(88.2,9,4,4,"0"); for i,s in ipairs({{10,16},{68,9},{75,18},{93,19}}) do if (t+i*3)%9<6 then span(s[2],s[1],s[1]) end end
+    if mode=="night" then oval(86,10,4.5,4.5); oval(88.2,9,4,4,"0"); for i,s in ipairs({{56,12},{66,17},{72,14},{93,19}}) do if (t+i*3)%9<6 then span(s[2],s[1],s[1]) end end
     else oval(86,10,4,4); for i=0,7 do local a=i*pi/4+t*.04; span(10+sin(a)*7,86+cos(a)*7,86+cos(a)*7) end end
+    local lx=93; span(ground-1,lx-3,lx+3); span(ground-2,lx-2,lx+2)
+    for y=ground-11,ground-3 do span(y,lx+1,lx+1) end
+    span(ground-12,lx-1,lx+1); span(ground-13,lx-4,lx); span(ground-12,lx-5,lx-1); span(ground-11,lx-6,lx-1); span(ground-10,lx-6,lx-2)
+    if mode=="night" then for dy=1,8 do if (dy+t)%2==0 then local cx=lx-4-dy*.35; span(ground-10+dy,cx-dy*.65,cx-dy*.65); span(ground-10+dy,cx+dy*.4,cx+dy*.4) end end end
     span(ground,1,cols); pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true})
     local hh=mode=="night" and "23:15" or mode=="chime" and "19:00" or now.time:sub(1,5)
     return {{type="grid",x=0,y=0,cols=cols,rows=rows,scale=scale,cells=table.concat(g)},
@@ -309,6 +319,14 @@ return {interval=pet.interval or 100,
   render=function(e) t=t+1; pet.step(e)
     local g,cols,rows,scale,span=makeGrid(); local ground=rows-3
     local pct=ph=="break" and 1 or (0.35+((t*.002)%0.65)); span(ground,1,cols); span(ground+1,1,math.max(1,round(cols*pct))); span(ground+2,1,math.max(1,round(cols*pct)))
+    local hx,hbot=92,ground-1; local htop,hmid=hbot-16,hbot-8
+    span(htop,hx-5,hx+5); span(htop+1,hx-4,hx+4); span(hbot,hx-5,hx+5); span(hbot-1,hx-4,hx+4)
+    local tf,bf=round((1-pct)*6),round(pct*6)
+    for i=1,6 do local w=4-math.floor(i*.55)
+      span(htop+1+i,hx-w,hx-w); span(htop+1+i,hx+w,hx+w); if i>(6-tf) and w>1 then span(htop+1+i,hx-w+1,hx+w-1) end
+      span(hbot-1-i,hx-w,hx-w); span(hbot-1-i,hx+w,hx+w); if i<=bf and w>1 then span(hbot-1-i,hx-w+1,hx+w-1) end
+    end
+    span(hmid,hx-1,hx+1); if ph~="break" then span(hmid+1+(t%5),hx,hx) end
     pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true})
     return {{type="grid",x=0,y=0,cols=cols,rows=rows,scale=scale,cells=table.concat(g)},
       {text=ph=="break" and "00:00" or string.format("24:%02d",59-((t//10)%60)),x=14,y=8,scale=3},
@@ -327,8 +345,9 @@ APP,ERR,RES=nil,nil,nil
 LIVE_MATCH={score="Loading BL1...",sub="OpenLigaDB",state="idle"}
 LIVE_TRANSIT={}
 TRANSIT_IDX=1
+TRANSIT_FLT="ALL"
 function SET_MATCH(sc,sub,st) LIVE_MATCH={score=sc,sub=sub,state=st} end
-function CLEAR_TRANSIT() LIVE_TRANSIT={}; TRANSIT_IDX=1 end
+function CLEAR_TRANSIT(flt) LIVE_TRANSIT={}; TRANSIT_IDX=1; TRANSIT_FLT=flt or "ALL" end
 function ADD_TRANSIT(kind,title,sub,mins,delay) LIVE_TRANSIT[#LIVE_TRANSIT+1]={kind=kind,title=title,sub=sub,mins=mins,delay=delay} end
 function REG(n,s) if not SRC[n] then NAMES[#NAMES+1]=n end SRC[n]=s end
 function SET_ACT(n) ACT=n end
@@ -381,7 +400,8 @@ return {
   render=function(e) step(e); return {draw(),{text="MY COMPANION",x=8,y=2},{text=caption,x=120,y=2,width=hub.width-128,align="right"}} end,
 }`;
 let compDirty=false;
-$('comp-source').addEventListener('input',()=>{compDirty=true});
+function updateCompBytes(){const n=new TextEncoder().encode($('comp-source').value).length;const el=$('comp-bytes');el.textContent=`${n.toLocaleString()} / 16,384 B`;el.classList.toggle('error',n>16384)}
+$('comp-source').addEventListener('input',()=>{compDirty=true;updateCompBytes()});
 $('comp-id').addEventListener('input',()=>{compDirty=true});
 $('comp-source').addEventListener('keydown',event=>{if(event.key==='Tab'){event.preventDefault();const i=event.target;i.setRangeText('  ',i.selectionStart,i.selectionEnd,'end');compDirty=true}});
 
@@ -439,7 +459,7 @@ async function fetchLiveTransit(filter){const types=filter==='bus'?'BUS':filter=
 async function startPreview(overrideSrc){const id=++compLoadId;stopPreview();renderPresets();const name=$('comp-id').value.trim()||compState.active;
   if(!name){$('comp-preview-status').textContent='No companions installed in /data/avatars/.';return}
   let src=overrideSrc;
-  try{if(src==null){if(!compCache.has(name))compCache.set(name,await api(`/api/avatars/${encodeURIComponent(name)}.lua`));src=compCache.get(name);if(id!==compLoadId)return;$('comp-id').value=name;$('comp-source').value=src;compDirty=false}}
+  try{if(src==null){if(!compCache.has(name))compCache.set(name,await api(`/api/avatars/${encodeURIComponent(name)}.lua`));src=compCache.get(name);if(id!==compLoadId)return;$('comp-id').value=name;$('comp-source').value=src;compDirty=false;updateCompBytes()}}
   catch(e){if(id===compLoadId)$('comp-preview-status').textContent='Load error: '+e.message;return}
   const bytes=new TextEncoder().encode(src).length;
   $('comp-preview-status').textContent='Loading preview…';
@@ -447,7 +467,7 @@ async function startPreview(overrideSrc){const id=++compLoadId;stopPreview();ren
   try{const vm=initCompLua();vm.call('REG',[name,src]);vm.call('SET_ACT',[name]);
     const scene=$('comp-scene').value;
     if(scene==='match'){const lm=await fetchLiveMatch();if(id!==compLoadId)return;if(lm)vm.call('SET_MATCH',[lm.score,lm.sub,lm.state])}
-    else if(scene==='transit'){const lt=await fetchLiveTransit(compPreset);if(id!==compLoadId)return;vm.call('CLEAR_TRANSIT',[]);for(const d of lt)vm.call('ADD_TRANSIT',d)}
+    else if(scene==='transit'){const lt=await fetchLiveTransit(compPreset);if(id!==compLoadId)return;const flt=compPreset==='bus'?'BUS':compPreset==='sbahn'?'S-BAHN':'ALL';vm.call('CLEAR_TRANSIT',[flt]);for(const d of lt)vm.call('ADD_TRANSIT',d)}
     vm.call('BOOT',[COMP_SCENES[scene]||src]);
     const e=vm.err();if(e){$('comp-preview-status').textContent='Lua error: '+e;return}
     vm.call('SET_MOOD',[compState.calm?'calm':compPreset]);vm.tick();
@@ -461,7 +481,9 @@ async function saveCompanion(run=false){const id=$('comp-id').value.trim();if(!/
     compState=JSON.parse(await api('/api/avatars',{method:'PUT',body:`active=${encodeURIComponent(id)}`}));renderCompList();
     if(run)await api('/api/run/companions',{method:'POST'});
     compMsg(run?`Saved ${id}.lua and running on device.`:`Saved ${id}.lua on your hub.`);await startPreview(src)}catch(e){compMsg(e.message,true)}}
-$('comp-new').onclick=()=>{if(compDirty&&!confirm('Discard unsaved companion edits?'))return;$('comp-id').value='my_pet';$('comp-source').value=COMP_STARTER;compDirty=true;compMsg('New companion template ready. Edit and click Save companion.');startPreview(COMP_STARTER)};
+$('comp-new').onclick=()=>{if(compDirty&&!confirm('Discard unsaved companion edits?'))return;$('comp-id').value='my_pet';$('comp-source').value=COMP_STARTER;compDirty=true;updateCompBytes();compMsg('New companion template ready. Edit and click Save companion.');startPreview(COMP_STARTER)};
+const SCENE_TEMPLATES={transit:'companion_transit.lua',match:'companion_matchday.lua',weather:'companion_weather.lua',clock:'companion_clock.lua',pomodoro:'companion_pomodoro.lua'};
+$('comp-install-scene').onclick=async()=>{const scene=$('comp-scene').value;try{if(scene==='standalone'){await api('/api/run/companions',{method:'POST'});return compMsg('Running standalone Companions on device.')}const file=SCENE_TEMPLATES[scene];if(!file)return;const src=await api(`/api/templates/${file}`);const first=src.split('\n')[0];const name=first.startsWith('-- Name: ')?first.slice(9):scene;await refresh();let slot=apps.find(a=>a.used&&a.name===name)?.id;if(slot==null)slot=apps.find(a=>!a.used)?.id;if(slot==null)slot=selected;await api(`/api/apps/${slot}`,{method:'PUT',body:src});await refresh();await api(`/api/run/${slot}`,{method:'POST'});compMsg(`Installed & running ${name} in Slot ${slot+1}.`)}catch(e){compMsg(e.message,true)}};
 $('comp-preview-btn').onclick=()=>startPreview($('comp-source').value);
 $('comp-save').onclick=()=>saveCompanion(false);
 $('comp-save-run').onclick=()=>saveCompanion(true);
