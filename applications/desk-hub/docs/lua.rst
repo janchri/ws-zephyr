@@ -76,7 +76,39 @@ Available generic Lua services:
   offload driver. The simulator's Settings app can enable or disable network
   access for new requests and the web interface; it does not change the host's
   network connection.
-  The initial TLS trust store contains ISRG Root X1, which covers OpenLigaDB.
+  The TLS trust store contains ISRG Root X1 (OpenLigaDB, Open-Meteo) and
+  Telekom Security TLS ECC Root 2020 (MVG Munich transit).
+
+Embedding a companion in an app
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. code-block:: lua
+
+   -- Name: Companion Desk
+   local pet = hub.avatar.load()
+   return {
+     interval = pet.interval or 100,
+     render = function(event)
+       if event == "select" then pet.set_mood("cheer", "Yay!") end
+       if event == "tick" then pet.step("tick") end
+       local cols, scale = 100, 4
+       local rows = math.min(73, (hub.height - 20) // scale)
+       local ground = rows - 2
+       local g = {}
+       for i = 1, rows do g[i] = string.rep("0", cols) end
+       g[ground] = string.rep("1", cols)
+       pet.draw_into(g, {cols = cols, ground = ground, no_floor = true, no_sky = true})
+       return {
+         {type = "grid", x = 0, y = 0, cols = cols, rows = rows, scale = scale, cells = table.concat(g)},
+         {text = hub.clock().time:sub(1, 5), x = 14, y = 8, scale = 3},
+         {text = pet.caption(), x = 8, y = hub.height - 16, width = hub.width - 16, align = "center"},
+       }
+     end,
+   }
+
+Pass ``no_sky = true`` when your app draws header text or sky elements in the top
+11 grid rows (``y = 0..44 px``) and right-side landmarks (``x = 88..100``). Companions
+in ``/data/avatars/`` keep their props and animations clear of those zones.
 
 The Bundesliga template discovers the current matchday, then refreshes that
 specific matchday every 30 seconds. It automatically cycles through estimated
