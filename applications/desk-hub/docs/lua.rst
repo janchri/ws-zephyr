@@ -55,6 +55,15 @@ Available generic Lua services:
   firmware build time and synchronizes with SNTP after Wi-Fi connects; failed
   attempts are retried in the background.
 * Lua's standard ``math.random`` for app randomness.
+* ``hub.avatar``: composable access to installed companions in ``/data/avatars/``:
+  ``hub.avatar.list()`` returns sorted avatar IDs; ``hub.avatar.current()`` returns
+  the active companion ID (persisted by the **COMPANIONS** system app);
+  ``hub.avatar.load([name])`` loads an avatar module in the same restricted Lua
+  sandbox (defaulting to the active companion). Each companion exposes
+  ``step("tick")``, ``draw(opts)``, ``draw_into(grid, opts)`` (renders directly
+  into an app's full-screen pixel grid for seamless scenes), ``anchor()``,
+  ``set_mood(mood[, text])`` (``idle``, ``cheer``, ``rain``, ``hurry``,
+  ``alert``, ``sleep``, ``calm``, ``lively``), and ``caption()``.
 * On ESP32-S3 and native_sim, ``hub.http.get(url)`` starts one asynchronous HTTPS GET and
   returns a request ID. Poll it with ``hub.http.poll(id)``; this returns
   ``nil`` while pending, then ``{status=..., body=...}`` on completion or

@@ -23,6 +23,10 @@ end
 
 local visit,frame,age=1,0,0
 local action,duration,caption=table.unpack(moves[1])
+local calm,pinned,pinText=false,nil,nil
+local moodMap={cheer={"boogie",42,"Disco feathers"},rain={"fluff",36,"Puffed for rain!"},
+  hurry={"heist",52,"Gotta dash!"},alert={"daynight",62,"Nighttime..."},
+  sleep={"snooze",40,"Power nap... zzz"}}
 local x,target,vx,yaw=48,66,0,1
 local squash,lift,stride,headBob=1,0,0,0
 local crest,beak,puff=0.6,0,0
@@ -44,42 +48,43 @@ local function choose(name,frames,label,dest)
   end
 end
 
-local function update(e)
-  if e=="left" then
-    choose("strut",32,"Coming left!",clamp(x-24,20,80))
-    return
-  elseif e=="right" then
-    choose("strut",32,"Coming right!",clamp(x+24,20,80))
-    return
-  elseif e=="select" then
-    local gags={
-      {"daynight",62,"Nighttime..."},
-      {"shriek",34,"WHOA!! AHHH!!"},
-      {"headbang",38,"Encore!!"},
-      {"fluff",34,"Poof mode!"},
-    }
-    local g=gags[(frame%#gags)+1]
-    choose(g[1],g[2],g[3],g[1]=="daynight" and 50 or x)
-    return
+local function set_mood(m,text)
+  if m=="calm" then calm=true; pinned=nil; pinText=text; choose("snooze",140,text or "Calm perch",50)
+  elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
+  elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
+  elseif moodMap[m] then
+    pinned=m; pinText=text
+    local mm=moodMap[m]
+    choose(mm[1],mm[2],text or mm[3],mm[1]=="boogie" and 50 or x)
   end
+end
+
+local function update(e)
   if e~="tick" then return end
   frame,age=frame+1,age+1
   if age>=duration then
-    visit=visit%#moves+1
-    local m=moves[visit]
-    local roam=m[1]=="strut" or m[1]=="sneak"
-    local dest=roam and (x<50 and 72 or 28) or x
-    if m[1]=="glare" or m[1]=="boogie" or m[1]=="daynight" then dest=50 end
-    choose(m[1],m[2],m[3],dest)
+    if pinned and moodMap[pinned] then
+      local mm=moodMap[pinned]
+      choose(mm[1],mm[2],pinText or mm[3],mm[1]=="boogie" and 50 or x)
+    elseif calm and action~="snooze" then
+      choose("snooze",140,"Calm perch",50)
+    else
+      visit=visit%#moves+1
+      local m=moves[visit]
+      local roam=m[1]=="strut" or m[1]=="sneak"
+      local dest=roam and (x<50 and 72 or 28) or x
+      if m[1]=="glare" or m[1]=="boogie" or m[1]=="daynight" then dest=50 end
+      choose(m[1],m[2],m[3],dest)
+    end
   end
   if action=="daynight" then
-    caption=isNightPhase(age) and "Nighttime..." or "DAYTIME!!"
+    caption=pinText or (isNightPhase(age) and "Nighttime..." or "DAYTIME!!")
   end
   if action=="heist" then
     if not hasShiny and abs(x-shinyX)<5 then
       hasShiny=true
       caption="Mine now!!"
-      target=shinyX<50 and 74 or 26
+      target=shinyX<48 and 64 or 26
     end
   end
   local delta=target-x
@@ -87,7 +92,7 @@ local function update(e)
   local wantVx=clamp(delta*0.2,-spd,spd)
   if action=="bonk" and age<12 then wantVx=(yaw>=0 and 1 or -1)*1.4 end
   vx=vx+(wantVx-vx)*0.28
-  x=clamp(x+vx,18,82)
+  x=clamp(x+vx,18,64)
   stride=stride+abs(vx)*0.55
 
   local face=abs(delta)>1.5 and (delta>0 and 1 or -1) or yaw
@@ -144,12 +149,11 @@ local function update(e)
   headBob=headBob+(wantBob-headBob)*0.35
 end
 
-local function view()
-  local cols,scale=100,4
-  local rows=math.min(60,(hub.height-44)//scale)
-  local ground=rows-6
-  local grid={}
-  for i=1,rows do grid[i]=string.rep("0",cols) end
+local function draw_into(grid,opts)
+  opts=opts or {}
+  local rows=#grid
+  local cols=opts.cols or #grid[1]
+  local ground=opts.ground or (rows-6)
 
   local function span(y,a,b,ink)
     y,a,b=round(y),math.max(1,round(a)),math.min(cols,round(b))
@@ -195,8 +199,7 @@ local function view()
     end
   end
 
-  -- Desk floor line
-  span(ground,1,cols)
+  if not opts.no_floor then span(ground,1,cols) end
 
   -- Unclaimed shiny trinket on the floor during heist
   if action=="heist" and not hasShiny then
@@ -240,11 +243,12 @@ local function view()
   local dnNight=action=="daynight" and isNightPhase(age)
   local dnDay=action=="daynight" and not dnNight
   if dnNight then
-    -- Nighttime sky: crescent moon + twinkling stars
-    oval(82,10,4.5,4.5); oval(84.2,9,4,4,"0")
-    local stars={{16,9},{28,16},{68,14},{91,19}}
-    for i,s in ipairs(stars) do
-      if (frame+i*3)%8<6 then stamp(s[1],s[2],STAR) else span(s[2]+1,s[1]+1,s[1]+1) end
+    if not opts.no_sky then
+      oval(82,10,4.5,4.5); oval(84.2,9,4,4,"0")
+      local stars={{16,9},{28,16},{68,14},{91,19}}
+      for i,s in ipairs(stars) do
+        if (frame+i*3)%8<6 then stamp(s[1],s[2],STAR) else span(s[2]+1,s[1]+1,s[1]+1) end
+      end
     end
     -- Wings clamped tightly up and over head like a hooded cloak!
     oval(bx,bodyY-5,11.5,12.5)
@@ -391,35 +395,36 @@ local function view()
 
   -- Visual sound effects & comic props!
   if dnDay then
-    -- Blazing sun with pulsing rays overhead!
-    oval(82,10,4.2,4.2)
-    for i=0,7 do
-      local a=i*pi/4+frame*0.08
-      local r1=6.2
-      local r2=8.5+(i%2)*1.5
-      seg(82+cos(a)*r1,10+sin(a)*r1,82+cos(a)*r2,10+sin(a)*r2,0)
+    if not opts.no_sky then
+      oval(82,10,4.2,4.2)
+      for i=0,7 do
+        local a=i*pi/4+frame*0.08
+        local r1=6.2
+        local r2=8.5+(i%2)*1.5
+        seg(82+cos(a)*r1,10+sin(a)*r1,82+cos(a)*r2,10+sin(a)*r2,0)
+      end
+      if frame%4<3 then stamp(17,11,BANG) end
     end
-    if frame%4<3 then stamp(17,11,BANG) end
   elseif action=="opera" or action=="headbang" then
     local count=action=="opera" and 3 or 2
     for i=1,count do
       local p=(age*1.4+i*14)%34
-      local nx=mx+dir*(7+p*0.9)
-      local ny=my-5-p*0.65+sin(p*0.4+i)*3
+      local nx=mx+dir*(7+p*0.7)
+      local ny=math.max(opts.no_sky and 17 or 1,my-5-p*0.55+sin(p*0.4+i)*3)
       if action=="headbang" then
         nx=hx+(i==1 and -15 or 13)+sin(frame*0.3+i)*3
-        ny=hy-10-(p%16)
+        ny=math.max(opts.no_sky and 13 or 1,hy-10-(p%16))
       end
       stamp(nx,ny,NOTE)
     end
   elseif action=="shriek" then
     -- Expanding bold shockwave arcs + exclamation mark clear of crest
     for r=1,3 do
-      local rad=7+((age*2+r*9)%26)
-      for k=-4,4 do
+      local rad=6+((age*2+r*7)%18)
+      for k=-3,3 do
         local a=k*0.18
         local sx=mx+dir*(2+cos(a)*rad)
-        local sy=my+sin(a)*rad
+        local sy=math.max(opts.no_sky and 17 or 1,my+sin(a)*rad)
         span(sy,sx,sx+1)
       end
     end
@@ -446,11 +451,28 @@ local function view()
   end
   end
 
+  return grid
+end
+local function draw(opts)
+  opts=opts or {}
+  local cols,scale=opts.cols or 100,opts.scale or 4
+  local x0,y0=opts.x or 0,opts.y or 24
+  local rows=opts.rows or math.min(60,(hub.height-y0-20)//scale)
+  local grid={}
+  for i=1,rows do grid[i]=string.rep("0",cols) end
+  draw_into(grid,opts)
+  return {type="grid",x=x0,y=y0,cols=cols,rows=rows,scale=scale,cells=table.concat(grid)}
+end
+local function view()
   return {
-    {type="grid",x=0,y=24,cols=cols,rows=rows,scale=scale,cells=table.concat(grid)},
+    draw(),
     {text="KAZOO",x=8,y=2},
     {text=caption,x=70,y=2,width=hub.width-78,align="right"},
   }
 end
-
-return {interval=100,render=function(e) update(e); return view() end}
+return {
+  name="Kazoo",interval=100,step=update,draw=draw,draw_into=draw_into,set_mood=set_mood,
+  anchor=function() return {x=round(x)} end,
+  caption=function() return caption end,
+  render=function(e) update(e); return view() end,
+}

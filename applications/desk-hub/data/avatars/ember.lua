@@ -10,6 +10,10 @@ local moves={
 }
 local visit,frame,age=1,0,0
 local action,duration,caption=table.unpack(moves[1])
+local calm,pinned,pinText=false,nil,nil
+local moodMap={cheer={"dance",45,"Dragon jig"},rain={"sulk",28,"Rainy scales..."},
+  hurry={"fly",60,"On the wing!"},alert={"fire",44,"One giant sneeze!"},
+  sleep={"sleep",40,"A little snooze"}}
 local x,target,velocity,yaw,height,lift,stride=49,49,0,0,1,0,0
 local sin,abs=math.sin,math.abs
 local function round(n) return math.floor(n+0.5) end
@@ -17,14 +21,33 @@ local function choose(name,frames,label,destination)
   action,duration,caption,age=name,frames,label,0
   target=destination or x
 end
+local function set_mood(m,text)
+  if m=="calm" then calm=true; pinned=nil; pinText=text; choose("sleep",140,text or "Calm snooze",x)
+  elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
+  elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
+  elseif moodMap[m] then
+    pinned=m; pinText=text
+    local mm=moodMap[m]
+    local roam=mm[1]=="walk" or mm[1]=="fly"
+    choose(mm[1],mm[2],text or mm[3],roam and (x<46 and 62 or 26) or x)
+  end
+end
 local function animate(e)
   if e=="tick" then
     frame,age=frame+1,age+1
     if age>=duration then
-      visit=visit%#moves+1
-      local move=moves[visit]
-      local roam=move[1]=="walk" or move[1]=="fly"
-      choose(move[1],move[2],move[3],roam and (x<50 and 73 or 26))
+      if pinned and moodMap[pinned] then
+        local mm=moodMap[pinned]
+        local roam=mm[1]=="walk" or mm[1]=="fly"
+        choose(mm[1],mm[2],pinText or mm[3],roam and (x<46 and 62 or 26) or x)
+      elseif calm and action~="sleep" then
+        choose("sleep",140,"Calm snooze",x)
+      else
+        visit=visit%#moves+1
+        local move=moves[visit]
+        local roam=move[1]=="walk" or move[1]=="fly"
+        choose(move[1],move[2],move[3],roam and (x<46 and 62 or 26))
+      end
     end
     local delta=target-x
     local speed=action=="fly" and 1.5 or 0.95
@@ -32,22 +55,21 @@ local function animate(e)
     x=x+velocity
     stride=stride+abs(velocity)*0.46
     local facing=abs(delta)>1 and (delta>0 and 1 or -1) or 0
-    if action=="fire" or action=="eat" then facing=x<50 and 1 or -1 end
+    if action=="fire" or action=="eat" then facing=x<44 and 1 or -1 end
     yaw=yaw+(facing-yaw)*0.23
     local low=action=="duck" or action=="eat" or action=="sleep"
     local pose=low and 0.48 or action=="tall" and 1.34 or 1
     height=height+(pose-height)*0.18
-    local altitude=action=="fly" and 10+3*sin(frame*0.14)
-      or action=="dance" and 6*abs(sin(frame*0.26)) or 0
+    local altitude=action=="fly" and 8+2.5*sin(frame*0.14)
+      or action=="dance" and 5*abs(sin(frame*0.26)) or 0
     lift=lift+(altitude-lift)*0.32
   end
 end
-local function view()
-  local cols,scale=100,4
-  local rows=math.min(60,(hub.height-44)//scale)
-  local ground=rows-7
-  local grid={}
-  for i=1,rows do grid[i]=string.rep("0",cols) end
+local function draw_into(grid,opts)
+  opts=opts or {}
+  local rows=#grid
+  local cols=opts.cols or #grid[1]
+  local ground=opts.ground or (rows-7)
   local function stamp(px,py,shape)
     for i,line in ipairs(shape) do
       local y=py+i-1
@@ -60,7 +82,7 @@ local function view()
       end
     end
   end
-  stamp(1,ground,{string.rep("1",100)})
+  if not opts.no_floor then stamp(1,ground,{string.rep("1",cols)}) end
   -- Draw the dragon around joint positions, in grid cells. Spans also clip
   -- tips of the tail, wings and breath at the edge of the scene.
   local function span(y,a,b,ink)
@@ -156,7 +178,8 @@ local function view()
     if blast>0 then
       oval(mx-d*2,my+blast*2,3,1)
       -- One continuous plume. Three curling tips split from a white-hot core.
-      local reach=math.min(38,(d>0 and cols-mx or mx-1)-3)
+      local maxR=opts.no_sky and 84 or cols
+      local reach=math.min(34,(d>0 and maxR-mx or mx-1)-3)
       local length=math.max(0,round(reach*blast))
       for i=0,length do
         local u=i/math.max(1,length)
@@ -180,9 +203,11 @@ local function view()
     for i=0,5 do
       local life=age-12-i*3
       if life>=0 and life<13 then
-        local px=mx+d*(23+i+life*1.4)
-        local py=my-6-i%3*2-life*life*0.065+sin(i+life*0.4)
-        span(py,px,px+(life<6 and 1 or 0))
+        local px=mx+d*(20+i+life*1.2)
+        if not opts.no_sky or (px>=2 and px<=84) then
+          local py=my-6-i%3*2-life*life*0.065+sin(i+life*0.4)
+          span(py,px,px+(life<6 and 1 or 0))
+        end
       end
     end
   elseif action=="eat" then
@@ -190,12 +215,32 @@ local function view()
   elseif action=="sleep" then stamp(round(hx+10),round(hy-6-sin(phase)),{"111","010","111"})
   end
   if action=="dance" then
-    for i=1,4 do stamp((i*23+age)%95,4+(i*7+age//2)%20,{"010","111","010"}) end
+    local y0=opts.no_sky and 18 or 4
+    local w0=opts.no_sky and 68 or 95
+    for i=1,4 do stamp(4+(i*23+age)%w0,y0+(i*7+age//2)%18,{"010","111","010"}) end
   end
+  return grid
+end
+local function draw(opts)
+  opts=opts or {}
+  local cols,scale=opts.cols or 100,opts.scale or 4
+  local x0,y0=opts.x or 0,opts.y or 24
+  local rows=opts.rows or math.min(60,(hub.height-y0-20)//scale)
+  local grid={}
+  for i=1,rows do grid[i]=string.rep("0",cols) end
+  draw_into(grid,opts)
+  return {type="grid",x=x0,y=y0,cols=cols,rows=rows,scale=scale,cells=table.concat(grid)}
+end
+local function view()
   return {
-    {type="grid",x=0,y=24,cols=cols,rows=rows,scale=scale,cells=table.concat(grid)},
+    draw(),
     {text="EMBER",x=8,y=2},
     {text=caption,x=70,y=2,width=hub.width-78,align="right"},
   }
 end
-return {interval=100,render=function(e) animate(e); return view() end}
+return {
+  name="Ember",interval=100,step=animate,draw=draw,draw_into=draw_into,set_mood=set_mood,
+  anchor=function() return {x=round(x)} end,
+  caption=function() return caption end,
+  render=function(e) animate(e); return view() end,
+}

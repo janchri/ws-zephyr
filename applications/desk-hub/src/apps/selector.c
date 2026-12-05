@@ -10,6 +10,7 @@
 #include "script.h"
 #include "store.h"
 #include "platform.h"
+#include <string.h>
 
 /* Occupied Lua slots come first, followed by linker-registered system apps. */
 struct menu {
@@ -82,6 +83,17 @@ int desk_hub_selector_run(void)
 			redraw = false;
 		}
 		int launch = script_take_launch();
+		if (launch == SCRIPT_LAUNCH_COMPANIONS) {
+			for (size_t i = 0; i < desk_hub_app_count(); ++i) {
+				const struct desk_hub_app *app = desk_hub_app_at(i);
+				if (app && !strcmp(app->name, "COMPANIONS")) {
+					app_runtime_run(app);
+					break;
+				}
+			}
+			redraw = true;
+			continue;
+		}
 		if (launch >= 0) {
 			script_run(launch);
 			redraw = true;

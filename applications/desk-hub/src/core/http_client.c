@@ -18,10 +18,12 @@
 #include <zephyr/net/tls_credentials.h>
 
 #include "isrg_root_x1.h"
+#include "telekom_root_ecc_2020.h"
 
 LOG_MODULE_REGISTER(desk_hub_http_client);
 
-#define HTTP_TLS_TAG 0x4448
+#define HTTP_TLS_TAG         0x4448
+#define HTTP_TLS_TAG_TELEKOM 0x4449
 
 struct response_context {
 	char *body;
@@ -67,6 +69,13 @@ static int ensure_credentials(void)
 		ret = 0;
 	}
 	if (ret == 0) {
+		ret = tls_credential_add(HTTP_TLS_TAG_TELEKOM, TLS_CREDENTIAL_CA_CERTIFICATE,
+					 telekom_root_ecc_2020, telekom_root_ecc_2020_len);
+		if (ret == -EEXIST) {
+			ret = 0;
+		}
+	}
+	if (ret == 0) {
 		credentials_added = true;
 	}
 	k_mutex_unlock(&credentials_lock);
@@ -108,7 +117,7 @@ int desk_hub_http_client_get(const char *host, const char *path, uint32_t timeou
 		LOG_ERR("HTTPS socket creation failed for %s: %d", host, ret);
 		goto done_addr;
 	}
-	sec_tag_t tags[] = {HTTP_TLS_TAG};
+	sec_tag_t tags[] = {HTTP_TLS_TAG, HTTP_TLS_TAG_TELEKOM};
 	int verify = TLS_PEER_VERIFY_REQUIRED;
 	if (zsock_setsockopt(sock, SOL_TLS, TLS_SEC_TAG_LIST, tags, sizeof(tags)) < 0 ||
 	    zsock_setsockopt(sock, SOL_TLS, TLS_HOSTNAME, host, strlen(host) + 1) < 0 ||

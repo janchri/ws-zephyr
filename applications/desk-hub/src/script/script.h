@@ -8,6 +8,10 @@
 #define DESK_HUB_SCRIPT_H_
 #include <stddef.h>
 #include <stdbool.h>
+#include "event.h"
+#include "store.h"
+
+#define SCRIPT_LAUNCH_COMPANIONS SCRIPT_SLOTS
 /**
  * @brief Load a slot snapshot and run its Lua callbacks on the UI thread.
  * @param slot Zero-based persistent slot number.
@@ -15,6 +19,14 @@
  * A Lua error stays on screen until Back or another launch.
  */
 int script_run(unsigned slot);
+/**
+ * @brief Run an installed avatar directly from /data/avatars/ without using an app slot.
+ * @param name Avatar ID (without .lua extension).
+ * @param calm_mode Pointer to current calm pacing flag; toggled on Select.
+ * @param exit_event Output receiving the event that exited (BACK, SHORT_LEFT, SHORT_RIGHT).
+ * @return Zero on clean exit or negative errno on load or execution failure.
+ */
+int script_run_avatar(const char *name, bool *calm_mode, enum desk_hub_event *exit_event);
 /** @brief Queue a valid slot for the UI thread. The latest request wins. */
 void script_request_launch(unsigned slot);
 /** @brief Consume a requested app slot, or return -1. UI thread only. */

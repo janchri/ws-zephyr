@@ -40,31 +40,19 @@ static int copy_open_file(const char *path)
 	return ret;
 }
 
-/* Only seed a newly created simulator disk; never overwrite an existing site. */
-int desk_hub_native_website_init(void)
+static int seed_lua_dir(const char *host_dir, const char *fs_dir)
 {
-	struct fs_dirent existing;
-	if (fs_stat("/data/.assets-ready", &existing) == 0) {
-		return 0;
-	}
-	int ret;
-	if (desk_hub_host_website_open(DESK_HUB_WEBSITE_PATH)) {
-		return -ENOENT;
-	}
-	ret = copy_open_file("/data/index.html");
-	if (ret) {
-		return ret;
-	}
-	ret = fs_mkdir("/data/templates");
+	int ret = fs_mkdir(fs_dir);
 	if (ret && ret != -EEXIST) {
 		return ret;
 	}
-	if (desk_hub_host_templates_open(DESK_HUB_TEMPLATES_PATH)) {
+	if (desk_hub_host_templates_open(host_dir)) {
 		return -ENOENT;
 	}
 	char name[64], path[96];
+	ret = 0;
 	while (desk_hub_host_templates_next(name, sizeof(name)) > 0) {
-		snprintk(path, sizeof(path), "/data/templates/%s", name);
+		snprintk(path, sizeof(path), "%s/%s", fs_dir, name);
 		if (desk_hub_host_template_open(name)) {
 			ret = -EIO;
 			break;
@@ -75,6 +63,32 @@ int desk_hub_native_website_init(void)
 		}
 	}
 	desk_hub_host_templates_close();
+	return ret;
+}
+
+/* Only seed a newly created simulator disk; never overwrite an existing site. */
+int desk_hub_native_website_init(void)
+{
+	struct fs_dirent existing;
+	if (fs_stat("/data/.assets-ready", &existing) == 0) {
+		if (fs_stat("/data/avatars", &existing) == -ENOENT) {
+			return seed_lua_dir(DESK_HUB_AVATARS_PATH, "/data/avatars");
+		}
+		return 0;
+	}
+	int ret;
+	if (desk_hub_host_website_open(DESK_HUB_WEBSITE_PATH)) {
+		return -ENOENT;
+	}
+	ret = copy_open_file("/data/index.html");
+	if (ret) {
+		return ret;
+	}
+	ret = seed_lua_dir(DESK_HUB_TEMPLATES_PATH, "/data/templates");
+	if (ret) {
+		return ret;
+	}
+	ret = seed_lua_dir(DESK_HUB_AVATARS_PATH, "/data/avatars");
 	if (!ret) {
 		struct fs_file_t marker;
 		fs_file_t_init(&marker);

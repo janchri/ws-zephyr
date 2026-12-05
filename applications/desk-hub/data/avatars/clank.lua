@@ -18,6 +18,10 @@ local function clamp(n,a,b) return math.max(a,math.min(b,n)) end
 
 local visit,frame,age=1,0,0
 local action,duration,caption=table.unpack(moves[1])
+local calm,pinned,pinText=false,nil,nil
+local moodMap={cheer={"rave",44,"Beep-boop beats"},rain={"charge",40,"Waterproof mode"},
+  hurry={"zoom",44,"Turbo mode!"},alert={"overload",46,"Too much coffee!!"},
+  sleep={"charge",40,"Recharging... zzz"}}
 local x,target,vx,lean=50,50,0,0
 local headPop,antTip,stride,bounce=0,0,0,0
 local armL,armR,sit=0,0,0
@@ -30,41 +34,45 @@ local function choose(name,frames,label,dest)
   target=dest or x
 end
 
-local function update(e)
-  if e=="left" then
-    choose("zoom",34,"Turbo left!",clamp(x-28,20,80))
-    return
-  elseif e=="right" then
-    choose("zoom",34,"Turbo right!",clamp(x+28,20,80))
-    return
-  elseif e=="select" then
-    local gags={
-      {"overload",44,"BOING!! Overload!"},
-      {"rave",42,"Party protocol!"},
-      {"crash",36,"Error 418: teapot"},
-    }
-    local g=gags[(frame%#gags)+1]
-    choose(g[1],g[2],g[3],x)
-    return
+local function set_mood(m,text)
+  if m=="calm" then calm=true; pinned=nil; pinText=text; choose("charge",140,text or "Standby...",54)
+  elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
+  elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
+  elseif moodMap[m] then
+    pinned=m; pinText=text
+    local mm=moodMap[m]
+    local dest=mm[1]=="zoom" and (x<46 and 64 or 24) or mm[1]=="charge" and 54 or 50
+    choose(mm[1],mm[2],text or mm[3],dest)
   end
+end
+
+local function update(e)
   if e~="tick" then return end
   frame,age=frame+1,age+1
   if age>=duration then
-    visit=visit%#moves+1
-    local m=moves[visit]
-    local dest=x
-    if m[1]=="zoom" then dest=x<50 and 76 or 24
-    elseif m[1]=="juggle" or m[1]=="rave" or m[1]=="peek" then dest=50
-    elseif m[1]=="scan" then dest=34
-    elseif m[1]=="charge" then dest=66 end
-    choose(m[1],m[2],m[3],dest)
+    if pinned and moodMap[pinned] then
+      local mm=moodMap[pinned]
+      local dest=mm[1]=="zoom" and (x<46 and 64 or 24) or mm[1]=="charge" and 54 or 50
+      choose(mm[1],mm[2],pinText or mm[3],dest)
+    elseif calm and action~="charge" then
+      choose("charge",140,"Standby...",54)
+    else
+      visit=visit%#moves+1
+      local m=moves[visit]
+      local dest=x
+      if m[1]=="zoom" then dest=x<46 and 64 or 24
+      elseif m[1]=="juggle" or m[1]=="rave" or m[1]=="peek" then dest=50
+      elseif m[1]=="scan" then dest=34
+      elseif m[1]=="charge" then dest=54 end
+      choose(m[1],m[2],m[3],dest)
+    end
   end
 
   local delta=target-x
   local spd=action=="zoom" and 2.1 or 1.0
   local wantVx=clamp(delta*0.22,-spd,spd)
   vx=vx+(wantVx-vx)*0.26
-  x=clamp(x+vx,18,82)
+  x=clamp(x+vx,18,64)
   stride=stride+abs(vx)*0.6
 
   local wantLean=action=="zoom" and clamp(vx*2.5,-4,4)
@@ -77,7 +85,7 @@ local function update(e)
   if action=="overload" then
     if age>=16 and age<38 then
       local t=age-16
-      wantPop=8.5+sin(t*0.75)*3.5*math.exp(-t*0.09)
+      wantPop=5.5+sin(t*0.75)*2.0*math.exp(-t*0.09)
     end
   elseif action=="boot" and age>10 then
     wantPop=1.5*sin((age-10)*0.4)*math.exp(-(age-10)*0.12)
@@ -112,12 +120,11 @@ local function update(e)
   armR=armR+(wantR-armR)*0.34
 end
 
-local function view()
-  local cols,scale=100,4
-  local rows=math.min(60,(hub.height-44)//scale)
-  local ground=rows-6
-  local grid={}
-  for i=1,rows do grid[i]=string.rep("0",cols) end
+local function draw_into(grid,opts)
+  opts=opts or {}
+  local rows=#grid
+  local cols=opts.cols or #grid[1]
+  local ground=opts.ground or (rows-6)
 
   local function span(y,a,b,ink)
     y,a,b=round(y),math.max(1,round(a)),math.min(cols,round(b))
@@ -159,8 +166,7 @@ local function view()
     end
   end
 
-  -- Desk floor line
-  span(ground,1,cols)
+  if not opts.no_floor then span(ground,1,cols) end
 
   -- Shake before overload pop!
   local shake=(action=="overload" and age<16) and sin(frame*2.7)*(age*0.14) or 0
@@ -409,11 +415,28 @@ local function view()
     stamp(headX+12,headY-8,SPARK)
   end
 
+  return grid
+end
+local function draw(opts)
+  opts=opts or {}
+  local cols,scale=opts.cols or 100,opts.scale or 4
+  local x0,y0=opts.x or 0,opts.y or 24
+  local rows=opts.rows or math.min(60,(hub.height-y0-20)//scale)
+  local grid={}
+  for i=1,rows do grid[i]=string.rep("0",cols) end
+  draw_into(grid,opts)
+  return {type="grid",x=x0,y=y0,cols=cols,rows=rows,scale=scale,cells=table.concat(grid)}
+end
+local function view()
   return {
-    {type="grid",x=0,y=24,cols=cols,rows=rows,scale=scale,cells=table.concat(grid)},
+    draw(),
     {text="CLANK",x=8,y=2},
     {text=caption,x=70,y=2,width=hub.width-78,align="right"},
   }
 end
-
-return {interval=100,render=function(e) update(e); return view() end}
+return {
+  name="Clank",interval=100,step=update,draw=draw,draw_into=draw_into,set_mood=set_mood,
+  anchor=function() return {x=round(x)} end,
+  caption=function() return caption end,
+  render=function(e) update(e); return view() end,
+}
