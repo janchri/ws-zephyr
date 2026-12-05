@@ -243,6 +243,15 @@ static void open_app_environment(lua_State *L)
 	lua_sethook(L, limit, LUA_MASKCOUNT, 1000);
 }
 
+static int read_app_interval(lua_State *L, int fallback)
+{
+	lua_pushliteral(L, "interval");
+	lua_rawget(L, 1);
+	lua_Integer requested = lua_isinteger(L, -1) ? lua_tointeger(L, -1) : fallback;
+	lua_pop(L, 1);
+	return (int)CLAMP(requested, 50, 60000);
+}
+
 /* Leave the app table at stack index 1, or an error message on top. */
 static int load_app(lua_State *L, int *interval)
 {
@@ -265,11 +274,7 @@ static int load_app(lua_State *L, int *interval)
 		return -EINVAL;
 	}
 	lua_pop(L, 1);
-	lua_pushliteral(L, "interval");
-	lua_rawget(L, 1);
-	lua_Integer requested = lua_isinteger(L, -1) ? lua_tointeger(L, -1) : 1000;
-	*interval = (int)CLAMP(requested, 50, 60000);
-	lua_pop(L, 1);
+	*interval = read_app_interval(L, 1000);
 	lua_gc(L, LUA_GCCOLLECT, 0);
 	return 0;
 }
@@ -314,6 +319,7 @@ static int run_frames(lua_State *L, int interval)
 		} else {
 			lua_gc(L, LUA_GCSTEP, 16);
 		}
+		interval = read_app_interval(L, interval);
 		next = k_uptime_get() + interval;
 	}
 	return 0;
@@ -447,7 +453,8 @@ static int run_avatar_frames(lua_State *L, int interval, bool *calm_mode,
 		} else {
 			lua_gc(L, LUA_GCSTEP, 16);
 		}
-		next = k_uptime_get() + interval;
+		int pace = (calm_mode && *calm_mode && interval < 500) ? 500 : interval;
+		next = k_uptime_get() + pace;
 	}
 	return 0;
 }
