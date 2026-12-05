@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include <errno.h>
+#include <stdint.h>
+#include <string.h>
 #include <zephyr/fs/fs.h>
 #include <zephyr/sys/printk.h>
 
@@ -10,6 +12,60 @@ int desk_hub_host_templates_open(const char *path);
 int desk_hub_host_templates_next(char *name, unsigned int capacity);
 int desk_hub_host_template_open(const char *name);
 void desk_hub_host_templates_close(void);
+
+static uint64_t fnv1a_step(uint64_t h, const void *data, size_t n)
+{
+	const uint8_t *p = data;
+	for (size_t i = 0; i < n; ++i) {
+		h ^= p[i];
+		h *= 1099511628211ULL;
+	}
+	return h;
+}
+
+static uint64_t hash_open_file(uint64_t seed)
+{
+	uint64_t h = seed;
+	char buf[512];
+	int n;
+	while ((n = desk_hub_host_website_read(buf, sizeof(buf))) > 0) {
+		h = fnv1a_step(h, buf, (size_t)n);
+	}
+	desk_hub_host_website_close();
+	return h;
+}
+
+static uint64_t hash_lua_dir(const char *host_dir, const char *tag)
+{
+	if (desk_hub_host_templates_open(host_dir)) {
+		return 0;
+	}
+	/* XOR per-file hashes so stamp is independent of host readdir order. */
+	uint64_t acc = 0;
+	char name[64];
+	while (desk_hub_host_templates_next(name, sizeof(name)) > 0) {
+		if (desk_hub_host_template_open(name)) {
+			continue;
+		}
+		uint64_t fh = 14695981039346656037ULL;
+		fh = fnv1a_step(fh, tag, strlen(tag));
+		fh = fnv1a_step(fh, name, strlen(name) + 1);
+		acc ^= hash_open_file(fh);
+	}
+	desk_hub_host_templates_close();
+	return acc;
+}
+
+static void compute_assets_stamp(char *out, size_t cap)
+{
+	uint64_t h = 14695981039346656037ULL;
+	if (!desk_hub_host_website_open(DESK_HUB_WEBSITE_PATH)) {
+		h = hash_open_file(h);
+	}
+	h ^= hash_lua_dir(DESK_HUB_TEMPLATES_PATH, "T:");
+	h ^= hash_lua_dir(DESK_HUB_AVATARS_PATH, "A:");
+	snprintk(out, cap, "sim:%016llx", (unsigned long long)h);
+}
 
 static int copy_open_file(const char *path)
 {
@@ -66,15 +122,34 @@ static int seed_lua_dir(const char *host_dir, const char *fs_dir)
 	return ret;
 }
 
-/* Only seed a newly created simulator disk; never overwrite an existing site. */
+/*
+ * Seed a fresh simulator disk, and refresh simulator-seeded assets when host files change.
+ * Never overwrite externally prepared images (where /.assets-ready does not start with "sim:").
+ */
 int desk_hub_native_website_init(void)
 {
+	char stamp[32];
+	compute_assets_stamp(stamp, sizeof(stamp));
+
 	struct fs_dirent existing;
 	if (fs_stat("/data/.assets-ready", &existing) == 0) {
-		if (fs_stat("/data/avatars", &existing) == -ENOENT) {
-			return seed_lua_dir(DESK_HUB_AVATARS_PATH, "/data/avatars");
+		struct fs_file_t marker;
+		fs_file_t_init(&marker);
+		char stored[32] = {0};
+		ssize_t n = 0;
+		if (fs_open(&marker, "/data/.assets-ready", FS_O_READ) == 0) {
+			n = fs_read(&marker, stored, sizeof(stored) - 1);
+			fs_close(&marker);
 		}
-		return 0;
+		if (n < 4 || memcmp(stored, "sim:", 4) != 0) {
+			if (fs_stat("/data/avatars", &existing) == -ENOENT) {
+				return seed_lua_dir(DESK_HUB_AVATARS_PATH, "/data/avatars");
+			}
+			return 0;
+		}
+		if (strcmp(stored, stamp) == 0) {
+			return 0;
+		}
 	}
 	int ret;
 	if (desk_hub_host_website_open(DESK_HUB_WEBSITE_PATH)) {
@@ -92,9 +167,17 @@ int desk_hub_native_website_init(void)
 	if (!ret) {
 		struct fs_file_t marker;
 		fs_file_t_init(&marker);
-		ret = fs_open(&marker, "/data/.assets-ready", FS_O_CREATE | FS_O_WRITE);
+		ret = fs_open(&marker, "/data/.assets-ready",
+			      FS_O_CREATE | FS_O_WRITE | FS_O_TRUNC);
 		if (!ret) {
-			ret = fs_close(&marker);
+			size_t len = strlen(stamp);
+			if (fs_write(&marker, stamp, len) != (ssize_t)len) {
+				ret = -EIO;
+			}
+			int close_ret = fs_close(&marker);
+			if (!ret) {
+				ret = close_ret;
+			}
 		}
 	}
 	return ret;
