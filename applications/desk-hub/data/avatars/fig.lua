@@ -103,7 +103,7 @@ local function draw_into(rows,opts)
   end
   -- Forked roost (shifted below app header text when no_sky; hidden on open pitch when no_props).
   if not opts.no_props then
-    local by0=opts.no_sky and 14 or 3
+    local by0=opts.no_sky and 15 or 3
     for i=1,28 do
       local by=by0+0.10*i
       span(by,i,i); span(by+1,i,i)

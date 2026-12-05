@@ -1,6 +1,8 @@
 -- Name: Companion Transit
--- Live Munich Donnersbergerbruecke departures (Bus & S-Bahn) with your active companion.
-local BASE = "https://www.mvg.de/api/bgw-pt/v3/departures?globalId=de:09162:8&limit=12&transportTypes="
+-- Live Munich MVG departures (Bus & S-Bahn) with next-up preview and your active companion.
+local STOP_ID = "de:09162:8"
+local STOP_NAME = "DONNERSBERGERBR."
+local BASE = "https://www.mvg.de/api/bgw-pt/v3/departures?globalId=" .. STOP_ID .. "&limit=12&transportTypes="
 local FILTERS = {{"BUS,SBAHN", "ALL"}, {"BUS", "BUS"}, {"SBAHN", "S-BAHN"}}
 
 local function round(n) return math.floor(n + 0.5) end
@@ -20,7 +22,8 @@ local pet = hub.avatar.load()
 local filterIdx = 1
 local deps, idx = {}, 1
 local req, status = nil, "Loading..."
-local ticks, age, cycleAge, manualHold, moodState = 0, 0, 0, 0, "idle"
+local ticks, ageMs, cycleMs, holdMs, moodState = 0, 0, 0, 0, "idle"
+local app = {interval = pet and pet.interval or 100}
 
 local function depMinutes(d)
   local now = epochSec(hub.clock())
@@ -52,7 +55,7 @@ end
 local function fetch()
   if req or not (hub.http and hub.http.get) then return end
   local id, err = hub.http.get(BASE .. FILTERS[filterIdx][1])
-  if id then req = id; age = 0 else status = err or "Offline" end
+  if id then req = id; ageMs = 0 else status = err or "Offline" end
 end
 
 local function parse(body)
@@ -87,20 +90,21 @@ fetch()
 
 local function update(e)
   if e == "left" and #deps > 0 then
-    idx = (idx - 2) % #deps + 1; manualHold = 150; cycleAge = 0
+    idx = (idx - 2) % #deps + 1; holdMs = 15000; cycleMs = 0
     syncMood(deps[idx]); return
   elseif e == "right" and #deps > 0 then
-    idx = idx % #deps + 1; manualHold = 150; cycleAge = 0
+    idx = idx % #deps + 1; holdMs = 15000; cycleMs = 0
     syncMood(deps[idx]); return
   elseif e == "select" then
     filterIdx = filterIdx % #FILTERS + 1
-    cycleAge = 0; manualHold = 0; req = nil; fetch(); return
+    cycleMs = 0; holdMs = 0; req = nil; fetch(); return
   elseif e ~= "tick" then return end
 
-  ticks, age, cycleAge = ticks + 1, age + 1, cycleAge + 1
-  if manualHold > 0 then manualHold = manualHold - 1 end
-  if #deps > 1 and manualHold == 0 and cycleAge >= 50 then
-    cycleAge = 0
+  local dt = app.interval or 100
+  ticks, ageMs, cycleMs = ticks + 1, ageMs + dt, cycleMs + dt
+  if holdMs > 0 then holdMs = math.max(0, holdMs - dt) end
+  if #deps > 1 and holdMs == 0 and cycleMs >= 5000 then
+    cycleMs = 0
     idx = idx % #deps + 1
     syncMood(deps[idx])
   end
@@ -111,16 +115,17 @@ local function update(e)
       if r.status == 200 and r.body then parse(r.body)
       else status = "[old]" end
     end
-  elseif age >= 300 then
+  elseif ageMs >= 30000 then
     fetch()
   end
+  local d = deps[idx]
+  local mins = d and depMinutes(d) or 9
+  local delayed = d and d.delay and d.delay >= 5
   if pet then
-    local d = deps[idx]
-    local mins = d and depMinutes(d) or 9
-    local delayed = d and d.delay and d.delay >= 5
     local fx = mins <= 2 and 74 or mins <= 5 and 68 or 60
     pet.step("tick", {embedded = true, ambient = (mins > 5 and not delayed), focus_x = fx})
   end
+  app.interval = (not req and mins > 5 and not delayed) and 300 or (pet and pet.interval or 100)
 end
 
 local function view()
@@ -188,7 +193,7 @@ local function view()
     pet.draw_into(g, {cols = cols, ground = ground, no_floor = true, no_sky = true})
   end
 
-  local title, sub
+  local title, sub, nextLine = STOP_NAME, FILTERS[filterIdx][2] .. " · " .. (status or "Loading..."), ""
   if d then
     local mins = depMinutes(d)
     local tag = d.kind == "SBAHN" and d.label or ("BUS " .. d.label)
@@ -198,23 +203,28 @@ local function view()
     local del = (d.delay and d.delay > 0) and (" +" .. d.delay) or ""
     sub = string.format("In %d min  %s%s  (%d/%d)%s",
       mins, rt, del, idx, #deps, status and (" " .. status) or "")
-  else
-    title = "DONNERSBERGERBR."
-    sub = FILTERS[filterIdx][2] .. " · " .. (status or "Loading...")
+    if #deps > 1 then
+      local parts = {}
+      for k = 1, math.min(2, #deps - 1) do
+        local nd = deps[(idx + k - 1) % #deps + 1]
+        parts[#parts + 1] = nd.label .. " " .. depMinutes(nd) .. "m"
+      end
+      nextLine = "Next: " .. table.concat(parts, " · ")
+    end
   end
   local cap = (pet and pet.caption and pet.caption()) or ""
   local flt = FILTERS[filterIdx][2]
-  return {
+  local w = {
     {type = "grid", x = 0, y = 0, cols = cols, rows = rows, scale = scale, cells = table.concat(g)},
     {text = title, x = 8, y = 4, scale = 2, width = 276},
-    {text = sub, x = 8, y = 26, width = 276},
+    {text = sub, x = 8, y = 24, width = 276},
     {type = "rect", x = hub.width - 70, y = 4, width = 62, height = 18},
     {text = flt, x = hub.width - 70, y = 6, width = 62, align = "center", inverse = 1},
     {text = cap, x = 8, y = hub.height - 16, width = hub.width - 16, align = "center"},
   }
+  if nextLine ~= "" then w[#w + 1] = {text = nextLine, x = 8, y = 39, width = 276} end
+  return w
 end
 
-return {
-  interval = pet and pet.interval or 100,
-  render = function(e) update(e); return view() end,
-}
+app.render = function(e) update(e); return view() end
+return app

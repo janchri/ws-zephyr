@@ -1,0 +1,162 @@
+-- Name: Companion Hydration
+-- Calm desk hydration & posture buddy: pixel water glass drains over time; Select to drink & cheer.
+local REMIND_MIN = 45
+local REMIND_SEC = REMIND_MIN * 60
+
+local sin = math.sin
+local function round(n) return math.floor(n + 0.5) end
+
+local names = hub.avatar.list()
+local idx = 1
+local active = hub.avatar.current()
+for i, n in ipairs(names) do if n == active then idx = i end end
+local pet = hub.avatar.load(names[idx])
+
+local remain = REMIND_SEC
+local cups = 0
+local msAccum, ticks, sipTimer = 0, 0, 0
+local HEART = {"01010", "11111", "11111", "01110", "00100"}
+local app = {interval = 500}
+
+local function syncMood()
+  if not (pet and pet.set_mood) then return end
+  if sipTimer > 0 then
+    pet.set_mood("cheer", "Hydrated! (" .. cups .. (cups == 1 and " cup)" or " cups)"))
+  elseif remain <= 0 then
+    pet.set_mood("alert", "Drink water & stretch!")
+  else
+    pet.set_mood("calm", "Stay hydrated...")
+  end
+end
+
+syncMood()
+
+local function switchPet(delta)
+  if #names == 0 then return end
+  idx = (idx - 1 + delta) % #names + 1
+  pet = hub.avatar.load(names[idx])
+  syncMood()
+end
+
+local function update(e)
+  if e == "left" then switchPet(-1); return
+  elseif e == "right" then switchPet(1); return
+  elseif e == "select" then
+    cups = cups + 1
+    remain = REMIND_SEC
+    msAccum = 0
+    sipTimer = 22
+    syncMood()
+    app.interval = pet and pet.interval or 100
+    return
+  elseif e ~= "tick" then
+    return
+  end
+
+  local dt = app.interval or 100
+  ticks = ticks + 1
+  if sipTimer > 0 then
+    sipTimer = sipTimer - 1
+    if sipTimer == 0 then syncMood() end
+  end
+  msAccum = msAccum + dt
+  while msAccum >= 1000 do
+    msAccum = msAccum - 1000
+    if remain > 0 then
+      remain = remain - 1
+      if remain == 0 then syncMood() end
+    end
+  end
+
+  local due = remain <= 0
+  if pet then
+    pet.step("tick", {
+      embedded = true,
+      ambient = (not due and sipTimer == 0),
+      focus_x = (due or sipTimer > 0) and 72 or 66,
+    })
+  end
+  app.interval = (not due and sipTimer == 0) and 500 or (pet and pet.interval or 100)
+end
+
+local function view()
+  local cols, scale = 100, 4
+  local rows = math.min(73, (hub.height - 20) // scale)
+  local ground = rows - 2
+  local g = {}
+  for i = 1, rows do g[i] = string.rep("0", cols) end
+
+  local function span(y, a, b, ink)
+    y, a, b = round(y), math.max(1, round(a)), math.min(cols, round(b))
+    if g[y] and a <= b then
+      g[y] = g[y]:sub(1, a - 1) .. string.rep(ink or "1", b - a + 1) .. g[y]:sub(b + 1)
+    end
+  end
+
+  span(ground, 1, cols)
+
+  -- Tapered pixel water glass on the far right (drains as countdown ticks, refills with bubbles on Select).
+  local gx, gbot = 92, ground - 1
+  local gh = 15
+  local gtop = gbot - gh
+  local pct = sipTimer > 0 and (1 - sipTimer / 22) or (remain / REMIND_SEC)
+  local fillRows = round(pct * (gh - 3))
+  local due = remain <= 0 and sipTimer == 0
+  for dy = 0, gh do
+    local y = gtop + dy
+    local half = 4.6 - (dy / gh) * 1.1
+    local left, right = round(gx - half), round(gx + half)
+    if dy == gh or dy == gh - 1 then
+      span(y, left, right)
+    else
+      span(y, left, left); span(y, right, right)
+      local fromBot = gh - 1 - dy
+      if fromBot <= fillRows and fromBot >= 1 then
+        if fromBot == fillRows then
+          -- Rippling water surface line
+          span(y, left + 1, right - 1)
+        elseif (dy + ticks) % 2 == 0 then
+          span(y, left + 1, right - 1)
+          span(y, gx - 1 + (ticks % 2), gx - 1 + (ticks % 2), "0")
+        else
+          span(y, left + 1, right - 1)
+        end
+      end
+    end
+  end
+  -- Sparkle droplet / prompt above glass when due or just refilled!
+  if due and ticks % 6 < 4 then
+    span(gtop - 4, gx, gx); span(gtop - 3, gx - 1, gx + 1); span(gtop - 2, gx - 1, gx + 1)
+  elseif sipTimer > 0 then
+    local b = (22 - sipTimer) % 6
+    span(gtop - 2 - b, gx - 2, gx - 2); span(gtop - 1 - (b // 2), gx + 2, gx + 2)
+  end
+
+  if pet and pet.draw_into then
+    pet.draw_into(g, {cols = cols, ground = ground, no_floor = true, no_sky = true})
+  end
+
+  if sipTimer > 0 then
+    local ax = (pet and pet.anchor and pet.anchor().x) or 50
+    local py = math.max(13, round(ground - 26 - (22 - sipTimer) * 0.6))
+    local px = round(ax - 2 + sin(sipTimer * 0.5) * 3)
+    for i, line in ipairs(HEART) do
+      for j = 1, #line do
+        if line:sub(j, j) == "1" then span(py + i - 1, px + j - 1, px + j - 1) end
+      end
+    end
+  end
+
+  local title = due and "DRINK & STRETCH!" or string.format("NEXT SIP  %02d:%02d", remain // 60, remain % 60)
+  local sub = string.format("%d %s today · Select to sip", cups, cups == 1 and "cup" or "cups")
+  local cap = (pet and pet.caption and pet.caption()) or ""
+  return {
+    {type = "grid", x = 0, y = 0, cols = cols, rows = rows, scale = scale, cells = table.concat(g)},
+    {text = title, x = 10, y = 6, scale = 2, width = 320},
+    {text = sub, x = 10, y = 28, width = 320},
+    {text = cap, x = 8, y = hub.height - 16, width = hub.width - 16, align = "center"},
+  }
+end
+
+app.render = function(e) update(e); return view() end
+return app

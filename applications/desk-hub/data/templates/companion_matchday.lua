@@ -1,5 +1,6 @@
 -- Name: Companion Matchday
--- Live Bundesliga matchday (explicit matchday refresh for fresh scores) with your active companion.
+-- Live Bundesliga matchday (CET/CEST kickoffs, finished/live/next behavior) with your active companion.
+local TEAM_ID = 87
 local BASE = "https://api.openligadb.de/getmatchdata/bl1"
 local url = BASE
 
@@ -25,11 +26,41 @@ local function parseIso(s)
   return y and toMin(tonumber(y), tonumber(mo), tonumber(d), tonumber(h), tonumber(mi)) or nil
 end
 
+local function isLeap(y) return y % 4 == 0 and (y % 100 ~= 0 or y % 400 == 0) end
+local function mdays(y, m)
+  local t = {31, isLeap(y) and 29 or 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+  return t[m]
+end
+local function dow(y, m, d)
+  if m < 3 then y, m = y - 1, m + 12 end
+  return (d + (13 * (m + 1)) // 5 + y + y // 4 - y // 100 + y // 400 + 6) % 7
+end
+local function localKick(s)
+  if not s then return nil end
+  local y, m, d, h, mi = s:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d)")
+  if not y then return nil end
+  y, m, d, h, mi = tonumber(y), tonumber(m), tonumber(d), tonumber(h), tonumber(mi)
+  local cest = false
+  if m > 3 and m < 10 then cest = true
+  elseif m == 3 or m == 10 then
+    local ls = 31 - dow(y, m, 31)
+    cest = m == 3 and (d > ls or (d == ls and h >= 1)) or (d < ls or (d == ls and h < 1))
+  end
+  h = h + (cest and 2 or 1)
+  if h >= 24 then
+    h = h - 24; d = d + 1
+    if d > mdays(y, m) then d = 1; m = m + 1; if m > 12 then m = 1; y = y + 1 end end
+  end
+  return string.format("%02d-%02d %02d:%02d %s", m, d, h, mi, cest and "CEST" or "CET"),
+    string.format("%02d:%02d %s", h, mi, cest and "CEST" or "CET")
+end
+
 local pet = hub.avatar.load()
-local games, idx, manualHold = {}, 1, 0
+local games, idx, holdMs = {}, 1, 0
 local req, status = nil, "Loading..."
-local ticks, age, prevS1, prevS2, moodState = 0, 0, nil, nil, "idle"
+local ticks, ageMs, prevS1, prevS2, moodState = 0, 0, nil, nil, "next"
 local goalDir, goalTimer, goalFrame, shotX = nil, 0, 0, 50
+local app = {interval = pet and pet.interval or 100}
 
 local function triggerGoal(dir)
   goalDir = dir
@@ -41,51 +72,65 @@ end
 
 local function matchStatus(m, nowMin)
   local d = m.kick and (nowMin - m.kick) or nil
-  if m.done then return "FINAL", false end
-  if not d then return "TIME UNKNOWN", false end
-  if d < 0 then return (m.date or ""):sub(6, 16):gsub("T", " ") .. " UTC", false end
+  if m.done then return "FINAL", "finished" end
+  if not d then return "TIME UNKNOWN", "next" end
+  if d < 0 then
+    local lbl = localKick(m.date) or ((m.date or ""):sub(6, 16):gsub("T", " ") .. " UTC")
+    return lbl, "next"
+  end
   if d <= 150 then
     local lbl = d < 45 and ("~" .. d .. "' LIVE")
       or d < 60 and "~HT LIVE"
       or d < 105 and ("~" .. (d - 15) .. "' LIVE")
       or "~90+' LIVE"
-    return lbl, true
+    return lbl, "live"
   end
-  return "AWAITING RESULT", false
+  return "AWAITING RESULT", "finished"
 end
 
-local function syncMood(m, isLive, scored)
+local function syncMood(m, phase, scored)
   if not (pet and pet.set_mood) then return end
-  local nextState = "idle"
+  local nextState = phase or "next"
   local cap = nil
   if m then
-    local bmgHome, bmgAway = m.id1 == 87, m.id2 == 87
-    local bmg = bmgHome and m.s1 or bmgAway and m.s2 or nil
-    local opp = bmgHome and m.s2 or bmgAway and m.s1 or nil
+    local favHome, favAway = m.id1 == TEAM_ID, m.id2 == TEAM_ID
+    local fav = favHome and m.s1 or favAway and m.s2 or nil
+    local opp = favHome and m.s2 or favAway and m.s1 or nil
     if scored then
       nextState = "goal"
       cap = m.scorer and ("GOOOAL!! " .. m.scorer) or "GOOOAL!!"
-    elseif bmg and opp and bmg > opp then
-      nextState = "win"
-    elseif bmg and opp and bmg < opp then
-      nextState = "behind"
-    elseif isLive then
-      nextState = "live"
+    elseif phase == "finished" then
+      if fav and opp and fav > opp then
+        nextState = "fin_win"; cap = "Full time victory!!"
+      elseif fav and opp and fav < opp then
+        nextState = "fin_loss"; cap = "Tough loss..."
+      else
+        nextState = "fin_draw"; cap = "Full time!"
+      end
+    elseif phase == "live" then
+      if fav and opp and fav > opp then nextState = "win"
+      elseif fav and opp and fav < opp then nextState = "behind"
+      else nextState = "live" end
+    else
+      nextState = "next"
+      local _, hhmm = localKick(m.date)
+      cap = hhmm and ("Kickoff " .. hhmm) or "Warming up..."
     end
   end
   if nextState == moodState and not scored then return end
   moodState = nextState
-  if nextState == "goal" then pet.set_mood("cheer", cap)
+  if nextState == "goal" or nextState == "fin_win" then pet.set_mood("cheer", cap)
   elseif nextState == "win" then pet.set_mood("cheer")
-  elseif nextState == "behind" then pet.set_mood("rain")
+  elseif nextState == "behind" or nextState == "fin_loss" then pet.set_mood("rain", cap)
+  elseif nextState == "fin_draw" then pet.set_mood("sleep", cap)
   elseif nextState == "live" then pet.set_mood("hurry")
-  else pet.set_mood("idle") end
+  else pet.set_mood("idle", cap) end
 end
 
 local function fetch()
   if req or not (hub.http and hub.http.get) then return end
   local id, err = hub.http.get(url)
-  if id then req = id; age = 0 else status = err or "Offline" end
+  if id then req = id; ageMs = 0 else status = err or "Offline" end
 end
 
 local function parse(body)
@@ -95,7 +140,7 @@ local function parse(body)
   -- Discover explicit matchday URL once so OpenLigaDB returns fresh live scores.
   if url == BASE and first.leagueSeason and first.group and first.group.groupOrderID then
     url = BASE .. "/" .. first.leagueSeason .. "/" .. first.group.groupOrderID
-    age = 300
+    ageMs = 30000
     return
   end
   local out = {}
@@ -130,16 +175,16 @@ local function parse(body)
   if prevId then
     for i, g in ipairs(games) do if g.id == prevId then idx = i; break end end
   else
-    -- Prefer Gladbach on the current matchday, otherwise any live match.
+    -- Prefer favorite team on the current matchday, otherwise any live match.
     local now = hub.clock()
     local nowMin = toMin(now.year, now.month, now.day, now.hour, now.minute)
     idx = 1
     for i, g in ipairs(games) do
-      local _, live = matchStatus(g, nowMin)
-      if live then idx = i; break end
+      local _, ph = matchStatus(g, nowMin)
+      if ph == "live" then idx = i; break end
     end
     for i, g in ipairs(games) do
-      if g.id1 == 87 or g.id2 == 87 then idx = i; break end
+      if g.id1 == TEAM_ID or g.id2 == TEAM_ID then idx = i; break end
     end
   end
   local cur = games[idx]
@@ -153,30 +198,31 @@ local function parse(body)
   end
   if cur.s1 ~= nil and cur.s2 ~= nil then prevS1, prevS2 = cur.s1, cur.s2 end
   local now = hub.clock()
-  local _, live = matchStatus(cur, toMin(now.year, now.month, now.day, now.hour, now.minute))
-  syncMood(cur, live, scored)
+  local _, ph = matchStatus(cur, toMin(now.year, now.month, now.day, now.hour, now.minute))
+  syncMood(cur, ph, scored)
 end
 
 fetch()
 
 local function update(e)
   if e == "left" and #games > 0 then
-    idx = (idx - 2) % #games + 1; manualHold = 150; prevS1, prevS2 = nil, nil; goalTimer = 0
+    idx = (idx - 2) % #games + 1; holdMs = 15000; prevS1, prevS2 = nil, nil; goalTimer = 0
     local now = hub.clock()
-    local _, live = matchStatus(games[idx], toMin(now.year, now.month, now.day, now.hour, now.minute))
-    syncMood(games[idx], live, false)
+    local _, ph = matchStatus(games[idx], toMin(now.year, now.month, now.day, now.hour, now.minute))
+    syncMood(games[idx], ph, false)
     return
   elseif e == "right" and #games > 0 then
-    idx = idx % #games + 1; manualHold = 150; prevS1, prevS2 = nil, nil; goalTimer = 0
+    idx = idx % #games + 1; holdMs = 15000; prevS1, prevS2 = nil, nil; goalTimer = 0
     local now = hub.clock()
-    local _, live = matchStatus(games[idx], toMin(now.year, now.month, now.day, now.hour, now.minute))
-    syncMood(games[idx], live, false)
+    local _, ph = matchStatus(games[idx], toMin(now.year, now.month, now.day, now.hour, now.minute))
+    syncMood(games[idx], ph, false)
     return
   elseif e == "select" then
     fetch(); return
   elseif e ~= "tick" then return end
 
-  ticks, age = ticks + 1, age + 1
+  local dt = app.interval or 100
+  ticks, ageMs = ticks + 1, ageMs + dt
   if goalTimer > 0 then
     goalTimer = goalTimer - 1
     goalFrame = (goalFrame + 1) % 42
@@ -185,7 +231,7 @@ local function update(e)
       shotX = math.max(32, math.min(68, ax))
     end
   end
-  if manualHold > 0 then manualHold = manualHold - 1 end
+  if holdMs > 0 then holdMs = math.max(0, holdMs - dt) end
   if req then
     local r = hub.http.poll(req)
     if r then
@@ -193,22 +239,28 @@ local function update(e)
       if r.status == 200 and r.body then parse(r.body)
       else status = "Retained" end
     end
-  elseif age >= 300 then
+  elseif ageMs >= 30000 then
     fetch()
   end
+  local isFin = moodState == "fin_win" or moodState == "fin_loss" or moodState == "fin_draw"
+  local isNext = moodState == "next"
   if pet then
     local fx
     if goalTimer > 0 then
       fx = goalDir == "right" and 84 or 16
-    elseif moodState == "live" then
-      fx = 50 + sin(ticks * 0.07) * 24
-    elseif moodState == "behind" then
+    elseif isFin then
       fx = 50
+    elseif isNext then
+      fx = 50 + sin(ticks * 0.05) * 10
+    elseif moodState == "live" or moodState == "win" then
+      fx = 50 + sin(ticks * 0.07) * 24
     else
-      fx = 50 + sin(ticks * 0.06) * 12
+      fx = 50
     end
-    pet.step("tick", {embedded = true, no_props = true, focus_x = fx})
+    pet.step("tick", {embedded = true, no_props = true, ambient = (isNext or moodState == "fin_draw"), focus_x = fx})
   end
+  local slow = not req and goalTimer == 0 and (moodState == "fin_draw" or moodState == "fin_loss")
+  app.interval = slow and 500 or (not req and isNext and 300) or (pet and pet.interval or 100)
 end
 
 local function view()
@@ -322,15 +374,15 @@ local function view()
         span(sy, sx, sx)
       end
     end
-  elseif moodState == "live" then
+  elseif moodState == "live" or moodState == "win" then
     bx = 50 + sin(ticks * 0.07) * 24
     by = ground - 3.5 - abs(sin(ticks * 0.25)) * 5
-  elseif moodState == "behind" then
+  elseif moodState == "fin_win" or moodState == "fin_loss" or moodState == "fin_draw" or moodState == "behind" then
     bx = 50
     by = ground - 3.5
   else
-    bx = 50 + sin(ticks * 0.06) * 12
-    by = ground - 3.5 - abs(sin(ticks * 0.22)) * 3.5
+    bx = 50 + sin(ticks * 0.05) * 8
+    by = ground - 3.5 - abs(sin(ticks * 0.2)) * 2.5
   end
 
   if trail then
@@ -340,7 +392,7 @@ local function view()
   oval(bx, by, 2.1, 2.1, "0")
   oval(bx + sin(ticks * 0.3) * 0.9, by, 0.9, 0.9)
 
-  if activeGoal or moodState == "win" then
+  if activeGoal or moodState == "win" or moodState == "fin_win" then
     for i = 1, 7 do
       local cx = (i * 13 + ticks * 2) % 76 + 12
       local cy = 13 + (ticks + i * 5) % 12
@@ -377,7 +429,5 @@ local function view()
   return widgets
 end
 
-return {
-  interval = pet and pet.interval or 100,
-  render = function(e) update(e); return view() end,
-}
+app.render = function(e) update(e); return view() end
+return app
