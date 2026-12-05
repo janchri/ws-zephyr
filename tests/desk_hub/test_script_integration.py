@@ -469,6 +469,8 @@ end }
             'companion_weather.lua',
             'companion_matchday.lua',
             'companion_transit.lua',
+            'companion_hydration.lua',
+            'companion_dashboard.lua',
         ):
             src = (ROOT / 'applications/desk-hub/data/templates' / tpl).read_text()
             self.launch(src)
