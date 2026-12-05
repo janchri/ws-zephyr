@@ -15,7 +15,7 @@ local phase = "focus"
 local running = true
 local remain = FOCUS_SEC
 local msAccum, animTick = 0, 0
-local app = {interval = 500}
+local app = {interval = pet and pet.interval or 100}
 
 local function syncMood()
   if not (pet and pet.set_mood) then return end
@@ -69,7 +69,7 @@ local function update(e)
   if pet then
     pet.step("tick", {embedded = true, ambient = (phase == "focus"), focus_x = (phase == "focus") and 68 or nil})
   end
-  app.interval = (running and phase == "focus") and 500 or (pet and pet.interval or 100)
+  app.interval = pet and pet.interval or 100
 end
 
 local function view()

@@ -71,7 +71,7 @@ local function update(e)
     lastHour = now.hour
     pet.step("tick", {embedded = true, ambient = (petTimer == 0), focus_x = night and 70 or nil})
   end
-  app.interval = (night and petTimer == 0) and 600 or (pet and pet.interval or 100)
+  app.interval = pet and pet.interval or 100
 end
 
 local function view()

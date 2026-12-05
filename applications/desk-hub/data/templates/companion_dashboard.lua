@@ -183,7 +183,7 @@ local function update(e)
   elseif pg=="transit" then local d=deps[depIdx]; local m=d and depMins(d) or 9; ambient=(petTimer==0 and m>5 and not (d and d.delay>=5)); fx=m<=2 and 74 or m<=5 and 68 or 60
   else noProps=true; local _,ph=matchPhase(match); ambient=(ph~="live" and petTimer==0); fx=ph=="live" and (50+sin(ticks*0.07)*24) or 50 end
   if pet then pet.step("tick",{embedded=true,no_props=noProps,ambient=ambient,focus_x=fx}) end
-  app.interval=(not req and petTimer==0 and ((pg=="clock" and night) or (pg=="weather" and wx and wx.kind=="night"))) and 600 or (pet and pet.interval or 100)
+  app.interval=pet and pet.interval or 100
 end
 
 local function view()

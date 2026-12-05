@@ -125,7 +125,7 @@ local function update(e)
     local fx = mins <= 2 and 74 or mins <= 5 and 68 or 60
     pet.step("tick", {embedded = true, ambient = (mins > 5 and not delayed), focus_x = fx})
   end
-  app.interval = (not req and mins > 5 and not delayed) and 300 or (pet and pet.interval or 100)
+  app.interval = pet and pet.interval or 100
 end
 
 local function view()
