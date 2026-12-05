@@ -183,16 +183,18 @@ return {interval=pet.interval or 100,
   set_mood=function(m,txt) if m=="calm" or m=="lively" then pet.set_mood(m,txt); return end
     if m=="next" and #LIVE_TRANSIT>0 then TRANSIT_IDX=TRANSIT_IDX%#LIVE_TRANSIT+1; cycleAge=0 end
     syncTransitMood() end,
-  render=function(e) t=t+1; cycleAge=cycleAge+1; pet.step(e)
+  render=function(e) t=t+1; cycleAge=cycleAge+1
     if #LIVE_TRANSIT>1 and cycleAge>=50 then cycleAge=0; TRANSIT_IDX=TRANSIT_IDX%#LIVE_TRANSIT+1; syncTransitMood() end
+    local d=LIVE_TRANSIT[TRANSIT_IDX]; local mins=d and d.mins or 9
+    local delayed=d and d.delay and d.delay>=5
+    pet.step(e,{embedded=true,ambient=(mins>5 and not delayed),focus_x=mins<=2 and 74 or mins<=5 and 68 or 60})
     local g,cols,rows,scale,span,oval=makeGrid(); local ground=rows-2
     local function rect(x1,y1,x2,y2,ink) for y=round(y1),round(y2) do span(y,x1,x2,ink) end end
     span(ground,1,cols)
     local sx=93; rect(sx,ground-16,sx+1,ground-1); oval(sx+.5,ground-20,4.4,4.4); oval(sx+.5,ground-20,3,3,"0")
     rect(sx-1,ground-22,sx-1,ground-18); rect(sx+2,ground-22,sx+2,ground-18); span(ground-20,sx-1,sx+2)
     local deckY=15; span(deckY,72,99); span(deckY+1,74,75); span(deckY+2,74,75); span(deckY+1,95,96); span(deckY+2,95,96)
-    local d=LIVE_TRANSIT[TRANSIT_IDX]; local mins=d and d.mins or 9
-    local div=mins<=2 and 1 or (d and d.delay and d.delay>=5) and 5 or 2
+    local div=mins<=2 and 1 or delayed and 5 or 2
     local vx=74+(t//div)%14
     if mins<=2 then span(deckY-4,vx-3,vx-2); span(deckY-2,vx-4,vx-2) end
     if d and d.kind=="SBAHN" then
@@ -216,7 +218,8 @@ local pet=hub.avatar.load(); local wx,t="rain",0
 return {interval=pet.interval or 100,
   set_mood=function(m,txt) if m=="calm" or m=="lively" then pet.set_mood(m,txt); return end
     wx=m or "rain"; pet.set_mood(wx=="rain" and "rain" or wx=="snow" and "cheer" or wx=="night" and "sleep" or "idle") end,
-  render=function(e) t=t+1; pet.step(e)
+  render=function(e) t=t+1
+    pet.step(e,{embedded=true,ambient=(wx=="night" or wx=="sun"),focus_x=(wx=="snow" or wx=="night") and 70 or nil})
     local g,cols,rows,scale,span,oval,seg=makeGrid(); local ground=rows-2; local px=91
     if wx=="rain" then
       for _,cx in ipairs({60,84}) do local ox=cx+sin(t*.04+cx)*3; oval(ox-5,10,5,3); oval(ox+5,10,5,3); oval(ox,8,6,3.8) end
@@ -248,9 +251,13 @@ return {interval=pet.interval or 100,
     if st=="goal_home" or st=="goal_away" then startShot() end
     local mode=st=="goal_home" and "cheer" or st=="goal_away" and "alert" or st=="behind" and "rain" or (LIVE_MATCH.state=="win" and "cheer" or LIVE_MATCH.state=="behind" and "rain" or LIVE_MATCH.state=="live" and "hurry" or "idle")
     pet.set_mood(mode, st=="goal_home" and "GOOOAL!! Home scores!" or st=="goal_away" and "Oh no! Away scored!" or nil) end,
-  render=function(e) t=t+1; pet.step(e)
+  render=function(e) t=t+1
     local activeGoal=st=="goal_home" and "right" or st=="goal_away" and "left" or nil
     if activeGoal then gf=(gf+1)%42; if gf==0 then startShot() end end
+    local fx=activeGoal and (activeGoal=="right" and 84 or 16)
+      or (st=="live" and LIVE_MATCH.state=="live") and (50+sin(t*.07)*24)
+      or st=="behind" and 50 or (50+sin(t*.06)*12)
+    pet.step(e,{embedded=true,no_props=true,focus_x=fx})
     local g,cols,rows,scale,span,oval=makeGrid(); local ground=rows-2; local gtop=ground-17
     span(ground,1,cols); for x=2,cols-1,5 do span(ground+1,x,x+1) end; span(ground-1,50,51)
     local crossed=activeGoal and gf>=14; local netHit=activeGoal and gf>=14 and gf<=26
@@ -269,7 +276,7 @@ return {interval=pet.interval or 100,
       if isL then span(gtop,roof,post+1); span(gtop+1,roof,post+1) else span(gtop,post,roof); span(gtop+1,post,roof) end
     end
     drawGoal("left"); drawGoal("right")
-    pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true})
+    pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true,no_props=true})
     local bx,by=50,ground-3.5
     if activeGoal then
       local toR=activeGoal=="right"; local lineX=toR and 89 or 12; local netX=toR and 95 or 6
@@ -298,7 +305,7 @@ local pet=hub.avatar.load(); local mode,t="day",0
 return {interval=pet.interval or 100,
   set_mood=function(m,txt) if m=="calm" or m=="lively" then pet.set_mood(m,txt); return end
     mode=m or "day"; pet.set_mood(mode=="night" and "sleep" or mode=="chime" and "alert" or "idle") end,
-  render=function(e) t=t+1; pet.step(e); local now=hub.clock()
+  render=function(e) t=t+1; pet.step(e,{embedded=true,ambient=true,focus_x=mode=="night" and 70 or nil}); local now=hub.clock()
     local g,cols,rows,scale,span,oval=makeGrid(); local ground=rows-2
     if mode=="night" then oval(86,10,4.5,4.5); oval(88.2,9,4,4,"0"); for i,s in ipairs({{56,12},{66,17},{72,14},{93,19}}) do if (t+i*3)%9<6 then span(s[2],s[1],s[1]) end end
     else oval(86,10,4,4); for i=0,7 do local a=i*pi/4+t*.04; span(10+sin(a)*7,86+cos(a)*7,86+cos(a)*7) end end
@@ -316,7 +323,7 @@ local pet=hub.avatar.load(); local ph,t="focus",0
 return {interval=pet.interval or 100,
   set_mood=function(m,txt) if m=="calm" or m=="lively" then pet.set_mood(m,txt); return end
     ph=m or "focus"; pet.set_mood(ph=="break" and "alert" or "calm", ph=="break" and "BREAK TIME!! Stretch!" or "Quiet focus buddy...") end,
-  render=function(e) t=t+1; pet.step(e)
+  render=function(e) t=t+1; pet.step(e,{embedded=true,ambient=(ph=="focus"),focus_x=(ph=="focus") and 68 or nil})
     local g,cols,rows,scale,span=makeGrid(); local ground=rows-3
     local pct=ph=="break" and 1 or (0.35+((t*.002)%0.65)); span(ground,1,cols); span(ground+1,1,math.max(1,round(cols*pct))); span(ground+2,1,math.max(1,round(cols*pct)))
     local hx,hbot=92,ground-1; local htop,hmid=hbot-16,hbot-8

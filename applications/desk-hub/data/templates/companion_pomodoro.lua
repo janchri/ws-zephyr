@@ -61,7 +61,9 @@ local function update(e)
       end
     end
   end
-  if pet then pet.step("tick") end
+  if pet then
+    pet.step("tick", {embedded = true, ambient = (phase == "focus"), focus_x = (phase == "focus") and 68 or nil})
+  end
 end
 
 local function view()

@@ -79,7 +79,11 @@ local function update(e)
   elseif age >= 3000 then
     fetch()
   end
-  if pet then pet.step("tick") end
+  if pet then
+    local k = wx and wx.kind or "cloud"
+    local fx = (k == "snow" or k == "night") and 70 or nil
+    pet.step("tick", {embedded = true, ambient = (k == "night" or k == "cloud" or k == "sun"), focus_x = fx})
+  end
 end
 
 local function view()

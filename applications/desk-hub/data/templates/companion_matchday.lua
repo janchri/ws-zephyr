@@ -196,7 +196,19 @@ local function update(e)
   elseif age >= 300 then
     fetch()
   end
-  if pet then pet.step("tick") end
+  if pet then
+    local fx
+    if goalTimer > 0 then
+      fx = goalDir == "right" and 84 or 16
+    elseif moodState == "live" then
+      fx = 50 + sin(ticks * 0.07) * 24
+    elseif moodState == "behind" then
+      fx = 50
+    else
+      fx = 50 + sin(ticks * 0.06) * 12
+    end
+    pet.step("tick", {embedded = true, no_props = true, focus_x = fx})
+  end
 end
 
 local function view()
@@ -265,9 +277,9 @@ local function view()
   drawGoal("left")
   drawGoal("right")
 
-  -- Draw active companion on the pitch, then the ball in front so shots cleanly enter either net!
+  -- Draw active companion on the pitch (no_props hides desk pots/cans/branches on the grass).
   if pet and pet.draw_into then
-    pet.draw_into(g, {cols = cols, ground = ground, no_floor = true, no_sky = true})
+    pet.draw_into(g, {cols = cols, ground = ground, no_floor = true, no_sky = true, no_props = true})
   end
 
   local bx, by = 50, ground - 3.5
