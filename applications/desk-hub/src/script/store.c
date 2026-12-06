@@ -4,6 +4,7 @@
  */
 #include "store.h"
 #include "avatar_store.h"
+#include "hub_config.h"
 #include "script_memory.h"
 #include <errno.h>
 #include <stdio.h>
@@ -317,6 +318,7 @@ int script_store_init(void)
 	}
 #endif
 	(void)avatar_store_init();
+	(void)hub_config_init();
 	return 0;
 unavailable:
 	LOG_WRN("Storage setup failed (%d)", ret);

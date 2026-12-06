@@ -22,7 +22,9 @@ int desk_hub_host_templates_next(char *name, unsigned int capacity)
 	struct dirent *entry;
 	while ((entry = readdir(template_dir))) {
 		size_t n = strlen(entry->d_name);
-		if (n > 4 && n < capacity && !strcmp(entry->d_name + n - 4, ".lua")) {
+		bool ok = (n > 4 && !strcmp(entry->d_name + n - 4, ".lua")) ||
+			  (n > 3 && !strcmp(entry->d_name + n - 3, ".md"));
+		if (ok && n < capacity) {
 			memcpy(name, entry->d_name, n + 1);
 			return 1;
 		}

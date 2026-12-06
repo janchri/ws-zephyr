@@ -22,10 +22,11 @@ local function set_mood(m,text)
   customCap=text
   if m=="calm" then calm=true; pinned=nil; pose("perch")
   elseif m=="lively" then calm=false; pinned=nil; customCap=nil; nextLight(); pose("chase")
-  elseif m=="idle" or not m then pinned=nil; customCap=nil; nextLight(); pose("chase")
+  elseif m=="idle" or not m then calm=false; pinned=nil; customCap=nil; nextLight(); pose("chase")
   elseif m=="sleep" or m=="rain" then pinned=m; pose("perch")
   elseif m=="cheer" then pinned=m; glow=14; pose("twirl")
-  elseif m=="alert" or m=="hurry" then pinned=m; pose("chase") end
+  elseif m=="alert" or m=="hurry" then pinned=m; pose("chase")
+  elseif m=="chase" or m=="twirl" or m=="perch" or m=="hang" then calm=false; pinned=nil; if m=="twirl" then glow=14 end; pose(m) end
 end
 local function update(e,ctx)
   if e~="tick" then return end
@@ -57,7 +58,7 @@ local function update(e,ctx)
     ty=(focusX and H*0.44 or y)-8*sin(age*pi/12)
     if age>=24 then
       if pinned=="cheer" then glow=14; pose(caught%2==0 and "chase" or "twirl"); caught=caught+1
-      elseif (calm or ctx.ambient) and not ctx.no_props then pose("perch")
+      elseif calm and not ctx.no_props then pose("perch")
       elseif not pinned and caught%3==0 and not ctx.no_props then pose("perch")
       else nextLight(); pose("chase") end
     end
@@ -65,7 +66,7 @@ local function update(e,ctx)
     tx,ty=23,12
     if math.abs(x-tx)+math.abs(y-ty)<2 then pose("hang") end
   elseif state=="hang" then
-    local napLen=(calm or ctx.ambient) and 140 or 26
+    local napLen=calm and 140 or 26
     if pinned~="sleep" and pinned~="rain" and age>=napLen then nextLight(); pose("chase") end
     return
   end

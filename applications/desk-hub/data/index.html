@@ -4,20 +4,244 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Desk Hub</title>
 <style>
-:root{font:16px/1.5 system-ui,sans-serif;color:#172c33;background:#edf2f4;--accent:#066c65}*{box-sizing:border-box}body{margin:0}header{background:#fff;border-bottom:1px solid #d4dfe1;padding:1.2rem max(1.2rem,calc((100vw - 1160px)/2));display:flex;align-items:center;gap:1rem}header strong{font-size:1.4rem;letter-spacing:-.04em}header span{color:#546b73}main{max-width:1200px;margin:auto;padding:1.5rem}nav{display:flex;gap:.5rem;margin-bottom:2rem}button,input,select,textarea{font:inherit}button{cursor:pointer;border:1px solid #b7cbce;border-radius:.55rem;padding:.55rem 1rem;background:white;color:#172c33}button:hover{border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}button.primary,nav button[aria-selected=true]{background:var(--accent);color:white;border-color:var(--accent)}button.danger{color:#a12727}h1{font-size:2rem;letter-spacing:-.04em;margin:.3rem 0}h2{font-size:1.1rem;margin:0 0 1rem}p{color:#546b73;margin:.3rem 0 1.3rem}.layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:1.5rem}.panel{background:white;border:1px solid #d4dfe1;border-radius:.85rem;padding:1.4rem}.library{display:flex;flex-direction:column;gap:.6rem}.library button{text-align:left}.library button.active{border:2px solid var(--accent)}.library small{display:block;color:#546b73;font-size:.875rem}.toolbar{display:flex;gap:.6rem;flex-wrap:wrap;align-items:end;margin-bottom:1rem}label{display:block;font-size:.9rem;font-weight:600;margin-bottom:.4rem}input,select{padding:.65rem;border:1px solid #a8bfc3;border-radius:.5rem;max-width:100%;background:white;color:inherit}input{width:100%}.grow{flex:1;min-width:160px}textarea{display:block;width:100%;min-height:430px;resize:vertical;border:1px solid #a8bfc3;border-radius:.5rem;padding:1rem;background:#f8fbfc;color:#142f38;font:14px/1.6 ui-monospace,monospace;tab-size:2}.actions{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem}.notice{min-height:1.8rem;margin:1rem 0;color:#066c65;white-space:pre-wrap}.notice.error{color:#a12727}.settings{max-width:580px}.field{margin:1rem 0}details{margin-top:1.5rem}summary{cursor:pointer;font-weight:600}code{font-size:.9em}pre{white-space:pre-wrap}footer{margin-top:1.5rem;color:#546b73;font-size:.875rem}[hidden]{display:none!important}.comp-grid{display:grid;grid-template-columns:250px minmax(0,1fr);gap:1.5rem}.pills{display:flex;flex-wrap:wrap;gap:.4rem;margin:.6rem 0}.pills button{padding:.3rem .75rem;font-size:.875rem;border-radius:999px}.pills button.active{background:var(--accent);color:#fff;border-color:var(--accent)}.preview-box{display:flex;flex-direction:column;gap:.75rem;align-items:flex-start}.preview-box canvas{width:100%;max-width:460px;height:auto;background:#fff;border:2px solid #172c33;border-radius:.6rem;image-rendering:pixelated}.row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}@media(max-width:700px){main{padding:1rem}.layout,.comp-grid{grid-template-columns:1fr}.library{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.panel{padding:1rem}header span{display:none}textarea{min-height:360px}}
+:root{font:16px/1.5 system-ui,sans-serif;color:#172c33;background:#edf2f4;--accent:#066c65;--accent-soft:#e6f3f2}*{box-sizing:border-box}body{margin:0}header{background:#fff;border-bottom:1px solid #d4dfe1;padding:1.1rem max(1.2rem,calc((100vw - 1160px)/2));display:flex;align-items:center;gap:1rem;justify-content:space-between}header .brand{display:flex;align-items:center;gap:.9rem}header strong{font-size:1.4rem;letter-spacing:-.04em}header span{color:#546b73}main{max-width:1200px;margin:auto;padding:1.5rem}nav{display:flex;gap:.5rem;margin-bottom:1.6rem}button,input,select,textarea{font:inherit}button{cursor:pointer;border:1px solid #b7cbce;border-radius:.55rem;padding:.55rem 1rem;background:#fff;color:#172c33;transition:border-color .12s,background .12s}button:hover{border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}button.primary,nav button[aria-selected=true]{background:var(--accent);color:#fff;border-color:var(--accent)}button.danger{color:#a12727}h1{font-size:1.9rem;letter-spacing:-.04em;margin:.2rem 0}h2{font-size:1.05rem;margin:0 0 .9rem}h3{font-size:.95rem;margin:0 0 .5rem;color:#344e56}p{color:#546b73;margin:.3rem 0 1.2rem}.layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:1.5rem}.hub-grid{display:grid;grid-template-columns:320px minmax(0,1fr);gap:1.5rem;align-items:start}.stack{display:flex;flex-direction:column;gap:1.25rem}.panel{background:#fff;border:1px solid #d4dfe1;border-radius:.85rem;padding:1.35rem}.library{display:flex;flex-direction:column;gap:.55rem}.cast-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}.library button,.cast-grid button{text-align:left;padding:.5rem .7rem}.library button.active,.cast-grid button.active{border:2px solid var(--accent);background:var(--accent-soft)}.library small,.cast-grid small{display:block;color:#546b73;font-size:.8rem}.toolbar{display:flex;gap:.6rem;flex-wrap:wrap;align-items:end;margin-bottom:.9rem}label{display:block;font-size:.88rem;font-weight:600;margin-bottom:.35rem}input,select{padding:.58rem .65rem;border:1px solid #a8bfc3;border-radius:.5rem;max-width:100%;background:#fff;color:inherit}input{width:100%}input[type=checkbox]{width:auto;margin:0}.grow{flex:1;min-width:150px}textarea{display:block;width:100%;min-height:380px;resize:vertical;border:1px solid #a8bfc3;border-radius:.5rem;padding:1rem;background:#f8fbfc;color:#142f38;font:14px/1.6 ui-monospace,monospace;tab-size:2}.actions{display:flex;gap:.55rem;flex-wrap:wrap;margin-top:.9rem}.notice{min-height:1.4rem;margin:.7rem 0 0;color:#066c65;white-space:pre-wrap;font-size:.92rem}.notice.error{color:#a12727}.settings{max-width:600px}.field{margin:.85rem 0}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem}.form-grid .full{grid-column:1/-1}.card-checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem;margin-bottom:.8rem}.card-chip{display:flex;align-items:center;gap:.45rem;padding:.45rem .65rem;border:1px solid #c5d6d9;border-radius:.55rem;cursor:pointer;font-weight:500;font-size:.9rem;margin:0;background:#f9fcfc}.card-chip:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}.toggle-row{display:flex;align-items:center;gap:.55rem;font-weight:500;font-size:.9rem;margin:.6rem 0;cursor:pointer}details{margin-top:1.2rem}summary{cursor:pointer;font-weight:600}code{font-size:.9em}pre{white-space:pre-wrap}footer{margin-top:1rem;color:#546b73;font-size:.84rem}[hidden]{display:none!important}.pills{display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0}.pills button{padding:.28rem .72rem;font-size:.84rem;border-radius:999px}.pills button.active{background:var(--accent);color:#fff;border-color:var(--accent)}.preview-box{display:flex;flex-direction:column;gap:.65rem;align-items:flex-start}.preview-box canvas{width:100%;max-width:480px;height:auto;background:#fff;border:2px solid #172c33;border-radius:.6rem;image-rendering:pixelated}.row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}.subnav{display:flex;gap:.45rem;margin-bottom:1.2rem}.subnav button.active{background:#172c33;color:#fff;border-color:#172c33}@media(max-width:820px){main{padding:1rem}.layout,.hub-grid,.form-grid{grid-template-columns:1fr}.library{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.panel{padding:1rem}header span{display:none}textarea{min-height:320px}}
 </style>
-<header><strong>Desk Hub</strong><span>A small screen. Your ideas.</span></header>
+<header>
+  <div class="brand"><strong>Desk Hub</strong><span>Your living desk companion.</span></div>
+  <button id="header-home" class="primary" type="button">Open Living Home</button>
+</header>
 <main>
-<nav role="tablist" aria-label="Desk Hub sections"><button id="apps-tab" role="tab" aria-controls="apps" aria-selected="true">Apps</button><button id="companions-tab" role="tab" aria-controls="companions" aria-selected="false">Companions</button><button id="settings-tab" role="tab" aria-controls="settings" aria-selected="false">Settings</button></nav>
-<section id="apps" role="tabpanel" aria-labelledby="apps-tab">
-<h1>Make it yours.</h1><p>Create an app, start with a template, and run it on your Desk Hub.</p>
-<div class="layout"><aside class="panel"><h2>Your apps</h2><div id="library" class="library"></div><footer>8 app slots · 16 KiB per app<br>Saved on your hub.</footer></aside>
-<div class="panel"><div class="toolbar"><div class="grow"><label for="name">App name</label><input id="name" maxlength="39" placeholder="My new app"></div><div><label for="example">Start from</label><select id="example"><option value="">Choose a template</option></select></div></div>
-<label for="source">Lua source</label><textarea id="source" wrap="off" spellcheck="false" aria-describedby="source-help"></textarea>
-<footer id="source-help">Layout and behavior live here. The firmware supplies generic clock and display services.</footer>
-<div class="actions"><button id="save" class="primary">Save app</button><button id="run">Save &amp; run on device</button><button id="download">Download</button><button id="delete" class="danger">Delete app</button></div>
-<div id="message" class="notice" role="status" aria-live="polite"></div>
-<details><summary>Lua API &amp; controls</summary><p>Return a table with <code>interval</code> (50–60000 ms) and <code>render(event)</code>. Render returns an ordered list of widgets. Widgets are reused between frames.</p><pre>Events: tick, left, right, select
+<nav role="tablist" aria-label="Desk Hub sections">
+  <button id="hub-tab" role="tab" aria-controls="hub" aria-selected="true">My Hub</button>
+  <button id="settings-tab" role="tab" aria-controls="settings" aria-selected="false">Settings</button>
+  <button id="studio-tab" role="tab" aria-controls="studio" aria-selected="false">Studio</button>
+</nav>
+
+<section id="hub" role="tabpanel" aria-labelledby="hub-tab">
+  <h1>Your Desk Hub.</h1>
+  <p>Pick your companion, choose your Living Home cards, and configure your desk once — every app stays in sync.</p>
+  <div class="hub-grid">
+    <div class="stack">
+      <aside class="panel">
+        <h2>Companion</h2>
+        <div id="comp-list" class="cast-grid"></div>
+        <div class="actions">
+          <button id="home-run" class="primary" type="button">Open Living Home</button>
+          <button id="comp-calm" type="button">Lively mode</button>
+          <button id="comp-run" type="button">Solo buddy</button>
+        </div>
+        <p id="comp-message" class="notice" role="status" aria-live="polite"></p>
+      </aside>
+      <aside class="panel">
+        <h2>Living Home cards</h2>
+        <div class="card-checks" id="prof-cards">
+          <label class="card-chip"><input type="checkbox" value="clock" checked> Clock</label>
+          <label class="card-chip"><input type="checkbox" value="weather" checked> Weather</label>
+          <label class="card-chip"><input type="checkbox" value="transit" checked> Transit</label>
+          <label class="card-chip"><input type="checkbox" value="match" checked> Matchday</label>
+          <label class="card-chip"><input type="checkbox" value="pomodoro" checked> Pomodoro</label>
+          <label class="card-chip"><input type="checkbox" value="hydration" checked> Hydration</label>
+        </div>
+        <div class="field" style="margin-bottom:.6rem">
+          <label for="prof-rotate">Auto-rotate cards</label>
+          <select id="prof-rotate" style="width:100%">
+            <option value="0">Manual only (L / R buttons)</option>
+            <option value="15">Every 15 seconds</option>
+            <option value="20" selected>Every 20 seconds</option>
+            <option value="30">Every 30 seconds</option>
+            <option value="60">Every 60 seconds</option>
+          </select>
+        </div>
+        <label class="toggle-row"><input id="prof-autohome" type="checkbox" checked> Boot straight into Living Home</label>
+        <footer>Hardware: <strong>L / R</strong> switches cards · <strong>Select</strong> acts or pets · <strong>Hold L+R</strong> opens menu.</footer>
+      </aside>
+    </div>
+
+    <div class="stack">
+      <div class="panel preview-box">
+        <div class="toolbar" style="width:100%;margin-bottom:0">
+          <div class="grow">
+            <label for="comp-scene">Live preview</label>
+            <select id="comp-scene" style="width:100%">
+              <option value="dashboard" selected>Living Home (All cards)</option>
+              <option value="clock">Clock</option>
+              <option value="weather">Weather</option>
+              <option value="transit">Transit (MVG)</option>
+              <option value="match">Matchday (Bundesliga)</option>
+              <option value="pomodoro">Pomodoro</option>
+              <option value="hydration">Hydration</option>
+              <option value="standalone">Solo Companion</option>
+            </select>
+          </div>
+          <div class="row">
+            <button id="comp-pause" type="button">Pause</button>
+            <button id="comp-step" type="button">Step</button>
+            <button id="comp-restart" type="button">Restart</button>
+          </div>
+        </div>
+        <div id="comp-presets" class="pills" aria-label="Preview triggers"></div>
+        <canvas id="comp-canvas" width="800" height="544" aria-label="Desk Hub live preview"></canvas>
+        <footer id="comp-preview-status" style="margin-top:0"></footer>
+      </div>
+
+      <div class="panel">
+        <h2>Desk profile</h2>
+        <div class="form-grid">
+          <div class="full">
+            <label for="prof-city">City (Weather)</label>
+            <div class="row">
+              <input id="prof-city" class="grow" value="Munich" maxlength="31" placeholder="e.g. Munich, Berlin, Zurich">
+              <button id="prof-city-btn" type="button">Find city</button>
+            </div>
+          </div>
+          <div>
+            <label for="prof-lat">Latitude</label>
+            <input id="prof-lat" value="48.137" maxlength="15">
+          </div>
+          <div>
+            <label for="prof-lon">Longitude</label>
+            <input id="prof-lon" value="11.575" maxlength="15">
+          </div>
+          <div>
+            <label for="prof-tz">Timezone</label>
+            <select id="prof-tz" style="width:100%">
+              <option value="CET" selected>Europe (CET / CEST auto)</option>
+              <option value="UTC">UTC</option>
+              <option value="1">UTC+1 (fixed)</option>
+              <option value="2">UTC+2 (fixed)</option>
+              <option value="3">UTC+3</option>
+              <option value="-5">UTC-5 (EST)</option>
+              <option value="-8">UTC-8 (PST)</option>
+            </select>
+          </div>
+          <div>
+            <label for="prof-team">Bundesliga club</label>
+            <select id="prof-team" style="width:100%">
+              <option value="87" selected>M'gladbach</option><option value="40">FC Bayern</option><option value="7">Dortmund</option><option value="6">Leverkusen</option><option value="1635">RB Leipzig</option><option value="91">Frankfurt</option><option value="16">Stuttgart</option><option value="112">Freiburg</option><option value="131">Wolfsburg</option><option value="134">Bremen</option><option value="80">Union Berlin</option><option value="81">Mainz</option><option value="95">Augsburg</option><option value="98">St. Pauli</option><option value="175">Hoffenheim</option><option value="65">Koeln</option><option value="100">HSV</option>
+            </select>
+          </div>
+          <div class="full">
+            <label for="prof-stop">Munich transit stop (MVG)</label>
+            <div class="row">
+              <input id="prof-stop" class="grow" value="DONNERSBERGERBR." placeholder="Search Munich MVG station">
+              <button id="prof-stop-btn" type="button">Find stop</button>
+            </div>
+          </div>
+          <div class="full row" style="gap:.9rem">
+            <div style="flex:1;min-width:90px"><label for="prof-focus">Focus (min)</label><input id="prof-focus" type="number" min="1" max="90" value="25"></div>
+            <div style="flex:1;min-width:90px"><label for="prof-break">Break (min)</label><input id="prof-break" type="number" min="1" max="30" value="5"></div>
+            <div style="flex:1;min-width:90px"><label for="prof-hydr">Water (min)</label><input id="prof-hydr" type="number" min="5" max="180" value="45"></div>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="prof-save" class="primary" type="button">Save &amp; apply to Hub</button>
+          <button id="prof-save-only" type="button">Save only</button>
+        </div>
+        <p id="prof-message" class="notice" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="panel">
+        <h2>Companion AI</h2>
+        <p style="margin:0 0 .85rem">Optional AI director so your buddy invents fresh moods, movements, emotes, and lines from your live clock, weather, transit, and cups. No hosting needed: the hub calls the API directly. When off or offline, companions use built-in patterns.</p>
+        <div class="form-grid">
+          <div class="full">
+            <label for="ai-provider">AI provider</label>
+            <select id="ai-provider" style="width:100%">
+              <option value="off" selected>Off — Built-in patterns only</option>
+              <option value="gemini">Google Gemini (Free API tier)</option>
+              <option value="groq">Groq (Free API tier)</option>
+              <option value="openrouter">OpenRouter (Free / Paid models)</option>
+              <option value="openai">OpenAI (Paid API key)</option>
+              <option value="lmstudio">Local LM Studio (Free, no account)</option>
+              <option value="custom">Custom OpenAI-compatible API</option>
+            </select>
+          </div>
+          <div id="ai-fields" class="full form-grid" hidden>
+            <div class="full"><footer id="ai-help" style="margin:0"></footer></div>
+            <div>
+              <label for="ai-model">Model</label>
+              <input id="ai-model" maxlength="63" placeholder="e.g. gemini-2.5-flash-lite">
+            </div>
+            <div id="ai-key-wrap">
+              <label for="ai-key">API key</label>
+              <input id="ai-key" type="password" maxlength="159" autocomplete="new-password" placeholder="Paste API key">
+            </div>
+            <div class="full">
+              <label for="ai-url">Endpoint URL</label>
+              <input id="ai-url" maxlength="159" placeholder="https://.../chat/completions">
+            </div>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="ai-save" class="primary" type="button">Save AI &amp; apply</button>
+          <button id="ai-test" type="button" hidden>Test companion AI</button>
+          <button id="ai-clear-key" class="danger" type="button" hidden>Clear saved key</button>
+        </div>
+        <p id="ai-message" class="notice" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="panel">
+        <div class="toolbar" style="margin-bottom:.4rem;align-items:baseline">
+          <h2 style="margin:0" class="grow">Companion memory · <code id="mem-file">memory.md</code></h2>
+          <small id="mem-bytes" style="font-variant-numeric:tabular-nums">0 / 2,048 B</small>
+        </div>
+        <p style="margin:0 0 .7rem">Defines this buddy's personality, rules, and notes about you. Sent to the AI director alongside live daily stats (bond, cups, focus, pets).</p>
+        <textarea id="mem-text" spellcheck="true" style="min-height:220px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.86rem"></textarea>
+        <div class="actions">
+          <button id="mem-save" class="primary" type="button">Save memory</button>
+          <button id="mem-test" type="button">Save &amp; test AI</button>
+          <button id="mem-reset" type="button">Reset default</button>
+        </div>
+        <p id="mem-message" class="notice" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="settings" class="settings" role="tabpanel" aria-labelledby="settings-tab" hidden>
+  <h1>Settings</h1>
+  <p>Keep your hub connected and up to date.</p>
+  <div class="panel"><h2>Wi-Fi</h2><p id="wifi-state" role="status">Checking Wi-Fi availability…</p>
+    <form id="wifi-form"><fieldset id="wifi-fields" disabled style="border:0;padding:0;margin:0;min-width:0">
+      <div class="toolbar"><div class="grow"><label for="wifi-networks">Nearby networks</label><select id="wifi-networks" style="width:100%"><option value="">Scan to find networks</option></select></div><button id="wifi-scan" type="button">Scan networks</button></div>
+      <div class="field"><label for="ssid">Network name (SSID)</label><input id="ssid" name="ssid" maxlength="32" required autocomplete="off" placeholder="Choose above or enter a hidden network"></div>
+      <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" maxlength="63" autocomplete="new-password" aria-describedby="wifi-password-help"><footer id="wifi-password-help">Leave empty for an open network.</footer></div>
+      <button id="wifi-connect" class="primary">Save and connect</button></fieldset></form>
+    <p id="wifi-message" class="notice" role="status" aria-live="polite"></p>
+    <footer>Turn STA on in device Settings before scanning or connecting. Changing networks disconnects this page. Reopen the hub at its new address. If connection fails, join Desk-Hub-Setup and open 192.168.0.1. The simulator does not configure your computer's Wi-Fi.</footer>
+  </div>
+  <div class="panel" style="margin-top:1.5rem"><h2>Firmware</h2><p id="firmware-state">Checking firmware update support…</p>
+    <div id="firmware-controls" hidden>
+      <div class="field"><label for="firmware-file">Signed firmware image (.signed.bin)</label><input id="firmware-file" type="file" accept=".bin"></div>
+      <div class="actions"><button id="firmware-upload" class="primary">Upload firmware</button><button id="firmware-confirm">Keep this firmware</button><button id="firmware-reboot">Restart</button><button id="firmware-refresh">Refresh status</button></div>
+      <progress id="firmware-progress" max="100" value="0" style="width:100%;margin-top:1rem" hidden></progress>
+      <p class="notice" id="firmware-message" role="status" aria-live="polite"></p>
+      <footer>Uploads go to the inactive firmware slot. Restart to test the update; click Keep this firmware only after testing. An unconfirmed test image reverts on its next restart. If its website cannot open, reset or power-cycle the device to revert. Keeping an image ends automatic rollback. Saved Lua apps and Wi-Fi credentials remain separate.</footer>
+    </div>
+  </div>
+</section>
+
+<section id="studio" role="tabpanel" aria-labelledby="studio-tab" hidden>
+  <h1>Make it yours.</h1>
+  <p>Advanced maker studio: edit custom Lua apps in your 8 slots or craft new desk companions.</p>
+  <div class="subnav">
+    <button id="studio-apps-btn" class="active" type="button">App Slots (1–8)</button>
+    <button id="studio-comp-btn" type="button">Companion Editor</button>
+  </div>
+
+  <div id="studio-apps" class="layout">
+    <aside class="panel"><h2>Your apps</h2><div id="library" class="library"></div><footer>8 app slots · 16 KiB per app<br>Saved on your hub.</footer></aside>
+    <div class="panel">
+      <div class="toolbar">
+        <div class="grow"><label for="name">App name</label><input id="name" maxlength="39" placeholder="My new app"></div>
+        <div><label for="example">Start from</label><select id="example"><option value="">Choose a template</option></select></div>
+      </div>
+      <label for="source">Lua source</label>
+      <textarea id="source" wrap="off" spellcheck="false" aria-describedby="source-help"></textarea>
+      <footer id="source-help">Layout and behavior live here. Living Home and companion templates read your shared Desk Profile via <code>hub.config()</code>.</footer>
+      <div class="actions"><button id="save" class="primary">Save app</button><button id="run">Save &amp; run on device</button><button id="download">Download</button><button id="delete" class="danger">Delete app</button></div>
+      <div id="message" class="notice" role="status" aria-live="polite"></div>
+      <details><summary>Lua API &amp; controls</summary><p>Return a table with <code>interval</code> (50–60000 ms) and <code>render(event)</code>. Render returns an ordered list of widgets. Widgets are reused between frames.</p><pre>Events: tick, left, right, select
 Hold L+R always returns to the app menu.
 
 {text="Hello", x=20, y=20, scale=2, width=360}
@@ -25,82 +249,35 @@ Hold L+R always returns to the app menu.
 {type="grid", x=0, y=32, cols=100, rows=60, scale=4, cells="…"}
 
 hub.clock()       → UTC time, date, year, month, day
+hub.config()      → shared desk profile (city, lat, lon, stop_id, team_id, tz, ai_enabled)
+hub.device()      → wifi_enabled, ap_mode, setup_hint
+hub.ai            → enabled(), request([name,] ctx), poll() (when AI provider enabled)
 hub.avatar.load() → load active companion (draw_into, set_mood, step)
-math.random()     → Lua app randomness
-Calendar and Life logic are editable Lua templates.
-hub.width / hub.height → display dimensions</pre><p>Maximum 80 widgets, one grid, 256 bytes per label, 256 KiB Lua heap. Filesystem, network access, and dynamic code loading are unavailable to scripts. Failed apps show an error on the device; edit and run again to recover.</p></details>
-</div></div></section>
-<section id="companions" role="tabpanel" aria-labelledby="companions-tab" hidden>
-<h1>Companions.</h1><p>Pick your active desk companion, preview how it lives inside apps, and run it on your Desk Hub.</p>
-<div class="comp-grid">
-<aside class="panel">
-<h2>Cast</h2>
-<div id="comp-list" class="library"></div>
-<div class="actions" style="margin-top:1rem">
-<button id="comp-new" type="button">+ New companion</button>
-<button id="comp-calm" type="button">Lively mode</button>
-<button id="comp-run" class="primary" type="button">Run on device</button>
-</div>
-<p id="comp-message" class="notice" role="status" aria-live="polite"></p>
-<footer>Stored in <code>/data/avatars/</code> without using your 8 app slots. Composable templates automatically inherit your active buddy.</footer>
-</aside>
-<div class="panel preview-box">
-<div class="toolbar" style="width:100%;margin-bottom:0">
-<div class="grow"><label for="comp-scene">Preview scene</label><select id="comp-scene" style="width:100%">
-<option value="dashboard">Living Dashboard (Auto-Cycle)</option>
-<option value="transit" selected>Living Transit (Munich MVG)</option>
-<option value="weather">Living Weather</option>
-<option value="match">Living Matchday (Bundesliga)</option>
-<option value="clock">Living Clock (CET/CEST)</option>
-<option value="pomodoro">Living Pomodoro</option>
-<option value="hydration">Hydration &amp; Posture Buddy</option>
-<option value="standalone">Standalone (Companions)</option>
-</select></div>
-<button id="comp-install-scene" class="primary" type="button">Install &amp; run scene</button>
-<div class="row">
-<button id="comp-pause" type="button">Pause</button>
-<button id="comp-step" type="button">Step</button>
-<button id="comp-restart" type="button">Restart</button>
-</div>
-</div>
-<div id="comp-cfg" class="toolbar" style="width:100%;margin:.2rem 0 0" hidden>
-<div id="cfg-stop-box" class="row grow" hidden><input id="cfg-stop" value="Donnersbergerbruecke" placeholder="Munich MVG station" style="flex:1;min-width:140px"><button id="cfg-stop-btn" type="button">Find stop</button></div>
-<div id="cfg-team-box" class="row" hidden><select id="cfg-team" aria-label="Favorite Bundesliga club">
-<option value="87" selected>M'gladbach</option><option value="40">FC Bayern</option><option value="7">Dortmund</option><option value="6">Leverkusen</option><option value="1635">RB Leipzig</option><option value="91">Frankfurt</option><option value="16">Stuttgart</option><option value="112">Freiburg</option><option value="131">Wolfsburg</option><option value="134">Bremen</option><option value="80">Union Berlin</option><option value="81">Mainz</option><option value="95">Augsburg</option><option value="98">St. Pauli</option><option value="175">Hoffenheim</option><option value="65">Koeln</option><option value="100">HSV</option>
-</select></div>
-<div id="cfg-pomo-box" class="row" hidden><label style="margin:0">Focus</label><input id="cfg-focus" type="number" min="1" max="90" value="25" style="width:4.5rem"><label style="margin:0">Break</label><input id="cfg-break" type="number" min="1" max="30" value="5" style="width:4.5rem"></div>
-<div id="cfg-hydr-box" class="row" hidden><label style="margin:0">Remind (min)</label><input id="cfg-hydr" type="number" min="5" max="180" value="45" style="width:5rem"></div>
-</div>
-<div id="comp-presets" class="pills" aria-label="Scene triggers"></div>
-<canvas id="comp-canvas" width="800" height="544" aria-label="Companion live preview"></canvas>
-<footer id="comp-preview-status" style="margin-top:0"></footer>
-<div class="toolbar" style="width:100%;margin:1rem 0 .4rem">
-<div class="grow"><label for="comp-id">Companion ID (letters, digits, _ or -)</label><input id="comp-id" maxlength="31" placeholder="my_pet"></div>
-<button id="comp-preview-btn" type="button">Preview edits</button>
-</div>
-<div class="toolbar" style="width:100%;margin:.2rem 0 .3rem;align-items:baseline"><label for="comp-source" class="grow" style="margin:0">Companion Lua source</label><small id="comp-bytes" style="font-variant-numeric:tabular-nums">0 / 16,384 B</small></div>
-<textarea id="comp-source" wrap="off" spellcheck="false" style="min-height:300px"></textarea>
-<div class="actions">
-<button id="comp-save" class="primary" type="button">Save companion</button>
-<button id="comp-save-run" type="button">Save &amp; run on device</button>
-<button id="comp-download" type="button">Download</button>
-<button id="comp-delete" class="danger" type="button">Delete</button>
-</div>
-</div>
-</div></section>
-<section id="settings" class="settings" role="tabpanel" aria-labelledby="settings-tab" hidden><h1>Settings</h1><p>Keep your hub connected.</p><div class="panel"><h2>Wi-Fi</h2><p id="wifi-state" role="status">Checking Wi-Fi availability…</p>
-<form id="wifi-form"><fieldset id="wifi-fields" disabled style="border:0;padding:0;margin:0;min-width:0">
-<div class="toolbar"><div class="grow"><label for="wifi-networks">Nearby networks</label><select id="wifi-networks" style="width:100%"><option value="">Scan to find networks</option></select></div><button id="wifi-scan" type="button">Scan networks</button></div>
-<div class="field"><label for="ssid">Network name (SSID)</label><input id="ssid" name="ssid" maxlength="32" required autocomplete="off" placeholder="Choose above or enter a hidden network"></div>
-<div class="field"><label for="password">Password</label><input id="password" name="password" type="password" maxlength="63" autocomplete="new-password" aria-describedby="wifi-password-help"><footer id="wifi-password-help">Leave empty for an open network.</footer></div>
-<button id="wifi-connect" class="primary">Save and connect</button></fieldset></form>
-<p id="wifi-message" class="notice" role="status" aria-live="polite"></p><footer>Turn STA on in device Settings before scanning or connecting. Changing networks disconnects this page. Reopen the hub at its new address. If connection fails, join Desk-Hub-Setup and open 192.168.0.1. The simulator does not configure your computer's Wi-Fi.</footer></div>
-<div class="panel" style="margin-top:1.5rem"><h2>Firmware</h2><p id="firmware-state">Checking firmware update support…</p>
-<div id="firmware-controls" hidden><div class="field"><label for="firmware-file">Signed firmware image (.signed.bin)</label><input id="firmware-file" type="file" accept=".bin"></div>
-<div class="actions"><button id="firmware-upload" class="primary">Upload firmware</button><button id="firmware-confirm">Keep this firmware</button><button id="firmware-reboot">Restart</button><button id="firmware-refresh">Refresh status</button></div>
-<progress id="firmware-progress" max="100" value="0" style="width:100%;margin-top:1rem" hidden></progress>
-<p class="notice" id="firmware-message" role="status" aria-live="polite"></p>
-<footer>Uploads go to the inactive firmware slot. Restart to test the update; click Keep this firmware only after testing. An unconfirmed test image reverts on its next restart. If its website cannot open, reset or power-cycle the device to revert. Keeping an image ends automatic rollback. Saved Lua apps and Wi-Fi credentials remain separate.</footer></div></div></section>
+hub.width / hub.height → display dimensions</pre><p>Maximum 80 widgets, one grid, 256 bytes per label, 256 KiB Lua heap. Failed apps show an error on the device; edit and run again to recover.</p></details>
+    </div>
+  </div>
+
+  <div id="studio-comp" class="panel" hidden>
+    <div class="toolbar">
+      <div class="grow"><label for="comp-id">Companion ID (letters, digits, _ or -)</label><input id="comp-id" maxlength="31" placeholder="my_pet"></div>
+      <button id="comp-new" type="button">+ New companion</button>
+      <button id="comp-preview-btn" type="button">Preview in My Hub</button>
+    </div>
+    <div class="toolbar" style="margin:.2rem 0 .3rem;align-items:baseline">
+      <label for="comp-source" class="grow" style="margin:0">Companion Lua source</label>
+      <small id="comp-bytes" style="font-variant-numeric:tabular-nums">0 / 16,384 B</small>
+    </div>
+    <textarea id="comp-source" wrap="off" spellcheck="false" style="min-height:360px"></textarea>
+    <div class="actions">
+      <button id="comp-save" class="primary" type="button">Save companion</button>
+      <button id="comp-save-run" type="button">Save &amp; run on device</button>
+      <button id="comp-download" type="button">Download</button>
+      <button id="comp-delete" class="danger" type="button">Delete</button>
+    </div>
+    <p id="studio-comp-msg" class="notice" role="status" aria-live="polite"></p>
+    <footer>Stored in <code>/data/avatars/</code> without using your 8 app slots.</footer>
+  </div>
+</section>
 </main>
 <script>
 'use strict';
@@ -108,7 +285,58 @@ let templates=[];const emptyTemplate='-- Name: My App\nreturn {render=function()
 const $=id=>document.getElementById(id);
 let wifiAvailable=false, wifiState=null, wifiBusy=false, wifiConnecting=false, wifiTimer=null, wifiRefresh=null;
 let selected=0, apps=[], dirty=false, firmwareAvailable=false, firmwareBusy=false, firmwareState=null, firmwareRefresh=null;
+let hubCfg={city:'Munich',lat:'48.137',lon:'11.575',stop_id:'de:09162:8',stop_name:'DONNERSBERGERBR.',team_id:87,tz:'CET',cards:'clock,weather,transit,match,pomodoro,hydration',focus_min:25,break_min:5,hydrate_min:45,auto_rotate:20,auto_home:true,ai_provider:'off',ai_url:'',ai_model:'',ai_has_key:false,ai_enabled:false};
+const AI_PRESETS={
+  off:{url:'',model:'',needKey:false,help:'Built-in companion animations only. No AI calls are made.'},
+  gemini:{url:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',model:'gemini-2.5-flash-lite',needKey:true,help:'Free tier via Google AI Studio (aistudio.google.com). Create a free API key; no server hosting needed.'},
+  groq:{url:'https://api.groq.com/openai/v1/chat/completions',model:'openai/gpt-oss-20b',needKey:true,help:'Free tier via console.groq.com/keys. Fast responses; create a free API key, no hosting needed. Check console.groq.com/docs/models for enabled models.'},
+  openrouter:{url:'https://openrouter.ai/api/v1/chat/completions',model:'meta-llama/llama-3.2-3b-instruct:free',needKey:true,help:'Free and paid models via openrouter.ai. Paste your OpenRouter API key; no hosting needed.'},
+  openai:{url:'https://api.openai.com/v1/chat/completions',model:'gpt-4.1-nano',needKey:true,help:'Uses OpenAI API billing (platform.openai.com, separate from ChatGPT Plus). No hosting needed.'},
+  lmstudio:{url:'http://127.0.0.1:1234/v1/chat/completions',model:'local-model',needKey:false,help:'100% free & local on your PC with LM Studio or Ollama — no account or API key needed. For ESP32, replace 127.0.0.1 with your PC LAN IP.'},
+  custom:{url:'',model:'',needKey:false,help:'Any OpenAI-compatible /v1/chat/completions endpoint (HTTPS or local HTTP). API key is optional.'}
+};
 function message(text,error=false){$('message').textContent=text;$('message').classList.toggle('error',error)}
+function profMsg(text,error=false){$('prof-message').textContent=text;$('prof-message').classList.toggle('error',error)}
+function aiMsg(text,error=false){$('ai-message').textContent=text;$('ai-message').classList.toggle('error',error)}
+function memMsg(text,error=false){$('mem-message').textContent=text;$('mem-message').classList.toggle('error',error)}
+let memDirty=false;
+function updateMemBytes(){const n=new TextEncoder().encode($('mem-text').value).length;const el=$('mem-bytes');el.textContent=`${n.toLocaleString()} / 2,048 B`;el.classList.toggle('error',n>2048)}
+$('mem-text').addEventListener('input',()=>{memDirty=true;updateMemBytes()});
+async function loadMemory(name){
+  if(!name)return;
+  $('mem-file').textContent=`${name}.md`;
+  try{
+    $('mem-text').value=await api(`/api/memories/${encodeURIComponent(name)}.md`);
+    memDirty=false;updateMemBytes();memMsg('');
+  }catch(e){memMsg('Could not load memory: '+e.message,true)}
+}
+async function saveMemory(andTest=false){
+  const name=compState.active;if(!name)return;
+  const text=$('mem-text').value;const bytes=new TextEncoder().encode(text).length;
+  if(bytes>2048)return memMsg(`Memory is ${bytes} bytes (max 2048).`,true);
+  try{
+    await api(`/api/memories/${encodeURIComponent(name)}.md`,{method:'PUT',body:text});
+    memDirty=false;
+    if(!andTest){memMsg(`Saved ${name}.md. Applies on the next AI beat.`);return}
+    memMsg(`Saved ${name}.md. Asking companion AI…`);
+    const r=JSON.parse(await api('/api/ai/test',{method:'POST'}));
+    if(r.ok){
+      const b1=[r.act||r.mood,r.move,r.x?`x=${r.x}`:'',r.emote&&r.emote!=='none'?r.emote:''].filter(Boolean).join(' · ');
+      const b2=[r.next_act||r.next_mood,r.next_move,r.next_x?`x=${r.next_x}`:'',r.next_emote&&r.next_emote!=='none'?r.next_emote:''].filter(Boolean).join(' · ');
+      const dr=r.bond!=null?` (bond ${r.bond} · energy ${r.energy} · curiosity ${r.curiosity})`:'';
+      memMsg(`${fmtPet(r.companion||name)} [${b1}]: "${r.caption}"${r.next_caption?` → [${b2}]: "${r.next_caption}"`:''}${dr}`);
+    }else memMsg(r.error||'AI test failed.',true);
+  }catch(e){let msg=e.message;try{msg=JSON.parse(msg).error||msg}catch{}memMsg(msg,true)}
+}
+$('mem-save').onclick=()=>saveMemory(false);
+$('mem-test').onclick=()=>saveMemory(true);
+$('mem-reset').onclick=async()=>{
+  const name=compState.active;if(!name||!confirm(`Reset ${name}.md back to its default personality?`))return;
+  try{
+    $('mem-text').value=await api(`/api/memories/${encodeURIComponent(name)}.md`,{method:'DELETE'});
+    memDirty=false;updateMemBytes();memMsg(`Reset ${name}.md to default.`);
+  }catch(e){memMsg(e.message,true)}
+};
 async function api(path,options={}){const read=!options.method||options.method==='GET';for(let attempt=0;;attempt++){try{const response=await fetch(path,{...options,headers:{'X-Desk-Hub':'1',...options.headers}});const text=await response.text();if(!response.ok){const error=new Error(text||`HTTP ${response.status}`);error.httpStatus=response.status;throw error}return text}catch(error){if(!read||attempt>=2||(error.httpStatus&&error.httpStatus!==503&&error.httpStatus!==409))throw error;await new Promise(resolve=>setTimeout(resolve,150*(attempt+1)))}}}
 function changed(){dirty=true}
 $('source').addEventListener('input',changed);$('name').addEventListener('input',changed);
@@ -122,10 +350,145 @@ $('delete').onclick=async()=>{if(!confirm('Delete this saved app? Download a cop
 $('download').onclick=()=>{try{const url=URL.createObjectURL(new Blob([source()],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=`desk-hub-${selected+1}.lua`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(error){message(error.message,true)}};
 async function loadTemplates(){templates=JSON.parse(await api('/api/templates'));templates.sort((a,b)=>a.name.localeCompare(b.name));for(const template of templates){const option=document.createElement('option');option.value=template.file;option.textContent=template.name;$('example').append(option)}}
 $('example').onchange=async()=>{const file=$('example').value;if(!file)return;if(dirty&&!confirm('Replace your unsaved source?'))return;try{setSource(await api(`/api/templates/${file}`));dirty=true;message('Template loaded. Save it to install this app.')}catch(error){message(error.message,true)}$('example').value=''};
-for(const tab of ['apps','companions','settings'])$(tab+'-tab').onclick=()=>{for(const other of ['apps','companions','settings']){$(other).hidden=other!==tab;$(other+'-tab').setAttribute('aria-selected',String(other===tab))}if(tab==='settings'){stopPreview();if(firmwareAvailable)refreshFirmware();if(wifiAvailable)openWifiSettings()}else if(tab==='companions'){clearTimeout(wifiTimer);openCompanions()}else{stopPreview();clearTimeout(wifiTimer)}};
-window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue=''}});
+
+function switchTab(tab){
+  for(const other of ['hub','settings','studio']){$(other).hidden=other!==tab;$(other+'-tab').setAttribute('aria-selected',String(other===tab))}
+  if(tab==='settings'){stopPreview();if(firmwareAvailable)refreshFirmware();if(wifiAvailable)openWifiSettings()}
+  else if(tab==='hub'){clearTimeout(wifiTimer);openHub()}
+  else{stopPreview();clearTimeout(wifiTimer)}
+}
+for(const tab of ['hub','settings','studio'])$(tab+'-tab').onclick=()=>switchTab(tab);
+$('studio-apps-btn').onclick=()=>{$('studio-apps').hidden=false;$('studio-comp').hidden=true;$('studio-apps-btn').classList.add('active');$('studio-comp-btn').classList.remove('active')};
+$('studio-comp-btn').onclick=()=>{$('studio-apps').hidden=true;$('studio-comp').hidden=false;$('studio-comp-btn').classList.add('active');$('studio-apps-btn').classList.remove('active')};
+window.addEventListener('beforeunload',event=>{if(dirty||compDirty||memDirty){event.preventDefault();event.returnValue=''}});
 $('source').addEventListener('keydown',event=>{if(event.key==='Tab'){event.preventDefault();const input=event.target;input.setRangeText('  ',input.selectionStart,input.selectionEnd,'end');dirty=true}});
-(async()=>{try{const device=JSON.parse(await api('/api/device'));firmwareAvailable=!!device.firmware;$('firmware-controls').hidden=!firmwareAvailable;if(firmwareAvailable)await refreshFirmware();else $('firmware-state').textContent='Firmware upload requires the ESP32 MCUboot build.';wifiAvailable=!!device.wifi;if(wifiAvailable){await refreshWifi();if(location.hash==='#settings')await openWifiSettings()}else $('wifi-state').textContent='Wi-Fi settings are unavailable in the simulator.';if(location.hash==='#settings')$('settings-tab').click();else if(location.hash==='#companions')$('companions-tab').click();await loadTemplates();await refresh();await select(apps.find(app=>app.used)?.id??0)}catch(error){message('Cannot reach Desk Hub: '+error.message,true)}})();
+
+function applyConfigToForm(c){
+  hubCfg={...hubCfg,...c};
+  $('prof-city').value=hubCfg.city||'Munich';
+  $('prof-lat').value=hubCfg.lat||'48.137';
+  $('prof-lon').value=hubCfg.lon||'11.575';
+  $('prof-tz').value=hubCfg.tz||'CET';
+  $('prof-team').value=String(hubCfg.team_id||87);
+  $('prof-stop').value=hubCfg.stop_name||'DONNERSBERGERBR.';
+  $('prof-focus').value=String(hubCfg.focus_min||25);
+  $('prof-break').value=String(hubCfg.break_min||5);
+  $('prof-hydr').value=String(hubCfg.hydrate_min||45);
+  $('prof-rotate').value=String(hubCfg.auto_rotate??20);
+  $('prof-autohome').checked=hubCfg.auto_home!==false;
+  const set=new Set(String(hubCfg.cards||'').split(',').map(s=>s.trim()).filter(Boolean));
+  for(const cb of $('prof-cards').querySelectorAll('input[type=checkbox]'))cb.checked=set.size?set.has(cb.value):true;
+  syncAiForm(hubCfg.ai_provider||'off',false);
+}
+function syncAiForm(provider,applyPreset=false){
+  const p=AI_PRESETS[provider]?provider:'off';
+  const preset=AI_PRESETS[p];
+  $('ai-provider').value=p;
+  $('ai-fields').hidden=p==='off';
+  $('ai-test').hidden=p==='off';
+  $('ai-help').textContent=preset.help;
+  $('ai-clear-key').hidden=!hubCfg.ai_has_key;
+  $('ai-key-wrap').hidden=p==='lmstudio';
+  if(applyPreset){
+    if(preset.url)$('ai-url').value=preset.url;else if(p==='custom'&&!$('ai-url').value)$('ai-url').value='';
+    if(preset.model)$('ai-model').value=preset.model;
+  }else{
+    $('ai-url').value=hubCfg.ai_url||preset.url||'';
+    $('ai-model').value=hubCfg.ai_model||preset.model||'';
+  }
+  $('ai-key').value='';
+  $('ai-key').placeholder=hubCfg.ai_has_key?'Saved on hub (leave blank to keep)':(preset.needKey?'Paste API key':'Optional API key');
+}
+function readConfigFromForm(){
+  const cards=[...$('prof-cards').querySelectorAll('input[type=checkbox]:checked')].map(c=>c.value);
+  return {
+    city:$('prof-city').value.trim()||'Munich',
+    lat:$('prof-lat').value.trim()||'48.137',
+    lon:$('prof-lon').value.trim()||'11.575',
+    stop_id:hubCfg.stop_id||'de:09162:8',
+    stop_name:($('prof-stop').value.trim()||'DONNERSBERGERBR.').toUpperCase().slice(0,24),
+    team_id:Number($('prof-team').value)||87,
+    tz:$('prof-tz').value||'CET',
+    cards:cards.length?cards.join(','):'clock',
+    focus_min:Math.max(1,Math.min(90,Number($('prof-focus').value)||25)),
+    break_min:Math.max(1,Math.min(30,Number($('prof-break').value)||5)),
+    hydrate_min:Math.max(5,Math.min(180,Number($('prof-hydr').value)||45)),
+    auto_rotate:Math.max(0,Math.min(300,Number($('prof-rotate').value)||0)),
+    auto_home:$('prof-autohome').checked?1:0,
+  };
+}
+async function loadConfig(){try{applyConfigToForm(JSON.parse(await api('/api/config')))}catch{}}
+async function saveConfig(applyNow=true){
+  const c=readConfigFromForm();
+  try{
+    const updated=JSON.parse(await api('/api/config',{method:'PUT',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(c).toString()}));
+    applyConfigToForm(updated);
+    if(applyNow)await api('/api/run/home',{method:'POST'});
+    profMsg(applyNow?'Saved! Living Home is updating on your Desk Hub.':'Desk profile saved.');
+    startPreview($('comp-source').value||undefined);
+  }catch(e){profMsg(e.message,true)}
+}
+$('prof-save').onclick=()=>saveConfig(true);
+$('prof-save-only').onclick=()=>saveConfig(false);
+$('ai-provider').onchange=()=>{syncAiForm($('ai-provider').value,true);aiMsg('')};
+$('ai-save').onclick=async()=>{
+  const provider=$('ai-provider').value||'off';
+  const body=new URLSearchParams({ai_provider:provider,ai_url:$('ai-url').value.trim(),ai_model:$('ai-model').value.trim()});
+  const key=$('ai-key').value.trim();
+  if(key)body.set('ai_key',key);
+  try{
+    const updated=JSON.parse(await api('/api/config',{method:'PUT',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body.toString()}));
+    applyConfigToForm(updated);
+    await api('/api/run/home',{method:'POST'});
+    aiMsg(updated.ai_enabled?`AI active (${updated.ai_provider} · ${updated.ai_model}). Companions will improvise when online.`:provider==='off'?'Companion AI turned off. Using built-in patterns.':'Saved. Add an API key (or pick Local LM Studio) to enable AI.');
+  }catch(e){aiMsg(e.message,true)}
+};
+$('ai-clear-key').onclick=async()=>{
+  try{
+    const updated=JSON.parse(await api('/api/config',{method:'PUT',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'ai_clear_key=1'}));
+    applyConfigToForm(updated);
+    aiMsg('Saved API key cleared from Desk Hub.');
+  }catch(e){aiMsg(e.message,true)}
+};
+$('ai-test').onclick=async()=>{
+  aiMsg('Asking companion AI…');
+  try{
+    const r=JSON.parse(await api('/api/ai/test',{method:'POST'}));
+    if(r.ok){
+      const b1=[r.act||r.mood,r.move,r.x?`x=${r.x}`:'',r.emote&&r.emote!=='none'?r.emote:''].filter(Boolean).join(' · ');
+      const b2=[r.next_act||r.next_mood,r.next_move,r.next_x?`x=${r.next_x}`:'',r.next_emote&&r.next_emote!=='none'?r.next_emote:''].filter(Boolean).join(' · ');
+      const dr=r.bond!=null?` (bond ${r.bond} · energy ${r.energy} · curiosity ${r.curiosity})`:'';
+      aiMsg(`${fmtPet(r.companion||'buddy')} [${b1}]: "${r.caption}"${r.next_caption?` → [${b2}]: "${r.next_caption}"`:''}${dr}`);
+    }else aiMsg(r.error||'AI test failed.',true);
+  }catch(e){let msg=e.message;try{msg=JSON.parse(msg).error||msg}catch{}aiMsg(msg,true)}
+};
+async function launchHome(){try{await api('/api/run/home',{method:'POST'});compMsg('Living Home is running on your Desk Hub.')}catch(e){compMsg(e.message,true)}}
+$('home-run').onclick=launchHome;$('header-home').onclick=launchHome;
+
+$('prof-city-btn').onclick=async()=>{
+  const q=$('prof-city').value.trim();if(!q)return;
+  try{
+    const r=await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1`);
+    const d=await r.json();const loc=d.results?.[0];
+    if(!loc)return profMsg(`No city found for "${q}".`,true);
+    $('prof-city').value=loc.name;$('prof-lat').value=Number(loc.latitude).toFixed(3);$('prof-lon').value=Number(loc.longitude).toFixed(3);
+    profMsg(`Found ${loc.name}${loc.country?', '+loc.country:''} (${$('prof-lat').value}, ${$('prof-lon').value}). Click Save & apply to Hub.`);
+    startPreview($('comp-source').value||undefined);
+  }catch(e){profMsg('City lookup failed: '+e.message,true)}
+};
+$('prof-stop-btn').onclick=async()=>{
+  const q=$('prof-stop').value.trim();if(!q)return;
+  try{
+    const r=await fetch(`https://www.mvg.de/api/bgw-pt/v3/locations?query=${encodeURIComponent(q)}&locationTypes=STATION`);
+    const list=await r.json();const st=list.find(x=>x.globalId&&x.name);
+    if(!st)return profMsg('No Munich MVG station found for "'+q+'".',true);
+    const norm=s=>String(s||'').replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/Ä/g,'Ae').replace(/Ö/g,'Oe').replace(/Ü/g,'Ue').replace(/ß/g,'ss');
+    hubCfg.stop_id=st.globalId;hubCfg.stop_name=norm(st.name).toUpperCase().slice(0,20);$('prof-stop').value=hubCfg.stop_name;
+    profMsg(`Found MVG stop ${st.name} (${st.globalId}). Click Save & apply to Hub.`);
+    startPreview($('comp-source').value||undefined);
+  }catch(e){profMsg('MVG lookup failed: '+e.message,true)}
+};
+for(const id of ['prof-team','prof-focus','prof-hydr','prof-tz'])$(id).onchange=()=>startPreview($('comp-source').value||undefined);
 
 function wifiMessage(text,error=false){$('wifi-message').textContent=text;$('wifi-message').classList.toggle('error',error)}
 function wifiButtons(){const enabled=wifiAvailable&&wifiState?.enabled&&!wifiConnecting,canConfigure=enabled&&(wifiState?.sta_enabled!==false||wifiState?.ap_mode);$('wifi-fields').disabled=!canConfigure;$('wifi-scan').disabled=!canConfigure||wifiBusy||!!wifiState?.scanning;$('wifi-connect').disabled=!canConfigure||wifiBusy||!!wifiState?.scanning;$('wifi-networks').disabled=!canConfigure||wifiBusy||!!wifiState?.scanning}
@@ -151,27 +514,27 @@ $('firmware-confirm').onclick=async()=>{if(!confirm('Keep this firmware permanen
 $('firmware-reboot').onclick=async()=>{if(!confirm($('firmware-reboot').textContent+' now?'))return;firmwareBusy=true;firmwareButtons();try{firmwareMessage(await api('/api/firmware/reboot',{method:'POST'}));setTimeout(()=>{firmwareBusy=false;refreshFirmware()},20000)}catch(error){firmwareMessage(error.message,true);firmwareBusy=false;firmwareButtons()}};
 $('firmware-refresh').onclick=refreshFirmware;
 
-let previousError='';setInterval(async()=>{if(firmwareBusy)return;try{const error=await api('/api/status');if(error&&error!==previousError)message('Device: '+error,true);previousError=error}catch{}},2000);
+let previousError='';setInterval(async()=>{if(firmwareBusy)return;try{const error=await api('/api/status');if(error&&error!==previousError){message('Device: '+error,true);compMsg('Device: '+error,true)}previousError=error}catch{}},2000);
 
-// Companions tab + lazy tiny Lua preview (degrades cleanly when offline on ESP32 AP)
-let compState={active:'',calm:false,avatars:[]}, compCache=new Map(), compLua=null, compTimer=null, compPaused=false, compPreset='all', compLoadId=0, fengariLoad=null;
+// Live Fengari preview & Companion management
+let compState={active:'',calm:false,avatars:[]}, compCache=new Map(), compLua=null, compTimer=null, compPaused=false, compPreset='clock', compLoadId=0, fengariLoad=null, compDirty=false;
 const COMP_PRESETS={
-  dashboard:[['clock','Clock'],['weather','Weather'],['transit','Transit'],['match','Matchday'],['pet','Tap to Pet ♥']],
+  dashboard:[['clock','Clock'],['weather','Weather'],['transit','Transit'],['match','Matchday'],['pomodoro','Pomodoro'],['hydration','Hydration'],['pet','Tap to Pet ♥']],
   standalone:[['idle','Idle'],['cheer','Cheer'],['rain','Rain'],['hurry','Hurry'],['alert','Alert'],['sleep','Sleep']],
-  transit:[['all','Live ALL (MVG)'],['bus','BUS only'],['sbahn','S-Bahn only'],['next','Next departure →']],
+  transit:[['all','Live ALL (MVG)'],['bus','BUS only'],['sbahn','S-Bahn only'],['soon','Approach 4m'],['run','RUN! 1m'],['now','Departing 0m'],['delay','Delay +8m'],['next','Next ->']],
   weather:[['rain','Rain 4C'],['snow','Snow -1C'],['sun','Sun 21C'],['night','Night 7C'],['pet','Tap to Pet ♥']],
   match:[['live','Live (OpenLigaDB)'],['goal_home','Goal Home →'],['goal_away','← Goal Away'],['fin_win','Finished (Win)'],['fin_loss','Finished (Loss)'],['next_up','Next Match']],
-  clock:[['day','Day (CET)'],['chime','Hourly Chime!'],['night','Night'],['pet','Tap to Pet ♥']],
+  clock:[['day','Day'],['chime','Hourly Chime!'],['night','Night'],['pet','Tap to Pet ♥']],
   pomodoro:[['focus','Focus'],['break','BREAK TIME!!']],
   hydration:[['calm','Calm Wait'],['due','Time to Drink!'],['sip','Drink & Cheer ♥']],
 };
 const COMP_HELPERS=`
 local sin,cos,pi=math.sin,math.cos,math.pi
 local function round(n) return math.floor(n+0.5) end
-local function makeGrid()
-  local cols,scale=100,4; local rows=math.min(60,hub.height//scale); local g={}
+local function makeGrid(gy)
+  local cols,scale=100,4; local rows=gy and math.min(52,(hub.height-gy-18)//scale) or math.min(60,hub.height//scale); local g={}
   for i=1,rows do g[i]=string.rep("0",cols) end
-  local function span(y,a,b,ink) y,a,b=round(y),math.max(1,round(a)),math.min(cols,round(b))
+  local function span(y,a,b,ink) y,a,b=round(y),math.max(1,round(a)),math.min(cols,round(b or a))
     if g[y] and a<=b then g[y]=g[y]:sub(1,a-1)..string.rep(ink or "1",b-a+1)..g[y]:sub(b+1) end end
   local function oval(cx,cy,rx,ry,ink) for y=math.ceil(cy-ry),math.floor(cy+ry) do
     local dx=rx*math.sqrt(math.max(0,1-((y-cy)/ry)^2)); span(y,cx-dx,cx+dx,ink) end end
@@ -181,54 +544,59 @@ local function makeGrid()
 end`;
 const COMP_SCENES={
   transit:COMP_HELPERS+`
-local pet=hub.avatar.load(); local t,cycleAge=0,0
+local pet=hub.avatar.load(); local t,cycleAge,simMode=0,0,nil
+local function curDep()
+  if simMode=="soon" then return {kind="SBAHN",tag="S8",dest="Flughafen",mins=4,delay=0,rt="LIVE"}
+  elseif simMode=="run" then return {kind="BUS",tag="53",dest="Aidenbachstr.",mins=1,delay=0,rt="LIVE"}
+  elseif simMode=="now" then return {kind="SBAHN",tag="S8",dest="Flughafen",mins=0,delay=0,rt="LIVE"}
+  elseif simMode=="delay" then return {kind="BUS",tag="153",dest="Odeonsplatz",mins=7,delay=8,rt="LIVE"} end
+  return LIVE_TRANSIT[TRANSIT_IDX]
+end
+local function vehX(m) return m==0 and (72+(t*2)%28) or m<=2 and (72+(t%2)) or m<=5 and (18+(5-m)*14+(t%12)) or (4+(t//3)%16) end
 local function syncTransitMood()
-  local d=LIVE_TRANSIT[TRANSIT_IDX]
-  if not d then pet.set_mood("idle"); return end
-  if d.mins<=2 then pet.set_mood("alert","RUN!! Leaving now!!")
-  elseif d.mins<=5 then pet.set_mood("hurry","Time to head out!")
-  elseif d.delay>=5 then pet.set_mood("rain","+"..d.delay.." min delay... MVG!")
-  else pet.set_mood("idle") end
+  local d=curDep()
+  if not d then pet.set_mood("idle","Checking MVG..."); return end
+  if d.mins==0 then pet.set_mood("alert",d.tag.." departing!!")
+  elseif d.mins<=2 then pet.set_mood("alert","RUN!! "..d.tag.." "..d.mins.."m!!")
+  elseif d.mins<=5 then pet.set_mood("hurry","Keys! "..d.tag.." "..d.mins.."m!")
+  elseif d.delay>=5 then pet.set_mood("rain","MVG +"..d.delay.."m delay!")
+  else pet.set_mood("idle","Waiting for "..d.tag.."...") end
 end
 syncTransitMood()
 return {interval=pet.interval or 100,
   set_mood=function(m,txt) if m=="calm" or m=="lively" then pet.set_mood(m,txt); return end
-    if m=="next" and #LIVE_TRANSIT>0 then TRANSIT_IDX=TRANSIT_IDX%#LIVE_TRANSIT+1; cycleAge=0 end
+    if m=="soon" or m=="run" or m=="now" or m=="delay" then simMode=m
+    elseif m=="next" and #LIVE_TRANSIT>0 then simMode=nil; TRANSIT_IDX=TRANSIT_IDX%#LIVE_TRANSIT+1; cycleAge=0
+    else simMode=nil end
     syncTransitMood() end,
   render=function(e) t=t+1; cycleAge=cycleAge+1
-    if #LIVE_TRANSIT>1 and cycleAge>=50 then cycleAge=0; TRANSIT_IDX=TRANSIT_IDX%#LIVE_TRANSIT+1; syncTransitMood() end
-    local d=LIVE_TRANSIT[TRANSIT_IDX]; local mins=d and d.mins or 9
-    local delayed=d and d.delay and d.delay>=5
-    pet.step(e,{embedded=true,ambient=(mins>5 and not delayed),focus_x=mins<=2 and 74 or mins<=5 and 68 or 60})
-    local g,cols,rows,scale,span,oval=makeGrid(); local ground=rows-2
+    if not simMode and #LIVE_TRANSIT>1 and cycleAge>=50 then cycleAge=0; TRANSIT_IDX=TRANSIT_IDX%#LIVE_TRANSIT+1; syncTransitMood() end
+    local d=curDep(); local m=d and d.mins or 9; local delayed=d and d.delay and d.delay>=5; local vx=vehX(m)
+    local fx=m==0 and math.min(68,vx-8) or m<=2 and 54 or m<=5 and math.max(20,math.min(60,vx+8)) or delayed and 68 or nil
+    pet.step(e,{embedded=true,no_props=true,ambient=(m>5 and not delayed),focus_x=fx})
+    local g,cols,rows,scale,span,oval=makeGrid(96); local ground=rows-2
     local function rect(x1,y1,x2,y2,ink) for y=round(y1),round(y2) do span(y,x1,x2,ink) end end
-    span(ground,1,cols)
-    local sx=93; rect(sx,ground-16,sx+1,ground-1); oval(sx+.5,ground-20,4.4,4.4); oval(sx+.5,ground-20,3,3,"0")
-    rect(sx-1,ground-22,sx-1,ground-18); rect(sx+2,ground-22,sx+2,ground-18); span(ground-20,sx-1,sx+2)
-    local deckY=15; span(deckY,72,99); span(deckY+1,74,75); span(deckY+2,74,75); span(deckY+1,95,96); span(deckY+2,95,96)
-    local div=mins<=2 and 1 or delayed and 5 or 2
-    local vx=74+(t//div)%14
-    if mins<=2 then span(deckY-4,vx-3,vx-2); span(deckY-2,vx-4,vx-2) end
-    if d and d.kind=="SBAHN" then
-      rect(vx,deckY-5,vx+15,deckY-1); span(deckY-5,vx,vx,"0"); span(deckY-5,vx+15,vx+15,"0")
-      for wx=2,11,3 do rect(vx+wx,deckY-4,vx+wx+1,deckY-3,"0") end
-    else
-      rect(vx,deckY-6,vx+13,deckY-2); for wx=2,10,3 do rect(vx+wx,deckY-5,vx+wx+1,deckY-4,"0") end
-      oval(vx+3,deckY-1,1.3,1.3); oval(vx+10,deckY-1,1.3,1.3)
-    end
-    pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true})
-    local title=d and d.title or (TRANSIT_STOP or "DONNERSBERGERBR.")
-    local sub=d and (d.sub.." ("..TRANSIT_IDX.."/"..#LIVE_TRANSIT..")") or "Loading MVG..."
-    local nextL=""
-    if #LIVE_TRANSIT>1 then local parts={}
-      for k=1,math.min(2,#LIVE_TRANSIT-1) do local nd=LIVE_TRANSIT[(TRANSIT_IDX+k-1)%#LIVE_TRANSIT+1]; parts[#parts+1]=nd.tag.." "..nd.mins.."m" end
-      nextL="Next: "..table.concat(parts," · ") end
-    local flt=TRANSIT_FLT or "ALL"
-    local w={{type="grid",x=0,y=0,cols=cols,rows=rows,scale=scale,cells=table.concat(g)},
-      {text=title,x=8,y=4,scale=2,width=276},{text=sub,x=8,y=24,width=276},
-      {type="rect",x=hub.width-70,y=4,width=62,height=18},{text=flt,x=hub.width-70,y=6,width=62,align="center",inverse=1},
+    span(ground,1,cols); rect(92,ground-15,93,ground-1); oval(92.5,ground-19,4,4); oval(92.5,ground-19,2.6,2.6,"0")
+    rect(91,ground-21,91,ground-17); rect(94,ground-21,94,ground-17); span(ground-19,91,94)
+    if delayed then oval(86,6,3.5,2.2); oval(91,6,3.5,2.2); if t%4<2 then span(10,88); span(12,91) end end
+    local isS=d and d.kind=="SBAHN"
+    if isS then span(1,1,cols); rect(vx+6,2,vx+8,2); rect(vx,3,vx+20,7); for j=2,16,4 do rect(vx+j,4,vx+j+2,5,"0") end
+    else rect(vx,ground-7,vx+15,ground-2); for j=2,11,3 do rect(vx+j,ground-6,vx+j+1,ground-4,"0") end; oval(vx+3,ground-1,1.3,1.3); oval(vx+12,ground-1,1.3,1.3) end
+    local vy,vw=isS and 5 or (ground-4),isS and 21 or 16
+    if m<=2 and t%4<2 then span(vy,vx+vw,vx+vw+1) elseif m==0 then span(vy,vx-3,vx-2); span(vy-1,vx-5,vx-4) end
+    pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true,no_props=true})
+    local w={{type="grid",x=0,y=96,cols=cols,rows=rows,scale=scale,cells=table.concat(g)},{type="rect",x=8,y=93,width=hub.width-16,height=1},
+      {type="rect",x=hub.width-66,y=6,width=58,height=18},{type="rect",x=hub.width-65,y=7,width=56,height=16,inverse=1},{text=TRANSIT_FLT or "ALL",x=hub.width-66,y=7,width=58,align="center"},
       {text=pet.caption(),x=8,y=hub.height-16,width=hub.width-16,align="center"}}
-    if nextL~="" then w[#w+1]={text=nextL,x=8,y=39,width=276} end
+    if d then
+      local dest=#d.dest>13 and (d.dest:sub(1,12)..".") or d.dest
+      w[#w+1]={type="rect",x=10,y=8,width=74,height=34}; w[#w+1]={type="rect",x=12,y=10,width=70,height=30,inverse=1}; w[#w+1]={text=d.tag,x=10,y=13,width=74,scale=3,align="center"}
+      local sm=m==0 or m>99
+      w[#w+1]={text=dest,x=90,y=14,scale=2,width=142}; w[#w+1]={text=m==0 and "NOW" or (m.."m"),x=232,y=sm and 13 or 4,width=100,scale=sm and 3 or 4,align="right"}
+      w[#w+1]={text=(d.rt or "LIVE")..(d.delay>0 and (" +"..d.delay.."m") or ""),x=10,y=50,scale=2,width=165}
+      if #LIVE_TRANSIT>1 then local nd=LIVE_TRANSIT[TRANSIT_IDX%#LIVE_TRANSIT+1]; w[#w+1]={text="Next: "..nd.tag.." "..nd.mins.."m",x=176,y=52,width=216,align="right"} end
+      w[#w+1]={text=TRANSIT_STOP or "DONNERSBERGERBR.",x=10,y=74,width=380}
+    else w[#w+1]={text=TRANSIT_STOP or "DONNERSBERGERBR.",x=10,y=12,scale=3}; w[#w+1]={text="Loading MVG...",x=10,y=50,scale=2} end
     return w
   end}`,
   weather:COMP_HELPERS+`
@@ -241,37 +609,37 @@ return {interval=pet.interval or 100,
   render=function(e) t=t+1
     if pt>0 then pt=pt-1; if pt==0 then pet.set_mood(wx=="rain" and "rain" or wx=="snow" and "cheer" or wx=="night" and "sleep" or "idle") end end
     pet.step(e,{embedded=true,ambient=(pt==0 and (wx=="night" or wx=="sun")),focus_x=(wx=="snow" or wx=="night") and 70 or nil})
-    local g,cols,rows,scale,span,oval,seg=makeGrid(); local ground=rows-2; local px=91
+    local g,cols,rows,scale,span,oval,seg=makeGrid(96); local ground=rows-2; local px=91
     if wx=="rain" then
-      for _,cx in ipairs({60,84}) do local ox=cx+sin(t*.04+cx)*3; oval(ox-5,10,5,3); oval(ox+5,10,5,3); oval(ox,8,6,3.8) end
-      for i=1,12 do local rx=(i*19+t*2)%90+5; local ry=14+(t*2+i*7)%math.max(1,ground-16); seg(rx,ry,rx-1,ry+2) end
+      for _,cx in ipairs({26,78}) do local ox=cx+sin(t*.04+cx)*3; oval(ox-5,8,5,2.8); oval(ox+5,8,5,2.8); oval(ox,6,6,3.4) end
+      for i=1,12 do local rx=(i*19+t*2)%90+5; local ry=12+(t*2+i*7)%math.max(1,ground-14); seg(rx,ry,rx-1,ry+2) end
       span(ground,1,cols); local rp=2+(t%6); span(ground+1,px-rp,px+rp)
     elseif wx=="snow" then
-      for i=1,14 do local sx=(i*17+round(sin(t*.08+i)*4))%92+4; span(12+(t+i*5)%math.max(1,ground-14),sx,sx) end
-      oval(px,ground-4,4.5,3.8); oval(px,ground-4,3,2.4,"0"); oval(px,ground-10,3.2,2.8); oval(px,ground-10,2,1.6,"0")
-      span(ground-10,px-1,px-1); span(ground-10,px+1,px+1); span(ground-13,px-3,px+3); span(ground-14,px-2,px+2); span(ground,1,cols)
+      for i=1,14 do local sx=(i*17+round(sin(t*.08+i)*4))%92+4; span(4+(t+i*5)%math.max(1,ground-6),sx,sx) end
+      oval(px,ground-4,4.2,3.5); oval(px,ground-4,2.8,2.2,"0"); oval(px,ground-10,3,2.5); oval(px,ground-10,1.8,1.4,"0"); span(ground-13,px-3,px+3); span(ground,1,cols)
     elseif wx=="sun" then
-      oval(84,11,5.2,5.2); for i=0,7 do local a2=i*pi/4+t*.05; seg(84+cos(a2)*7,11+sin(a2)*7,84+cos(a2)*10,11+sin(a2)*10) end; span(ground,1,cols)
+      oval(84,8,4.8,4.8); for i=0,7 do local a2=i*pi/4+t*.05; seg(84+cos(a2)*6.5,8+sin(a2)*6.5,84+cos(a2)*9,8+sin(a2)*9) end; span(ground,1,cols)
     else
-      oval(85,10,4.5,4.5); oval(87.2,9,4,4,"0"); for i=1,5 do if (t+i*3)%8<5 then span(6+(i*5)%14,44+i*11,44+i*11) end end
-      for dy=0,5 do span(ground-6+dy,px-3,px+3) end; for dy=1,4 do span(ground-6+dy,px-2,px+2,"0") end
-      span(ground-5,px+3,px+5); span(ground-2,px+3,px+5); seg(px+5,ground-5,px+5,ground-2)
-      local sw=sin(t*.25)*1.2; seg(px-1+sw,ground-8,px+sw,ground-11); span(ground,1,cols)
+      oval(85,8,4.5,4.5); oval(87.2,7,4,4,"0"); for i=1,5 do if (t+i*3)%8<5 then span(4+(i*3)%10,18+i*13,18+i*13) end end; span(ground,1,cols)
     end
     pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true})
-    if pt>0 then local ax=(pet.anchor and pet.anchor().x) or 50; local py,hx=math.max(13,round(ground-26-(18-pt)*.7)),round(ax-2+sin(pt*.5)*3)
+    if pt>0 then local ax=(pet.anchor and pet.anchor().x) or 50; local py,hx=math.max(2,round(ground-24-(18-pt)*.5)),round(ax-2+sin(pt*.5)*3)
       for i,l in ipairs(HEART) do for j=1,#l do if l:sub(j,j)=="1" then span(py+i-1,hx+j-1,hx+j-1) end end end end
-    local ttl=wx=="rain" and "4 C  RAIN" or wx=="snow" and "-1 C  SNOW" or wx=="sun" and "21 C  SUNNY" or "7 C  NIGHT"
-    return {{type="grid",x=0,y=0,cols=cols,rows=rows,scale=scale,cells=table.concat(g)},
-      {text=ttl,x=12,y=8,scale=2},{text="MUNICH",x=12,y=30},{text=pet.caption(),x=8,y=hub.height-16,width=hub.width-16,align="center"}}
+    local tp=wx=="rain" and "4C" or wx=="snow" and "-1C" or wx=="sun" and "21C" or "7C"
+    local lb=wx=="rain" and "RAIN" or wx=="snow" and "SNOW" or wx=="sun" and "SUNNY" or "NIGHT"
+    local w={{type="grid",x=0,y=96,cols=cols,rows=rows,scale=scale,cells=table.concat(g)},{type="rect",x=8,y=93,width=hub.width-16,height=1},
+      {text=tp,x=10,y=4,scale=4},{text=lb,x=122,y=6,scale=3},{text=(CFG_CITY or "MUNICH"):upper(),x=122,y=32},{type="rect",x=10,y=50,width=hub.width-20,height=1},
+      {text=pet.caption(),x=8,y=hub.height-16,width=hub.width-16,align="center"}}
+    for i,f in ipairs(LIVE_WX.cols) do local bx=10+(i-1)*130; if i>1 then w[#w+1]={type="rect",x=bx-6,y=55,width=1,height=32} end
+      w[#w+1]={text=f[1],x=bx,y=54}; w[#w+1]={text=f[2],x=bx,y=70,scale=2} end
+    return w
   end}`,
   match:COMP_HELPERS+`
 local pet=hub.avatar.load(); local st,t,gf,shotX="live",0,0,50
 local function startShot() shotX=math.max(32,math.min(68,(pet.anchor and pet.anchor().x) or 50)); gf=0 end
 return {interval=pet.interval or 100,
   set_mood=function(m,txt) if m=="calm" or m=="lively" then pet.set_mood(m,txt); return end
-    st=m or "live"
-    if st=="goal_home" or st=="goal_away" then startShot() end
+    st=m or "live"; if st=="goal_home" or st=="goal_away" then startShot() end
     local eff=st=="live" and LIVE_MATCH.state or st
     local mode=(eff=="goal_home" or eff=="fin_win" or eff=="win") and "cheer" or eff=="goal_away" and "alert"
       or (eff=="fin_loss" or eff=="behind") and "rain" or eff=="fin_draw" and "sleep" or eff=="live" and "hurry" or "idle"
@@ -282,49 +650,37 @@ return {interval=pet.interval or 100,
     local activeGoal=st=="goal_home" and "right" or st=="goal_away" and "left" or nil
     if activeGoal then gf=(gf+1)%42; if gf==0 then startShot() end end
     local eff=st=="live" and LIVE_MATCH.state or st
-    local isFin=eff=="fin_win" or eff=="fin_loss" or eff=="fin_draw"
-    local isNext=eff=="next_up" or eff=="next"
-    local fx=activeGoal and (activeGoal=="right" and 84 or 16) or isFin and 50 or isNext and (50+sin(t*.05)*10)
-      or (eff=="live" or eff=="win") and (50+sin(t*.07)*24) or 50
+    local isFin=eff=="fin_win" or eff=="fin_loss" or eff=="fin_draw"; local isNext=eff=="next_up" or eff=="next"
+    local fx=activeGoal and (activeGoal=="right" and 84 or 16) or isFin and 50 or isNext and (50+sin(t*.05)*10) or (eff=="live" or eff=="win") and (50+sin(t*.07)*24) or 50
     pet.step(e,{embedded=true,no_props=true,ambient=(isNext or eff=="fin_draw"),focus_x=fx})
     local g,cols,rows,scale,span,oval=makeGrid(); local ground=rows-2; local gtop=ground-17
     span(ground,1,cols); for x=2,cols-1,5 do span(ground+1,x,x+1) end; span(ground-1,50,51)
     local crossed=activeGoal and gf>=14; local netHit=activeGoal and gf>=14 and gf<=26
     local function drawGoal(side)
       local isL=side=="left"; local hit=netHit and activeGoal==side
-      local bulge=hit and round(sin((gf-14)*1.1)*1.4) or 0
-      local post=isL and 11 or 89; local roof=isL and 5 or 96
+      local bulge=hit and round(sin((gf-14)*1.1)*1.4) or 0; local post=isL and 11 or 89; local roof=isL and 5 or 96
       for y=gtop+1,ground-1 do
-        local frac=(y-gtop)/17
-        local back=isL and math.max(1,round(5-frac*4-math.max(0,bulge))) or math.min(cols,round(96+frac*4+math.max(0,bulge)))
-        local a,b=isL and (back+1) or (post+2), isL and (post-1) or (back-1)
-        local sh=hit and (gf%2) or 0
+        local frac=(y-gtop)/17; local back=isL and math.max(1,round(5-frac*4-math.max(0,bulge))) or math.min(cols,round(96+frac*4+math.max(0,bulge)))
+        local a,b=isL and (back+1) or (post+2), isL and (post-1) or (back-1); local sh=hit and (gf%2) or 0
         for x=a,b do if ((y-gtop+sh)%3==0 and (x+sh)%2==0) or ((x+sh)%3==0 and (y-gtop)%2==1) then span(y,x,x) end end
         span(y,post,post+1); span(y,back,back)
       end
       if isL then span(gtop,roof,post+1); span(gtop+1,roof,post+1) else span(gtop,post,roof); span(gtop+1,post,roof) end
     end
-    drawGoal("left"); drawGoal("right")
-    pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true,no_props=true})
+    drawGoal("left"); drawGoal("right"); pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true,no_props=true})
     local bx,by=50,ground-3.5
     if activeGoal then
       local toR=activeGoal=="right"; local lineX=toR and 89 or 12; local netX=toR and 95 or 6
       if gf<=14 then local u=gf/14; bx=shotX+(lineX-shotX)*u; by=ground-4-sin(u*pi*.85)*14
-        for k=1,3 do local tu=math.max(0,u-k*.09); span(ground-4-sin(tu*pi*.85)*14,shotX+(lineX-shotX)*tu,shotX+(lineX-shotX)*tu) end
       elseif gf<=20 then local u=(gf-14)/6; bx=lineX+(netX-lineX)*u; by=ground-10+u*3
       else local u=(gf-20)/22; bx=netX; by=ground-3.5-math.abs(sin(u*pi*2.2))*(1-u)*7 end
-      if gf>=13 and gf<=22 then local r=3.5+(gf-13)*.55
-        for i=0,7 do local a=i*pi/4+gf*.15; span(ground-10+sin(a)*r,lineX+cos(a)*r,lineX+cos(a)*r) end end
     elseif eff=="live" or eff=="win" then bx=50+sin(t*.07)*24; by=ground-3.5-math.abs(sin(t*.25))*5
-    elseif isFin or eff=="behind" then bx=50; by=ground-3.5
-    else bx=50+sin(t*.05)*8; by=ground-3.5-math.abs(sin(t*.2))*2.5 end
+    elseif not isFin and eff~="behind" then bx=50+sin(t*.05)*8; by=ground-3.5-math.abs(sin(t*.2))*2.5 end
     oval(bx,by,3.3,3.3); oval(bx,by,2.1,2.1,"0"); oval(bx+sin(t*.3)*.9,by,.9,.9)
-    if activeGoal or eff=="win" or eff=="fin_win" then for i=1,7 do local cx=(i*13+t*2)%76+12; span(13+(t+i*5)%12,cx,cx+(i%2)) end end
     local sc=st=="goal_home" and "Gladbach 2:1 Away" or st=="goal_away" and "Gladbach 1:2 Away"
-      or st=="fin_win" and "Gladbach 3:1 BVB" or st=="fin_loss" and "Gladbach 0:2 BVB"
-      or st=="next_up" and "Gladbach -:- Bayern" or LIVE_MATCH.score
-    local sub=st=="goal_home" and "GOAL HOME! ~68' (test)" or st=="goal_away" and "GOAL AWAY! ~74' (test)"
-      or (st=="fin_win" or st=="fin_loss") and "FINAL (test)" or st=="next_up" and "12-06 15:30 CET (test)" or LIVE_MATCH.sub
+      or st=="fin_win" and "Gladbach 3:1 BVB" or st=="fin_loss" and "Gladbach 0:2 BVB" or st=="next_up" and "Gladbach -:- Bayern" or LIVE_MATCH.score
+    local sub=st=="goal_home" and "GOAL HOME! ~68'" or st=="goal_away" and "GOAL AWAY! ~74'"
+      or (st=="fin_win" or st=="fin_loss") and "FINAL" or st=="next_up" and "12-06 15:30 CET" or LIVE_MATCH.sub
     local w={{type="grid",x=0,y=0,cols=cols,rows=rows,scale=scale,cells=table.concat(g)},
       {text=sc,x=0,y=6,width=hub.width,align="center",scale=2},{text=sub,x=0,y=28,width=hub.width,align="center"},
       {text=pet.caption(),x=8,y=hub.height-16,width=hub.width-16,align="center"}}
@@ -343,18 +699,16 @@ return {interval=pet.interval or 100,
     if pt>0 then pt=pt-1; if pt==0 then pet.set_mood(mode=="night" and "sleep" or "idle") end end
     pet.step(e,{embedded=true,ambient=(pt==0),focus_x=mode=="night" and 70 or nil}); local now=hub.clock()
     local g,cols,rows,scale,span,oval=makeGrid(); local ground=rows-2
-    if mode=="night" then oval(86,10,4.5,4.5); oval(88.2,9,4,4,"0"); for i,s in ipairs({{56,12},{66,17},{72,14},{93,19}}) do if (t+i*3)%9<6 then span(s[2],s[1],s[1]) end end
+    if mode=="night" then oval(86,10,4.5,4.5); oval(88.2,9,4,4,"0")
     else oval(86,10,4,4); for i=0,7 do local a=i*pi/4+t*.04; span(10+sin(a)*7,86+cos(a)*7,86+cos(a)*7) end end
-    local lx=93; span(ground-1,lx-3,lx+3); span(ground-2,lx-2,lx+2)
-    for y=ground-11,ground-3 do span(y,lx+1,lx+1) end
-    span(ground-12,lx-1,lx+1); span(ground-13,lx-4,lx); span(ground-12,lx-5,lx-1); span(ground-11,lx-6,lx-1); span(ground-10,lx-6,lx-2)
-    if mode=="night" then for dy=1,8 do if (dy+t)%2==0 then local cx=lx-4-dy*.35; span(ground-10+dy,cx-dy*.65,cx-dy*.65); span(ground-10+dy,cx+dy*.4,cx+dy*.4) end end end
+    local lx=93; span(ground-1,lx-3,lx+3); span(ground-2,lx-2,lx+2); for y=ground-11,ground-3 do span(y,lx+1,lx+1) end
+    span(ground-13,lx-4,lx); span(ground-12,lx-5,lx-1); span(ground-11,lx-6,lx-1); span(ground-10,lx-6,lx-2)
     span(ground,1,cols); pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true})
     if pt>0 then local ax=(pet.anchor and pet.anchor().x) or 50; local py,hx=math.max(13,round(ground-26-(18-pt)*.7)),round(ax-2+sin(pt*.5)*3)
       for i,l in ipairs(HEART) do for j=1,#l do if l:sub(j,j)=="1" then span(py+i-1,hx+j-1,hx+j-1) end end end end
     local hh=mode=="night" and "23:15" or mode=="chime" and "19:00" or string.format("%02d:%02d",(now.hour+1)%24,now.minute)
     return {{type="grid",x=0,y=0,cols=cols,rows=rows,scale=scale,cells=table.concat(g)},
-      {text=hh,x=14,y=6,scale=3},{text=now.date.." CET",x=16,y=34},{text=pet.caption(),x=8,y=hub.height-16,width=hub.width-16,align="center"}}
+      {text=hh,x=14,y=6,scale=3},{text=now.date.." "..(CFG_TZ or "CET"),x=16,y=34},{text=pet.caption(),x=8,y=hub.height-16,width=hub.width-16,align="center"}}
   end}`,
   pomodoro:COMP_HELPERS+`
 local pet=hub.avatar.load(); local ph,t="focus",0
@@ -363,7 +717,7 @@ return {interval=pet.interval or 100,
     ph=m or "focus"; pet.set_mood(ph=="break" and "alert" or "calm", ph=="break" and "BREAK TIME!! Stretch!" or "Quiet focus buddy...") end,
   render=function(e) t=t+1; pet.step(e,{embedded=true,ambient=(ph=="focus"),focus_x=(ph=="focus") and 68 or nil})
     local g,cols,rows,scale,span=makeGrid(); local ground=rows-3
-    local pct=ph=="break" and 1 or (0.35+((t*.002)%0.65)); span(ground,1,cols); span(ground+1,1,math.max(1,round(cols*pct))); span(ground+2,1,math.max(1,round(cols*pct)))
+    local pct=ph=="break" and 1 or (0.35+((t*.002)%0.65)); span(ground,1,cols); span(ground+1,1,math.max(1,round(cols*pct)))
     local hx,hbot=92,ground-1; local htop,hmid=hbot-16,hbot-8
     span(htop,hx-5,hx+5); span(htop+1,hx-4,hx+4); span(hbot,hx-5,hx+5); span(hbot-1,hx-4,hx+4)
     local tf,bf=round((1-pct)*6),round(pct*6)
@@ -386,31 +740,35 @@ return {interval=pet.interval or 100,
     st=m or "calm"; pet.set_mood(st=="due" and "alert" or "calm", st=="due" and "Drink water & stretch!" or "Stay hydrated...") end,
   render=function(e) t=t+1
     if sip>0 then sip=sip-1; if sip==0 then pet.set_mood("calm","Stay hydrated...") end end
-    local due=st=="due" and sip==0
-    pet.step(e,{embedded=true,ambient=(not due and sip==0),focus_x=(due or sip>0) and 72 or 66})
+    local due=st=="due" and sip==0; pet.step(e,{embedded=true,ambient=(not due and sip==0),focus_x=(due or sip>0) and 72 or 66})
     local g,cols,rows,scale,span=makeGrid(); local ground=rows-2; span(ground,1,cols)
-    local gx,gbot,gh=92,ground-1,15; local gtop=gbot-gh
-    local pct=sip>0 and (1-sip/22) or due and 0 or 0.65; local fill=round(pct*(gh-3))
+    local gx,gbot,gh=92,ground-1,15; local gtop=gbot-gh; local fill=round((sip>0 and (1-sip/22) or due and 0 or 0.65)*(gh-3))
     for dy=0,gh do local y=gtop+dy; local h=4.6-(dy/gh)*1.1; local l,r=round(gx-h),round(gx+h)
-      if dy>=gh-1 then span(y,l,r) else span(y,l,l); span(y,r,r)
-        local fb=gh-1-dy; if fb<=fill and fb>=1 then span(y,l+1,r-1); if fb<fill and (dy+t)%2==0 then span(y,gx-1+(t%2),gx-1+(t%2),"0") end end end end
-    if due and t%6<4 then span(gtop-4,gx,gx); span(gtop-3,gx-1,gx+1); span(gtop-2,gx-1,gx+1)
-    elseif sip>0 then local b=(22-sip)%6; span(gtop-2-b,gx-2,gx-2); span(gtop-1-(b//2),gx+2,gx+2) end
+      if dy>=gh-1 then span(y,l,r) else span(y,l,l); span(y,r,r); local fb=gh-1-dy; if fb<=fill and fb>=1 then span(y,l+1,r-1) end end end
     pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true})
     if sip>0 then local ax=(pet.anchor and pet.anchor().x) or 50; local py,hx=math.max(13,round(ground-26-(22-sip)*.6)),round(ax-2+sin(sip*.5)*3)
       for i,l in ipairs(HEART) do for j=1,#l do if l:sub(j,j)=="1" then span(py+i-1,hx+j-1,hx+j-1) end end end end
     return {{type="grid",x=0,y=0,cols=cols,rows=rows,scale=scale,cells=table.concat(g)},
       {text=due and "DRINK & STRETCH!" or string.format("NEXT SIP  %02d:00",CFG_HYDR or 45),x=10,y=6,scale=2,width=320},
-      {text=cups.." cups today · Select to sip",x=10,y=28,width=320},{text=pet.caption(),x=8,y=hub.height-16,width=hub.width-16,align="center"}}
+      {text=cups.." cups today | Select to sip",x=10,y=28,width=320},{text=pet.caption(),x=8,y=hub.height-16,width=hub.width-16,align="center"}}
   end}`,
   dashboard:COMP_HELPERS+`
-local pet=hub.avatar.load(); local pages={"clock","weather","transit","match"}; local pi2,t,pt,hold=1,0,0,0
+local pet=hub.avatar.load(); local pages={"clock","weather","transit","match","pomodoro","hydration"}; local pi2,t,pt,hold=1,0,0,0
 local HEART={"01010","11111","11111","01110","00100"}
+local function vehX(m) return m==0 and (72+(t*2)%28) or m<=2 and (72+(t%2)) or m<=5 and (18+(5-m)*14+(t%12)) or (4+(t//3)%16) end
 local function sync()
   local pg=pages[pi2]
-  if pt>0 then pet.set_mood("cheer","<3 Happy desk!"); return end
-  if pg=="transit" then local d=LIVE_TRANSIT[1]; pet.set_mood(d and d.mins<=2 and "alert" or d and d.mins<=5 and "hurry" or "idle")
+  if pt>0 then pet.set_mood("cheer","<3 Happy buddy!"); return end
+  if pg=="transit" then local d=LIVE_TRANSIT[1]; local m=d and d.mins or 9
+    if not d then pet.set_mood("idle","Checking MVG...")
+    elseif m==0 then pet.set_mood("alert",d.tag.." departing!!")
+    elseif m<=2 then pet.set_mood("alert","RUN!! "..d.tag.." "..m.."m!!")
+    elseif m<=5 then pet.set_mood("hurry","Keys! "..d.tag.." "..m.."m!")
+    elseif d.delay>=5 then pet.set_mood("rain","MVG +"..d.delay.."m delay!")
+    else pet.set_mood("idle","Waiting for "..d.tag.."...") end
   elseif pg=="match" then pet.set_mood(LIVE_MATCH.state=="win" and "cheer" or LIVE_MATCH.state=="live" and "hurry" or "idle")
+  elseif pg=="pomodoro" then pet.set_mood("calm","Quiet focus...")
+  elseif pg=="hydration" then pet.set_mood("calm","Stay hydrated...")
   else pet.set_mood("idle") end
 end; sync()
 return {interval=pet.interval or 100,
@@ -420,32 +778,47 @@ return {interval=pet.interval or 100,
   render=function(e) t=t+1
     if pt>0 then pt=pt-1; if pt==0 then sync() end end
     if hold>0 then hold=hold-1 elseif t%80==0 then pi2=pi2%#pages+1; sync() end
-    local pg=pages[pi2]; local noP=pg=="match"
-    local fx=pg=="transit" and 70 or pg=="match" and (50+sin(t*.07)*20) or nil
-    pet.step(e,{embedded=true,no_props=noP,ambient=(pg=="clock" and pt==0),focus_x=fx})
-    local g,cols,rows,scale,span,oval=makeGrid(); local ground=rows-2; span(ground,1,cols)
+    local pg=pages[pi2]; local noP=(pg=="match" or pg=="transit"); local d=LIVE_TRANSIT[1]; local m=d and d.mins or 9; local vx=vehX(m)
+    local fx=pg=="transit" and (m==0 and math.min(68,vx-8) or m<=2 and 54 or m<=5 and math.max(20,math.min(60,vx+8)) or nil)
+      or pg=="match" and (50+sin(t*.07)*20) or pg=="pomodoro" and 68 or pg=="hydration" and 66 or nil
+    pet.step(e,{embedded=true,no_props=noP,ambient=(pg=="clock" or pg=="pomodoro" or pg=="hydration") and pt==0,focus_x=fx})
+    local g,cols,rows,scale,span,oval=makeGrid(96); local ground=rows-2; span(ground,1,cols)
     local function rect(x1,y1,x2,y2,ink) for y=round(y1),round(y2) do span(y,x1,x2,ink) end end
-    local title,sub,pill="","","CLOCK"
-    if pg=="clock" then local now=hub.clock(); oval(86,12,4,4); title=string.format("%02d:%02d",(now.hour+1)%24,now.minute); sub=now.date.." CET"
-      local lx=93; span(ground-1,lx-3,lx+3); for y=ground-11,ground-2 do span(y,lx+1,lx+1) end; span(ground-12,lx-5,lx)
-    elseif pg=="weather" then pill="WX"; oval(78,12,6,3.5); oval(84,13,5,3); title="6 C  MUNICH"; sub="Live Open-Meteo"
-    elseif pg=="transit" then pill="MVG"; local d=LIVE_TRANSIT[1]; local sx=93
-      rect(sx,ground-16,sx+1,ground-1); oval(sx+.5,ground-20,4.2,4.2); oval(sx+.5,ground-20,2.8,2.8,"0")
-      rect(sx-1,ground-22,sx-1,ground-18); rect(sx+2,ground-22,sx+2,ground-18); span(ground-20,sx-1,sx+2)
-      local vx=74+(t//2)%14; span(15,72,99); rect(vx,9,vx+13,13); for wx2=2,10,3 do rect(vx+wx2,10,vx+wx2+1,11,"0") end
-      oval(vx+3,14,1.2,1.2); oval(vx+10,14,1.2,1.2)
-      title=d and d.title or (TRANSIT_STOP or "DONNERSBERGERBR."); sub=d and d.sub or "Loading MVG..."
-    else pill="BL1"; for x=2,cols-1,5 do span(ground+1,x,x+1) end
+    local pill="CLOCK"; local w={{type="grid",x=0,y=96,cols=cols,rows=rows,scale=scale,cells=""},{type="rect",x=8,y=93,width=hub.width-16,height=1}}
+    if pg=="clock" then local now=hub.clock(); oval(84,8,4.4,4.4); span(ground-1,90,96); rect(94,ground-11,94,ground-2); rect(88,ground-12,92,ground-10)
+      w[#w+1]={text=string.format("%02d:%02d",(now.hour+1)%24,now.minute),x=10,y=8,scale=4}; w[#w+1]={text=now.date.." "..(CFG_TZ or "CET"),x=12,y=58,scale=2}
+    elseif pg=="weather" then pill="WX"; local ox=74+sin(t*.03)*4; oval(ox-6,9,6,3); oval(ox+6,9,6,3); oval(ox,6,7,3.8)
+      w[#w+1]={text=LIVE_WX.temp,x=10,y=4,scale=4}; w[#w+1]={text=LIVE_WX.label,x=122,y=6,scale=3}; w[#w+1]={text=(CFG_CITY or "MUNICH"):upper(),x=122,y=32}
+      w[#w+1]={type="rect",x=10,y=50,width=hub.width-20,height=1}
+      for i,f in ipairs(LIVE_WX.cols) do local bx=10+(i-1)*130; if i>1 then w[#w+1]={type="rect",x=bx-6,y=55,width=1,height=32} end
+        w[#w+1]={text=f[1],x=bx,y=54}; w[#w+1]={text=f[2],x=bx,y=70,scale=2} end
+    elseif pg=="transit" then pill="ALL"
+      rect(92,ground-15,93,ground-1); oval(92.5,ground-19,4,4); oval(92.5,ground-19,2.6,2.6,"0"); rect(91,ground-21,91,ground-17); rect(94,ground-21,94,ground-17); span(ground-19,91,94)
+      if d and d.kind=="SBAHN" then span(1,1,cols); rect(vx+6,2,vx+8,2); rect(vx,3,vx+20,7); for j=2,16,4 do rect(vx+j,4,vx+j+2,5,"0") end
+      else rect(vx,ground-7,vx+15,ground-2); for j=2,11,3 do rect(vx+j,ground-6,vx+j+1,ground-4,"0") end; oval(vx+3,ground-1,1.3,1.3); oval(vx+12,ground-1,1.3,1.3) end
+      if d then local dest=#d.dest>13 and (d.dest:sub(1,12)..".") or d.dest
+        w[#w+1]={type="rect",x=10,y=8,width=74,height=34}; w[#w+1]={type="rect",x=12,y=10,width=70,height=30,inverse=1}; w[#w+1]={text=d.tag,x=10,y=13,width=74,scale=3,align="center"}
+        local sm=m==0 or m>99
+        w[#w+1]={text=dest,x=90,y=14,scale=2,width=142}; w[#w+1]={text=m==0 and "NOW" or (m.."m"),x=232,y=sm and 13 or 4,width=100,scale=sm and 3 or 4,align="right"}
+        w[#w+1]={text=(d.rt or "LIVE")..(d.delay>0 and (" +"..d.delay.."m") or ""),x=10,y=50,scale=2}
+        if #LIVE_TRANSIT>1 then local nd=LIVE_TRANSIT[2]; w[#w+1]={text="Next: "..nd.tag.." "..nd.mins.."m",x=172,y=52,width=220,align="right"} end
+        w[#w+1]={text=TRANSIT_STOP or "DONNERSBERGERBR.",x=10,y=74}
+      else w[#w+1]={text=TRANSIT_STOP or "DONNERSBERGERBR.",x=10,y=12,scale=3}; w[#w+1]={text="Loading MVG...",x=10,y=50,scale=2} end
+    elseif pg=="match" then pill="BL1"; for x=2,cols-1,5 do span(ground+1,x,x+1) end
       rect(5,ground-17,12,ground-16); rect(11,ground-17,12,ground); rect(89,ground-17,96,ground-16); rect(89,ground-17,90,ground)
       local bx=50+sin(t*.07)*20; oval(bx,ground-4,3,3); oval(bx,ground-4,1.8,1.8,"0")
-      title=LIVE_MATCH.score; sub=LIVE_MATCH.sub end
+      w[#w+1]={text=LIVE_MATCH.score,x=10,y=10,scale=3,width=318}; w[#w+1]={text=LIVE_MATCH.sub,x=10,y=50,scale=2}
+    elseif pg=="pomodoro" then pill="FOCUS"; local hb,ht=ground-1,ground-17; rect(87,ht,97,ht+1); rect(87,hb-1,97,hb); rect(89,ht+2,95,ht+7); rect(90,hb-6,94,hb-2)
+      w[#w+1]={text=string.format("%02d:00",CFG_FOCUS or 25),x=10,y=8,scale=4}; w[#w+1]={text="FOCUS",x=12,y=56,scale=3}; w[#w+1]={text="Select: start",x=220,y=62,width=172,align="right"}
+    else pill="SIP"; local gb=ground-1; rect(88,gb-14,88,gb-1); rect(96,gb-14,96,gb-1); span(gb,88,96); rect(89,gb-8,95,gb-1)
+      w[#w+1]={text=string.format("%02d:00",CFG_HYDR or 45),x=10,y=8,scale=4}; w[#w+1]={text="2 cups | Select to sip",x=12,y=58,scale=2} end
     pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true,no_props=noP})
-    if pt>0 then local ax=(pet.anchor and pet.anchor().x) or 50; local py,hx=math.max(13,round(ground-26-(18-pt)*.7)),round(ax-2+sin(pt*.5)*3)
+    if pt>0 then local ax=(pet.anchor and pet.anchor().x) or 50; local py,hx=math.max(2,round(ground-24-(18-pt)*.5)),round(ax-2+sin(pt*.5)*3)
       for i,l in ipairs(HEART) do for j=1,#l do if l:sub(j,j)=="1" then span(py+i-1,hx+j-1,hx+j-1) end end end end
-    return {{type="grid",x=0,y=0,cols=cols,rows=rows,scale=scale,cells=table.concat(g)},
-      {text=title,x=8,y=4,scale=2,width=310},{text=sub,x=8,y=24,width=310},
-      {type="rect",x=hub.width-62,y=4,width=54,height=18},{text=pill,x=hub.width-62,y=6,width=54,align="center",inverse=1},
-      {text=pet.caption(),x=8,y=hub.height-16,width=hub.width-16,align="center"}}
+    w[1].cells=table.concat(g); w[#w+1]={type="rect",x=hub.width-62,y=6,width=54,height=18}; w[#w+1]={type="rect",x=hub.width-61,y=7,width=52,height=16,inverse=1}; w[#w+1]={text=pill,x=hub.width-62,y=7,width=54,align="center"}
+    for i=1,#pages do local a=i==pi2; w[#w+1]={type="rect",x=hub.width-10-(#pages-i)*8,y=28,width=a and 6 or 3,height=a and 4 or 3} end
+    w[#w+1]={text=pet.caption(),x=8,y=hub.height-16,width=hub.width-16,align="center"}
+    return w
   end}`,
 };
 const COMP_GLUE=`
@@ -458,15 +831,14 @@ hub={width=400,height=272,buttons=function() return {left=false,right=false} end
       local c,e=load(s,id,"t"); if not c then error(e) end return c() end}}
 APP,ERR,RES=nil,nil,nil
 LIVE_MATCH={score="Loading BL1...",sub="OpenLigaDB",state="idle"}
-LIVE_TRANSIT={}
-TRANSIT_IDX=1
-TRANSIT_FLT="ALL"
-TRANSIT_STOP="DONNERSBERGERBR."
-CFG_FOCUS,CFG_HYDR=25,45
-function SET_CFG(f,h,stop) CFG_FOCUS=f or 25; CFG_HYDR=h or 45; TRANSIT_STOP=stop or "DONNERSBERGERBR." end
+LIVE_WX={temp="14C",label="CLOUDY",cols={{"AM FOG","6C"},{"NOON SUN","14C"},{"PM RN","11C"}}}
+LIVE_TRANSIT={}; TRANSIT_IDX=1; TRANSIT_FLT="ALL"; TRANSIT_STOP="DONNERSBERGERBR."
+CFG_FOCUS,CFG_HYDR,CFG_CITY,CFG_TZ=25,45,"Munich","CET"
+function SET_CFG(f,h,stop,city,tz) CFG_FOCUS=f or 25; CFG_HYDR=h or 45; TRANSIT_STOP=stop or "DONNERSBERGERBR."; CFG_CITY=city or "Munich"; CFG_TZ=tz or "CET" end
+function SET_WX(temp,label,a1,a2,b1,b2,c1,c2) LIVE_WX={temp=temp or "14C",label=label or "CLOUDY",cols={{a1 or "AM CLD",a2 or "9C"},{b1 or "NOON SUN",b2 or "15C"},{c1 or "PM RN",c2 or "11C"}}} end
 function SET_MATCH(sc,sub,st) LIVE_MATCH={score=sc,sub=sub,state=st} end
 function CLEAR_TRANSIT(flt) LIVE_TRANSIT={}; TRANSIT_IDX=1; TRANSIT_FLT=flt or "ALL" end
-function ADD_TRANSIT(kind,tag,title,sub,mins,delay) LIVE_TRANSIT[#LIVE_TRANSIT+1]={kind=kind,tag=tag,title=title,sub=sub,mins=mins,delay=delay} end
+function ADD_TRANSIT(kind,tag,dest,rt,mins,delay) LIVE_TRANSIT[#LIVE_TRANSIT+1]={kind=kind,tag=tag,dest=dest,rt=rt,mins=mins,delay=delay} end
 function REG(n,s) if not SRC[n] then NAMES[#NAMES+1]=n end SRC[n]=s end
 function SET_ACT(n) ACT=n end
 function SET_CLK(y,mo,d,h,mi,s,ts,ds) CLK={year=y,month=mo,day=d,hour=h,minute=mi,second=s,time=ts,date=ds} end
@@ -475,27 +847,19 @@ function BOOT(s) ERR,APP,RES=nil,nil,nil; local c,e=load(s,"app","t"); if not c 
 function SET_MOOD(m) if APP and APP.set_mood then pcall(APP.set_mood,m) end end
 function TICK() RES=nil; if not APP then return end; local ok,v=pcall(APP.render,"tick"); if ok then RES=v else ERR=tostring(v) end end`;
 
-function compMsg(t,err=false){$('comp-message').textContent=t;$('comp-message').classList.toggle('error',err)}
+function compMsg(t,err=false){$('comp-message').textContent=t;$('comp-message').classList.toggle('error',err);if($('studio-comp-msg')){$('studio-comp-msg').textContent=t;$('studio-comp-msg').classList.toggle('error',err)}}
 function stopPreview(){clearInterval(compTimer);compTimer=null}
 function ensureFengari(){if(window.fengari)return Promise.resolve(true);if(!fengariLoad)fengariLoad=new Promise(res=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/fengari-web@0.1.4/dist/fengari-web.js';s.onload=()=>res(!!window.fengari);s.onerror=()=>res(false);document.head.appendChild(s)});return fengariLoad}
 function fmtPet(id){return id.replace(/[_-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase())}
-function renderCompList(){const el=$('comp-list');el.replaceChildren();for(const name of compState.avatars){const b=document.createElement('button');b.classList.toggle('active',name===compState.active);b.textContent=fmtPet(name);const s=document.createElement('small');s.textContent=name===compState.active?'Active companion':'Select';b.append(s);b.onclick=()=>selectCompanion(name);el.append(b)}$('comp-calm').textContent=compState.calm?'Calm mode':'Lively mode';$('comp-calm').classList.toggle('primary',compState.calm)}
-function renderPresets(){const list=COMP_PRESETS[$('comp-scene').value]||COMP_PRESETS.standalone;if(!list.some(p=>p[0]===compPreset))compPreset=list[0][0];const el=$('comp-presets');el.replaceChildren();for(const [id,lbl] of list){const b=document.createElement('button');b.type='button';b.textContent=lbl;b.classList.toggle('active',id===compPreset);b.onclick=()=>{if($('comp-scene').value==='transit'&&id!=='next'){compPreset=id;renderPresets();startPreview($('comp-source').value||undefined);return}if(id!=='next'&&id!=='pet'&&id!=='sip')compPreset=id;renderPresets();if(compLua){compLua.call('SET_MOOD',[id]);compLua.tick()}};el.append(b)}}
+function renderCompList(){const el=$('comp-list');el.replaceChildren();for(const name of compState.avatars){const b=document.createElement('button');b.classList.toggle('active',name===compState.active);b.textContent=fmtPet(name);const s=document.createElement('small');s.textContent=name===compState.active?'Active buddy':'Pick';b.append(s);b.onclick=()=>selectCompanion(name);el.append(b)}$('comp-calm').textContent=compState.calm?'Calm mode':'Lively mode';$('comp-calm').classList.toggle('primary',compState.calm)}
+function renderPresets(){const list=COMP_PRESETS[$('comp-scene').value]||COMP_PRESETS.standalone;if(!list.some(p=>p[0]===compPreset))compPreset=list[0][0];const el=$('comp-presets');el.replaceChildren();for(const [id,lbl] of list){const b=document.createElement('button');b.type='button';b.textContent=lbl;b.classList.toggle('active',id===compPreset);b.onclick=()=>{if($('comp-scene').value==='transit'&&(id==='all'||id==='bus'||id==='sbahn')){compPreset=id;renderPresets();startPreview($('comp-source').value||undefined);return}if(id!=='next'&&id!=='pet'&&id!=='sip')compPreset=id;renderPresets();if(compLua){compLua.call('SET_MOOD',[id]);compLua.tick()}};el.append(b)}}
 const COMP_STARTER=`-- Name: My Companion
 local frame,x,caption,mood=0,50,"Hello!","idle"
-local function step(e)
-  if e~="tick" then return end
-  frame=frame+1
-  x=50+math.sin(frame*0.1)*18
-end
+local function step(e) if e~="tick" then return end frame=frame+1; x=50+math.sin(frame*0.1)*18 end
 local function draw_into(grid,opts)
-  opts=opts or {}
-  local cols,rows=opts.cols or #grid[1],#grid
-  local ground=opts.ground or (rows-6)
-  local function span(y,a,b,ink)
-    y,a,b=math.floor(y+0.5),math.max(1,math.floor(a+0.5)),math.min(cols,math.floor(b+0.5))
-    if grid[y] and a<=b then grid[y]=grid[y]:sub(1,a-1)..string.rep(ink or "1",b-a+1)..grid[y]:sub(b+1) end
-  end
+  opts=opts or {}; local cols,rows=opts.cols or #grid[1],#grid; local ground=opts.ground or (rows-6)
+  local function span(y,a,b,ink) y,a,b=math.floor(y+0.5),math.max(1,math.floor(a+0.5)),math.min(cols,math.floor(b+0.5))
+    if grid[y] and a<=b then grid[y]=grid[y]:sub(1,a-1)..string.rep(ink or "1",b-a+1)..grid[y]:sub(b+1) end end
   if not opts.no_floor then span(ground,1,cols) end
   local cy=ground-8-math.abs(math.sin(frame*0.25))*4
   for dy=-6,6 do local dx=math.sqrt(math.max(0,36-dy*dy))*1.2; span(cy+dy,x-dx,x+dx) end
@@ -503,28 +867,22 @@ local function draw_into(grid,opts)
   return grid
 end
 local function draw(opts)
-  opts=opts or {}
-  local cols,scale,x0,y0=opts.cols or 100,opts.scale or 4,opts.x or 0,opts.y or 24
-  local rows=opts.rows or math.min(60,(hub.height-y0-20)//scale)
-  local g={} for i=1,rows do g[i]=string.rep("0",cols) end
-  draw_into(g,opts)
-  return {type="grid",x=x0,y=y0,cols=cols,rows=rows,scale=scale,cells=table.concat(g)}
+  opts=opts or {}; local cols,scale,x0,y0=opts.cols or 100,opts.scale or 4,opts.x or 0,opts.y or 24
+  local rows=opts.rows or math.min(60,(hub.height-y0-20)//scale); local g={} for i=1,rows do g[i]=string.rep("0",cols) end
+  draw_into(g,opts); return {type="grid",x=x0,y=y0,cols=cols,rows=rows,scale=scale,cells=table.concat(g)}
 end
-return {
-  name="My Companion",interval=100,step=step,draw=draw,draw_into=draw_into,
+return {name="My Companion",interval=100,step=step,draw=draw,draw_into=draw_into,
   set_mood=function(m,t) mood=m or "idle"; caption=t or ("Mood: "..mood) end,
-  anchor=function() return {x=math.floor(x+0.5)} end,
-  caption=function() return caption end,
-  render=function(e) step(e); return {draw(),{text="MY COMPANION",x=8,y=2},{text=caption,x=120,y=2,width=hub.width-128,align="right"}} end,
-}`;
-let compDirty=false;
+  anchor=function() return {x=math.floor(x+0.5)} end, caption=function() return caption end,
+  render=function(e) step(e); return {draw(),{text="MY COMPANION",x=8,y=2},{text=caption,x=120,y=2,width=hub.width-128,align="right"}} end}
+`;
 function updateCompBytes(){const n=new TextEncoder().encode($('comp-source').value).length;const el=$('comp-bytes');el.textContent=`${n.toLocaleString()} / 16,384 B`;el.classList.toggle('error',n>16384)}
 $('comp-source').addEventListener('input',()=>{compDirty=true;updateCompBytes()});
 $('comp-id').addEventListener('input',()=>{compDirty=true});
 $('comp-source').addEventListener('keydown',event=>{if(event.key==='Tab'){event.preventDefault();const i=event.target;i.setRangeText('  ',i.selectionStart,i.selectionEnd,'end');compDirty=true}});
 
 function initCompLua(){if(compLua)return compLua;const {lua,lauxlib,lualib,to_luastring,to_jsstring}=window.fengari;const L=lauxlib.luaL_newstate();lualib.luaL_openlibs(L);const buf=to_luastring(COMP_GLUE);lauxlib.luaL_loadbufferx(L,buf,buf.length,to_luastring('g'),null);lua.lua_pcall(L,0,0,0);
-  const cv=$('comp-canvas'), ctx=cv.getContext('2d'), FONTS=[14,18,24]; ctx.setTransform(2,0,0,2,0,0);
+  const cv=$('comp-canvas'), ctx=cv.getContext('2d'), FONTS=[14,18,24,40]; ctx.setTransform(2,0,0,2,0,0);
   const call=(fn,args)=>{lua.lua_getglobal(L,to_luastring(fn));for(const a of args){if(typeof a==='number')lua.lua_pushnumber(L,a);else lua.lua_pushstring(L,to_luastring(String(a)))}return lua.lua_pcall(L,args.length,0,0)===lua.LUA_OK};
   const err=()=>{lua.lua_getglobal(L,to_luastring('ERR'));const e=lua.lua_isnil(L,-1)?null:to_jsstring(lua.lua_tostring(L,-1));lua.lua_pop(L,1);return e};
   const fnum=k=>{lua.lua_getfield(L,-1,to_luastring(k));const v=lua.lua_isnumber(L,-1)?lua.lua_tonumber(L,-1):null;lua.lua_pop(L,1);return v};
@@ -536,14 +894,21 @@ function initCompLua(){if(compLua)return compLua;const {lua,lauxlib,lualib,to_lu
     for(let i=1;i<=n;i++){lua.lua_rawgeti(L,-1,i);if(lua.lua_istable(L,-1)){const ty=fstr('type')||'label',x=fnum('x')||0,y=fnum('y')||0;
       if(ty==='grid'){const sc=fnum('scale')||4,c=fnum('cols')||0,r=fnum('rows')||0,cells=fstr('cells');if(cells&&c&&r){ctx.fillStyle='#000';for(let j=0;j<Math.min(c*r,cells.length);j++)if(cells.charCodeAt(j)===49)ctx.fillRect(x+(j%c)*sc,y+Math.floor(j/c)*sc,sc,sc)}}
       else if(ty==='rect'){ctx.fillStyle=fnum('inverse')?'#fff':'#000';ctx.fillRect(x,y,fnum('width')||1,fnum('height')||1)}
-      else if(ty==='label'){const txt=fstr('text');if(txt!=null){const fs=FONTS[Math.max(1,Math.min(3,fnum('scale')||1))-1],w=fnum('width')??400,al=fstr('align')||'left';ctx.font=fs+'px ui-monospace,monospace';ctx.textAlign=al;ctx.fillStyle=fnum('inverse')?'#fff':'#000';ctx.fillText(txt,x+(al==='center'?w/2:al==='right'?w:0),y+fs);ctx.textAlign='left'}}
+      else if(ty==='label'){const txt=fstr('text');if(txt!=null){const fs=FONTS[Math.max(1,Math.min(4,fnum('scale')||1))-1],w=fnum('width')??400,al=fstr('align')||'left';ctx.font=(fs>=40?'700 ':'')+fs+'px system-ui,sans-serif';ctx.textAlign=al;ctx.fillStyle=fnum('inverse')?'#fff':'#000';ctx.fillText(txt,x+(al==='center'?w/2:al==='right'?w:0),y+fs*.86);ctx.textAlign='left'}}
     }lua.lua_pop(L,1)}lua.lua_pop(L,1)};
   compLua={call,tick,err};return compLua}
-let liveMatchCache=null, cfgStopId='de:09162:8', cfgStopName='DONNERSBERGERBR.';
-function updateCfgBar(){const s=$('comp-scene').value;const stop=s==='transit'||s==='dashboard',team=s==='match'||s==='dashboard',pomo=s==='pomodoro',hydr=s==='hydration';
-  $('cfg-stop-box').hidden=!stop;$('cfg-team-box').hidden=!team;$('cfg-pomo-box').hidden=!pomo;$('cfg-hydr-box').hidden=!hydr;
-  $('comp-cfg').hidden=!(stop||team||pomo||hydr)}
-async function fetchLiveMatch(){const tid=Number($('cfg-team').value)||87;try{const r1=await fetch('https://api.openligadb.de/getmatchdata/bl1');const d1=await r1.json();
+
+let liveMatchCache=null, liveWxCache=null;
+async function fetchLiveWeather(){try{
+  const lat=encodeURIComponent($('prof-lat').value.trim()||'48.137'),lon=encodeURIComponent($('prof-lon').value.trim()||'11.575');
+  const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code&forecast_days=1&timezone=auto`);
+  const d=await r.json();const c=d.current;if(!c||c.temperature_2m==null)return liveWxCache;
+  const tag=cd=>{cd=Number(cd)||0;if((cd>=71&&cd<=77)||cd===85||cd===86)return'SN';if(cd>=95)return'STM';if((cd>=51&&cd<=67)||(cd>=80&&cd<=82))return'RN';if(cd===45||cd===48)return'FOG';return cd<=1?'SUN':'CLD'};
+  const lbl=c.is_day===0?'CLEAR':tag(c.weather_code)==='SN'?'SNOW':(tag(c.weather_code)==='RN'||tag(c.weather_code)==='STM')?'RAIN':tag(c.weather_code)==='SUN'?'SUNNY':'CLOUDY';
+  const ht=d.hourly?.temperature_2m||[],hc=d.hourly?.weather_code||[],cols=[];
+  for(const [i,name] of [[9,'AM'],[12,'NOON'],[17,'PM']])cols.push(`${name} ${tag(hc[i])}`,ht[i]!=null?`${Math.round(ht[i])}C`:'--');
+  liveWxCache={temp:`${Math.round(c.temperature_2m)}C`,label:lbl,cols};return liveWxCache}catch{return liveWxCache}}
+async function fetchLiveMatch(){const tid=Number($('prof-team').value)||87;try{const r1=await fetch('https://api.openligadb.de/getmatchdata/bl1');const d1=await r1.json();
   let list=d1;if(d1?.[0]?.leagueSeason&&d1?.[0]?.group?.groupOrderID){const r2=await fetch(`https://api.openligadb.de/getmatchdata/bl1/${d1[0].leagueSeason}/${d1[0].group.groupOrderID}`);if(r2.ok)list=await r2.json()}
   const norm=s=>String(s||'').replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/Ä/g,'Ae').replace(/Ö/g,'Oe').replace(/Ü/g,'Ue').replace(/ß/g,'ss');
   const now=Date.now();
@@ -566,7 +931,7 @@ async function fetchLiveMatch(){const tid=Number($('cfg-team').value)||87;try{co
   liveMatchCache={score,sub,state};return liveMatchCache}catch{return liveMatchCache}}
 
 async function fetchLiveTransit(filter){const types=filter==='bus'?'BUS':filter==='sbahn'?'SBAHN':'BUS,SBAHN';try{
-  const r=await fetch(`https://www.mvg.de/api/bgw-pt/v3/departures?globalId=${encodeURIComponent(cfgStopId)}&limit=12&transportTypes=${types}`);
+  const r=await fetch(`https://www.mvg.de/api/bgw-pt/v3/departures?globalId=${encodeURIComponent(hubCfg.stop_id||'de:09162:8')}&limit=12&transportTypes=${types}`);
   const list=await r.json();const now=Date.now();
   const norm=s=>String(s||'').replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/Ä/g,'Ae').replace(/Ö/g,'Oe').replace(/Ü/g,'Ue').replace(/ß/g,'ss');
   return list.filter(x=>!x.cancelled&&x.label&&x.destination).slice(0,8).map(x=>{
@@ -575,73 +940,60 @@ async function fetchLiveTransit(filter){const types=filter==='bus'?'BUS':filter=
     const mins=Math.max(0,Math.round((ms-now)/60000));
     const delay=Number(x.delayInMinutes)||0;
     const dest=norm(x.destination);
-    const title=`${kind==='SBAHN'?x.label:'BUS '+x.label}  ${dest.length>15?dest.slice(0,14)+'.':dest}`;
-    const sub=`In ${mins} min  ${x.realtime?'LIVE':'SCHED'}${delay>0?' +'+delay:''}`;
-    return [kind,norm(x.label),title,sub,mins,delay]})}catch{return []}}
+    return [kind,norm(x.label),dest,x.realtime?'LIVE':'SCHED',mins,delay]})}catch{return []}}
 
-async function startPreview(overrideSrc){const id=++compLoadId;stopPreview();updateCfgBar();renderPresets();const name=$('comp-id').value.trim()||compState.active;
+async function startPreview(overrideSrc){const id=++compLoadId;stopPreview();renderPresets();const name=$('comp-id').value.trim()||compState.active;
   if(!name){$('comp-preview-status').textContent='No companions installed in /data/avatars/.';return}
   let src=overrideSrc;
   try{if(src==null){if(!compCache.has(name))compCache.set(name,await api(`/api/avatars/${encodeURIComponent(name)}.lua`));src=compCache.get(name);if(id!==compLoadId)return;$('comp-id').value=name;$('comp-source').value=src;compDirty=false;updateCompBytes()}}
   catch(e){if(id===compLoadId)$('comp-preview-status').textContent='Load error: '+e.message;return}
   const bytes=new TextEncoder().encode(src).length;
-  $('comp-preview-status').textContent='Loading preview…';
-  if(!await ensureFengari()){if(id===compLoadId)$('comp-preview-status').textContent=`${name}.lua (${bytes} / 16384 B) · Live preview unavailable offline.`;return}
+  $('comp-preview-status').textContent='Loading live preview…';
+  if(!await ensureFengari()){if(id===compLoadId)$('comp-preview-status').textContent=`${fmtPet(name)} (${bytes} B) · Browser preview needs internet, device works offline.`;return}
   try{const vm=initCompLua();vm.call('REG',[name,src]);vm.call('SET_ACT',[name]);
-    vm.call('SET_CFG',[Number($('cfg-focus').value)||25,Number($('cfg-hydr').value)||45,cfgStopName]);
+    vm.call('SET_CFG',[Number($('prof-focus').value)||25,Number($('prof-hydr').value)||45,$('prof-stop').value.trim()||hubCfg.stop_name,$('prof-city').value.trim()||'Munich',$('prof-tz').value||'CET']);
     const scene=$('comp-scene').value;
+    if(scene==='weather'||scene==='dashboard'){const lw=await fetchLiveWeather();if(id!==compLoadId)return;if(lw)vm.call('SET_WX',[lw.temp,lw.label,...lw.cols])}
     if(scene==='match'||scene==='dashboard'){const lm=await fetchLiveMatch();if(id!==compLoadId)return;if(lm)vm.call('SET_MATCH',[lm.score,lm.sub,lm.state])}
     if(scene==='transit'||scene==='dashboard'){const lt=await fetchLiveTransit(scene==='transit'?compPreset:'all');if(id!==compLoadId)return;const flt=scene==='transit'?(compPreset==='bus'?'BUS':compPreset==='sbahn'?'S-BAHN':'ALL'):'ALL';vm.call('CLEAR_TRANSIT',[flt]);for(const d of lt)vm.call('ADD_TRANSIT',d)}
     vm.call('BOOT',[COMP_SCENES[scene]||src]);
     const e=vm.err();if(e){$('comp-preview-status').textContent='Lua error: '+e;return}
     vm.call('SET_MOOD',[compState.calm?'calm':compPreset]);vm.tick();
-    if(!vm.err()){$('comp-preview-status').textContent=`Previewing ${fmtPet(name)} (${bytes} / 16384 B)`;
+    if(!vm.err()){$('comp-preview-status').textContent=`Previewing ${fmtPet(name)} · 400×272 e-paper`;
       if(!compPaused)compTimer=setInterval(()=>vm.tick(),100)}}catch(e){if(id===compLoadId)$('comp-preview-status').textContent='Preview error: '+e.message}}
-async function openCompanions(){try{compState=JSON.parse(await api('/api/avatars'));renderCompList();if(compState.active){$('comp-id').value=compState.active;await startPreview()}}catch(e){compMsg(e.message,true)}}
-async function selectCompanion(name){if(compDirty&&!confirm('Discard unsaved companion edits?'))return;try{compState=JSON.parse(await api('/api/avatars',{method:'PUT',body:`active=${encodeURIComponent(name)}`}));renderCompList();$('comp-id').value=name;compMsg(`Active companion set to ${fmtPet(name)}.`);await startPreview()}catch(e){compMsg(e.message,true)}}
+
+async function openHub(){try{await loadConfig();compState=JSON.parse(await api('/api/avatars'));renderCompList();if(compState.active){$('comp-id').value=compState.active;await Promise.all([startPreview(),loadMemory(compState.active)])}}catch(e){compMsg(e.message,true)}}
+async function selectCompanion(name){if(compDirty&&!confirm('Discard unsaved companion edits in Studio?'))return;if(memDirty&&!confirm('Discard unsaved memory.md edits?'))return;try{compState=JSON.parse(await api('/api/avatars',{method:'PUT',body:`active=${encodeURIComponent(name)}`}));renderCompList();$('comp-id').value=name;compMsg(`Active companion set to ${fmtPet(name)}.`);await Promise.all([startPreview(),loadMemory(name)])}catch(e){compMsg(e.message,true)}}
 async function saveCompanion(run=false){const id=$('comp-id').value.trim();if(!/^[A-Za-z0-9_-]{1,31}$/.test(id))return compMsg('Use a companion ID with 1–31 letters, digits, _ or -.',true);
   const src=$('comp-source').value;const bytes=new TextEncoder().encode(src).length;if(bytes>16384)return compMsg(`Companion is ${bytes} bytes (max 16384).`,true);
   try{await api(`/api/avatars/${encodeURIComponent(id)}.lua`,{method:'PUT',body:src});compCache.set(id,src);compDirty=false;
     compState=JSON.parse(await api('/api/avatars',{method:'PUT',body:`active=${encodeURIComponent(id)}`}));renderCompList();
-    if(run)await api('/api/run/companions',{method:'POST'});
-    compMsg(run?`Saved ${id}.lua and running on device.`:`Saved ${id}.lua on your hub.`);await startPreview(src)}catch(e){compMsg(e.message,true)}}
-$('comp-new').onclick=()=>{if(compDirty&&!confirm('Discard unsaved companion edits?'))return;$('comp-id').value='my_pet';$('comp-source').value=COMP_STARTER;compDirty=true;updateCompBytes();compMsg('New companion template ready. Edit and click Save companion.');startPreview(COMP_STARTER)};
-const SCENE_TEMPLATES={dashboard:'companion_dashboard.lua',transit:'companion_transit.lua',match:'companion_matchday.lua',weather:'companion_weather.lua',clock:'companion_clock.lua',pomodoro:'companion_pomodoro.lua',hydration:'companion_hydration.lua'};
-function applySceneConfig(scene,src){
-  const tid=Math.max(1,Number($('cfg-team').value)||87);
-  const fMin=Math.max(1,Math.min(90,Number($('cfg-focus').value)||25)),bMin=Math.max(1,Math.min(30,Number($('cfg-break').value)||5));
-  const hMin=Math.max(5,Math.min(180,Number($('cfg-hydr').value)||45));
-  if(scene==='transit'||scene==='dashboard'){
-    src=src.replace(/local STOP_ID\s*=\s*"[^"]*"/,`local STOP_ID = "${cfgStopId.replace(/"/g,'')}"`);
-    src=src.replace(/local STOP_NAME\s*=\s*"[^"]*"/,`local STOP_NAME = "${cfgStopName.replace(/"/g,'')}"`);
-  }
-  if(scene==='match'||scene==='dashboard')src=src.replace(/local TEAM_ID\s*=\s*\d+/,`local TEAM_ID = ${tid}`);
-  if(scene==='pomodoro')src=src.replace(/local FOCUS_MIN\s*=\s*\d+/,`local FOCUS_MIN = ${fMin}`).replace(/local BREAK_MIN\s*=\s*\d+/,`local BREAK_MIN = ${bMin}`);
-  if(scene==='hydration')src=src.replace(/local REMIND_MIN\s*=\s*\d+/,`local REMIND_MIN = ${hMin}`);
-  return src;
-}
-$('cfg-stop-btn').onclick=async()=>{const q=$('cfg-stop').value.trim();if(!q)return;try{
-  const r=await fetch(`https://www.mvg.de/api/bgw-pt/v3/locations?query=${encodeURIComponent(q)}&locationTypes=STATION`);
-  const list=await r.json();const st=list.find(x=>x.globalId&&x.name);
-  if(!st)return compMsg('No Munich MVG station found for "'+q+'".',true);
-  const norm=s=>String(s||'').replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/Ä/g,'Ae').replace(/Ö/g,'Oe').replace(/Ü/g,'Ue').replace(/ß/g,'ss');
-  cfgStopId=st.globalId;cfgStopName=norm(st.name).toUpperCase().slice(0,16);$('cfg-stop').value=st.name;
-  compMsg(`MVG stop set to ${st.name} (${st.globalId}).`);startPreview($('comp-source').value||undefined);
-}catch(e){compMsg('MVG lookup failed: '+e.message,true)}};
-$('cfg-team').onchange=()=>startPreview($('comp-source').value||undefined);
-$('cfg-focus').onchange=()=>startPreview($('comp-source').value||undefined);
-$('cfg-hydr').onchange=()=>startPreview($('comp-source').value||undefined);
-$('comp-install-scene').onclick=async()=>{const scene=$('comp-scene').value;try{if(scene==='standalone'){await api('/api/run/companions',{method:'POST'});return compMsg('Running standalone Companions on device.')}const file=SCENE_TEMPLATES[scene];if(!file)return;let src=await api(`/api/templates/${file}`);src=applySceneConfig(scene,src);const first=src.split('\n')[0];const name=first.startsWith('-- Name: ')?first.slice(9):scene;await refresh();let slot=apps.find(a=>a.used&&a.name===name)?.id;if(slot==null)slot=apps.find(a=>!a.used)?.id;if(slot==null)slot=selected;await api(`/api/apps/${slot}`,{method:'PUT',body:src});await refresh();await api(`/api/run/${slot}`,{method:'POST'});compMsg(`Installed & running ${name} in Slot ${slot+1}.`)}catch(e){compMsg(e.message,true)}};
-$('comp-preview-btn').onclick=()=>startPreview($('comp-source').value);
+    if(run)await api('/api/run/home',{method:'POST'});
+    compMsg(run?`Saved ${id}.lua and running Living Home.`:`Saved ${id}.lua on your hub.`);await startPreview(src)}catch(e){compMsg(e.message,true)}}
+$('comp-new').onclick=()=>{if(compDirty&&!confirm('Discard unsaved companion edits?'))return;$('comp-id').value='my_pet';$('comp-source').value=COMP_STARTER;compDirty=true;updateCompBytes();compMsg('New companion template ready. Edit and click Save companion.')};
+$('comp-preview-btn').onclick=()=>{switchTab('hub');startPreview($('comp-source').value)};
 $('comp-save').onclick=()=>saveCompanion(false);
 $('comp-save-run').onclick=()=>saveCompanion(true);
 $('comp-download').onclick=()=>{const id=$('comp-id').value.trim()||'companion';const url=URL.createObjectURL(new Blob([$('comp-source').value],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=`${id}.lua`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 $('comp-delete').onclick=async()=>{const id=$('comp-id').value.trim();if(!id||!confirm(`Delete companion ${id}.lua from your hub?`))return;try{await api(`/api/avatars/${encodeURIComponent(id)}.lua`,{method:'DELETE'});compCache.delete(id);compDirty=false;compState=JSON.parse(await api('/api/avatars'));renderCompList();$('comp-id').value=compState.active||'';compMsg(`Deleted ${id}.lua.`);await startPreview()}catch(e){compMsg(e.message,true)}};
 $('comp-calm').onclick=async()=>{try{compState=JSON.parse(await api('/api/avatars',{method:'PUT',body:`calm=${compState.calm?0:1}`}));renderCompList();compMsg(compState.calm?'Switched to Calm mode.':'Switched to Lively mode.');if(compLua){compLua.call('SET_MOOD',[compState.calm?'calm':'lively']);compLua.tick()}}catch(e){compMsg(e.message,true)}};
-$('comp-run').onclick=async()=>{try{await api('/api/run/companions',{method:'POST'});compMsg('Running Companions on device. Use Left/Right to switch, Select for Calm/Lively, hold L+R to return.')}catch(e){compMsg(e.message,true)}};
+$('comp-run').onclick=async()=>{try{await api('/api/run/companions',{method:'POST'});compMsg('Running Solo Companion on device. Left/Right switches buddy, Select toggles Calm/Lively, hold L+R for menu.')}catch(e){compMsg(e.message,true)}};
 $('comp-scene').onchange=()=>startPreview($('comp-source').value||undefined);
 $('comp-pause').onclick=()=>{compPaused=!compPaused;$('comp-pause').textContent=compPaused?'Play':'Pause';if(compPaused)stopPreview();else if(compLua)compTimer=setInterval(()=>compLua.tick(),100)};
 $('comp-step').onclick=()=>{compPaused=true;$('comp-pause').textContent='Play';stopPreview();if(compLua)compLua.tick()};
 $('comp-restart').onclick=()=>{compPaused=false;$('comp-pause').textContent='Pause';startPreview($('comp-source').value||undefined)};
+
+(async()=>{try{
+  const device=JSON.parse(await api('/api/device'));
+  firmwareAvailable=!!device.firmware;$('firmware-controls').hidden=!firmwareAvailable;
+  if(firmwareAvailable)await refreshFirmware();else $('firmware-state').textContent='Firmware upload requires the ESP32 MCUboot build.';
+  wifiAvailable=!!device.wifi;
+  if(wifiAvailable){await refreshWifi();if(location.hash==='#settings')await openWifiSettings()}
+  else $('wifi-state').textContent='Wi-Fi settings are unavailable in the simulator.';
+  await loadTemplates();await refresh();await select(apps.find(app=>app.used)?.id??0);
+  if(location.hash==='#settings')switchTab('settings');
+  else if(location.hash==='#studio'||location.hash==='#apps')switchTab('studio');
+  else await openHub();
+}catch(error){compMsg('Cannot reach Desk Hub: '+error.message,true);message('Cannot reach Desk Hub: '+error.message,true)}})();
 </script>
 </html>

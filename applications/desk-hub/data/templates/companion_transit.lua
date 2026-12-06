@@ -1,7 +1,8 @@
 -- Name: Companion Transit
--- Live Munich MVG departures (Bus & S-Bahn) with next-up preview and your active companion.
-local STOP_ID = "de:09162:8"
-local STOP_NAME = "DONNERSBERGERBR."
+-- Live Munich MVG departures with 40px departure board & interactive companion commute.
+local CFG = (hub.config and hub.config()) or {}
+local STOP_ID = CFG.stop_id or "de:09162:8"
+local STOP_NAME = CFG.stop_name or "DONNERSBERGERBR."
 local BASE = "https://www.mvg.de/api/bgw-pt/v3/departures?globalId=" .. STOP_ID .. "&limit=12&transportTypes="
 local FILTERS = {{"BUS,SBAHN", "ALL"}, {"BUS", "BUS"}, {"SBAHN", "S-BAHN"}}
 
@@ -19,10 +20,9 @@ local function epochSec(c)
 end
 
 local pet = hub.avatar.load()
-local filterIdx = 1
-local deps, idx = {}, 1
+local filterIdx, deps, idx = 1, {}, 1
 local req, status = nil, "Loading..."
-local ticks, ageMs, cycleMs, holdMs, moodState = 0, 0, 0, 0, "idle"
+local ticks, ageMs, cycleMs, holdMs, fltTimer = 0, 0, 0, 0, 0
 local app = {interval = pet and pet.interval or 100}
 
 local function depMinutes(d)
@@ -31,25 +31,23 @@ local function depMinutes(d)
   return math.max(0, math.floor((ms // 1000 - now + 30) / 60))
 end
 
+local function vehX(mins)
+  if mins == 0 then return 72 + (ticks * 2) % 28
+  elseif mins <= 2 then return 72 + (ticks % 2)
+  elseif mins <= 5 then return 18 + (5 - mins) * 14 + (ticks % 12)
+  else return 4 + (ticks // 3) % 16 end
+end
+
 local function syncMood(d)
   if not (pet and pet.set_mood) then return end
-  local nextState, cap = "idle", nil
-  if d then
-    local mins = depMinutes(d)
-    if mins <= 2 then
-      nextState = "alert"; cap = "RUN!! Leaving now!!"
-    elseif mins <= 5 then
-      nextState = "hurry"; cap = "Time to head out!"
-    elseif d.delay and d.delay >= 5 then
-      nextState = "rain"; cap = "+" .. d.delay .. " min delay... MVG!"
-    end
-  end
-  if nextState == moodState and not cap then return end
-  moodState = nextState
-  if nextState == "alert" then pet.set_mood("alert", cap)
-  elseif nextState == "hurry" then pet.set_mood("hurry", cap)
-  elseif nextState == "rain" then pet.set_mood("rain", cap)
-  else pet.set_mood("idle") end
+  if fltTimer > 0 then pet.set_mood("cheer", "Checking " .. FILTERS[filterIdx][2] .. "!"); return end
+  if not d then pet.set_mood("idle", "Checking MVG..."); return end
+  local m = depMinutes(d)
+  if m == 0 then pet.set_mood("alert", d.label .. " departing!!")
+  elseif m <= 2 then pet.set_mood("alert", "RUN!! " .. d.label .. " in " .. m .. "m!!")
+  elseif m <= 5 then pet.set_mood("hurry", "Grab keys! " .. d.label .. " in " .. m .. "m!")
+  elseif d.delay and d.delay >= 5 then pet.set_mood("rain", "Classic MVG... +" .. d.delay .. "m!")
+  else pet.set_mood("idle", "Waiting for " .. d.label .. "...") end
 end
 
 local function fetch()
@@ -66,21 +64,14 @@ local function parse(body)
     if not item.cancelled and item.label and item.destination then
       out[#out + 1] = {
         kind = item.transportType == "SBAHN" and "SBAHN" or "BUS",
-        label = ascii(item.label),
-        dest = ascii(item.destination),
-        realtime = item.realtime == true,
-        delay = tonumber(item.delayInMinutes) or 0,
-        planMs = tonumber(item.plannedDepartureTime),
-        rtMs = tonumber(item.realtimeDepartureTime),
+        label = ascii(item.label), dest = ascii(item.destination),
+        realtime = item.realtime == true, delay = tonumber(item.delayInMinutes) or 0,
+        planMs = tonumber(item.plannedDepartureTime), rtMs = tonumber(item.realtimeDepartureTime),
       }
       if #out >= 8 then break end
     end
   end
-  if #out == 0 then
-    deps, idx, status = {}, 1, "No departures"
-    syncMood(nil)
-    return
-  end
+  if #out == 0 then deps, idx, status = {}, 1, "No departures"; syncMood(nil); return end
   deps, status = out, nil
   if idx > #deps then idx = 1 end
   syncMood(deps[idx])
@@ -90,30 +81,26 @@ fetch()
 
 local function update(e)
   if e == "left" and #deps > 0 then
-    idx = (idx - 2) % #deps + 1; holdMs = 15000; cycleMs = 0
-    syncMood(deps[idx]); return
+    idx = (idx - 2) % #deps + 1; holdMs = 15000; cycleMs = 0; syncMood(deps[idx]); return
   elseif e == "right" and #deps > 0 then
-    idx = idx % #deps + 1; holdMs = 15000; cycleMs = 0
-    syncMood(deps[idx]); return
+    idx = idx % #deps + 1; holdMs = 15000; cycleMs = 0; syncMood(deps[idx]); return
   elseif e == "select" then
-    filterIdx = filterIdx % #FILTERS + 1
-    cycleMs = 0; holdMs = 0; req = nil; fetch(); return
+    filterIdx = filterIdx % #FILTERS + 1; cycleMs = 0; holdMs = 0; fltTimer = 14
+    req = nil; fetch(); syncMood(deps[idx]); return
   elseif e ~= "tick" then return end
 
   local dt = app.interval or 100
   ticks, ageMs, cycleMs = ticks + 1, ageMs + dt, cycleMs + dt
   if holdMs > 0 then holdMs = math.max(0, holdMs - dt) end
+  if fltTimer > 0 then fltTimer = fltTimer - 1; if fltTimer == 0 then syncMood(deps[idx]) end end
   if #deps > 1 and holdMs == 0 and cycleMs >= 5000 then
-    cycleMs = 0
-    idx = idx % #deps + 1
-    syncMood(deps[idx])
+    cycleMs = 0; idx = idx % #deps + 1; syncMood(deps[idx])
   end
   if req then
     local r = hub.http.poll(req)
     if r then
       req = nil
-      if r.status == 200 and r.body then parse(r.body)
-      else status = "[old]" end
+      if r.status == 200 and r.body then parse(r.body) else status = "[old]" end
     end
   elseif ageMs >= 30000 then
     fetch()
@@ -121,108 +108,98 @@ local function update(e)
   local d = deps[idx]
   local mins = d and depMinutes(d) or 9
   local delayed = d and d.delay and d.delay >= 5
+  local vx = vehX(mins)
   if pet then
-    local fx = mins <= 2 and 74 or mins <= 5 and 68 or 60
-    pet.step("tick", {embedded = true, ambient = (mins > 5 and not delayed), focus_x = fx})
+    local fx = mins == 0 and math.min(68, vx - 8)
+      or mins <= 2 and 54
+      or mins <= 5 and math.max(20, math.min(60, vx + 8))
+      or delayed and 68 or nil
+    pet.step("tick", {embedded = true, no_props = true, ambient = (fltTimer == 0 and mins > 5 and not delayed), focus_x = fx})
   end
   app.interval = pet and pet.interval or 100
 end
 
 local function view()
-  local cols, scale = 100, 4
-  local rows = math.min(73, (hub.height - 20) // scale)
+  local cols, scale, W, H, GY = 100, 4, hub.width, hub.height, 96
+  local rows = math.min(52, (H - GY - 18) // scale)
   local ground = rows - 2
   local g = {}
   for i = 1, rows do g[i] = string.rep("0", cols) end
 
   local function span(y, a, b, ink)
-    y, a, b = round(y), math.max(1, round(a)), math.min(cols, round(b))
+    y, a, b = round(y), math.max(1, round(a)), math.min(cols, round(b or a))
     if g[y] and a <= b then
       g[y] = g[y]:sub(1, a - 1) .. string.rep(ink or "1", b - a + 1) .. g[y]:sub(b + 1)
     end
   end
-  local function rect(x1, y1, x2, y2, ink)
-    for y = round(y1), round(y2) do span(y, x1, x2, ink) end
-  end
+  local function rect(x1, y1, x2, y2, ink) for y = round(y1), round(y2) do span(y, x1, x2, ink) end end
   local function oval(cx, cy, rx, ry, ink)
     for y = math.ceil(cy - ry), math.floor(cy + ry) do
-      local dx = rx * math.sqrt(math.max(0, 1 - ((y - cy) / ry) ^ 2))
-      span(y, cx - dx, cx + dx, ink)
+      local dx = rx * math.sqrt(math.max(0, 1 - ((y - cy) / ry) ^ 2)); span(y, cx - dx, cx + dx, ink)
     end
   end
 
-  -- Sidewalk edge along the bottom.
   span(ground, 1, cols)
+  -- Classic Munich 'H' bus-stop signpost on the right.
+  rect(92, ground - 15, 93, ground - 1)
+  oval(92.5, ground - 19, 4, 4); oval(92.5, ground - 19, 2.6, 2.6, "0")
+  rect(91, ground - 21, 91, ground - 17); rect(94, ground - 21, 94, ground - 17); span(ground - 19, 91, 94)
 
-  -- Classic Munich 'H' bus-stop signpost on the far right (clear of all companions & props).
-  local sx = 93
-  rect(sx, ground - 16, sx + 1, ground - 1)
-  oval(sx + 0.5, ground - 20, 4.4, 4.4)
-  oval(sx + 0.5, ground - 20, 3.0, 3.0, "0")
-  -- Crisp 'H' inside the sign ring
-  rect(sx - 1, ground - 22, sx - 1, ground - 18)
-  rect(sx + 2, ground - 22, sx + 2, ground - 18)
-  span(ground - 20, sx - 1, sx + 2)
-
-  -- Upper-right Donnersbergerbruecke deck with urgency-paced Bus or S-Bahn (clear of text & avatar).
-  local deckY = 15
-  span(deckY, 72, 99)
-  span(deckY + 1, 74, 75); span(deckY + 2, 74, 75)
-  span(deckY + 1, 95, 96); span(deckY + 2, 95, 96)
   local d = deps[idx]
-  local isSbahn = d and d.kind == "SBAHN"
-  local minsNow = d and depMinutes(d) or 9
-  local stepDiv = minsNow <= 2 and 1 or (d and d.delay and d.delay >= 5) and 5 or 2
-  local vx = 74 + (ticks // stepDiv) % 14
-  if minsNow <= 2 then
-    span(deckY - 4, vx - 3, vx - 2); span(deckY - 2, vx - 4, vx - 2)
+  local isS = d and d.kind == "SBAHN"
+  local m = d and depMinutes(d) or 9
+  local vx = vehX(m)
+  if d and d.delay and d.delay >= 5 then
+    oval(86, 6, 3.5, 2.2); oval(91, 6, 3.5, 2.2)
+    if ticks % 4 < 2 then span(10, 88); span(12, 91) end
   end
-  if isSbahn then
-    -- Streamlined S-Bahn train gliding over the bridge!
-    rect(vx, deckY - 5, vx + 15, deckY - 1)
-    span(deckY - 5, vx, vx, "0"); span(deckY - 5, vx + 15, vx + 15, "0")
-    for wx = 2, 11, 3 do rect(vx + wx, deckY - 4, vx + wx + 1, deckY - 3, "0") end
+  if isS then
+    span(1, 1, cols); rect(vx + 6, 2, vx + 8, 2); rect(vx, 3, vx + 20, 7)
+    for j = 2, 16, 4 do rect(vx + j, 4, vx + j + 2, 5, "0") end
   else
-    -- Classic boxy Munich city bus!
-    rect(vx, deckY - 6, vx + 13, deckY - 2)
-    for wx = 2, 10, 3 do rect(vx + wx, deckY - 5, vx + wx + 1, deckY - 4, "0") end
-    oval(vx + 3, deckY - 1, 1.3, 1.3); oval(vx + 10, deckY - 1, 1.3, 1.3)
+    rect(vx, ground - 7, vx + 15, ground - 2)
+    for j = 2, 11, 3 do rect(vx + j, ground - 6, vx + j + 1, ground - 4, "0") end
+    oval(vx + 3, ground - 1, 1.3, 1.3); oval(vx + 12, ground - 1, 1.3, 1.3)
   end
+  local vy, vw = isS and 5 or (ground - 4), isS and 21 or 16
+  if m <= 2 and ticks % 4 < 2 then span(vy, vx + vw, vx + vw + 1)
+  elseif m == 0 then span(vy, vx - 3, vx - 2); span(vy - 1, vx - 5, vx - 4) end
 
   if pet and pet.draw_into then
-    pet.draw_into(g, {cols = cols, ground = ground, no_floor = true, no_sky = true})
+    pet.draw_into(g, {cols = cols, ground = ground, no_floor = true, no_sky = true, no_props = true})
   end
 
-  local title, sub, nextLine = STOP_NAME, FILTERS[filterIdx][2] .. " · " .. (status or "Loading..."), ""
+  local w = {
+    {type = "grid", x = 0, y = GY, cols = cols, rows = rows, scale = scale, cells = table.concat(g)},
+    {type = "rect", x = 8, y = 93, width = W - 16, height = 1},
+    {type = "rect", x = W - 66, y = 6, width = 58, height = 18},
+    {type = "rect", x = W - 65, y = 7, width = 56, height = 16, inverse = 1},
+    {text = FILTERS[filterIdx][2], x = W - 66, y = 7, width = 58, align = "center"},
+    {text = (pet and pet.caption and pet.caption()) or "", x = 8, y = H - 16, width = W - 16, align = "center"},
+  }
   if d then
-    local mins = depMinutes(d)
-    local tag = d.kind == "SBAHN" and d.label or ("BUS " .. d.label)
-    local dest = #d.dest > 15 and (d.dest:sub(1, 14) .. ".") or d.dest
-    title = tag .. "  " .. dest
-    local rt = d.realtime and "LIVE" or "SCHED"
-    local del = (d.delay and d.delay > 0) and (" +" .. d.delay) or ""
-    sub = string.format("In %d min  %s%s  (%d/%d)%s",
-      mins, rt, del, idx, #deps, status and (" " .. status) or "")
+    local dest = #d.dest > 13 and (d.dest:sub(1, 12) .. ".") or d.dest
+    local del = (d.delay and d.delay > 0) and (" +" .. d.delay .. "m") or ""
+    w[#w + 1] = {type = "rect", x = 10, y = 8, width = 74, height = 34}
+    w[#w + 1] = {type = "rect", x = 12, y = 10, width = 70, height = 30, inverse = 1}
+    w[#w + 1] = {text = d.label, x = 10, y = 13, width = 74, scale = 3, align = "center"}
+    w[#w + 1] = {text = dest, x = 90, y = 14, scale = 2, width = 142}
+    local small = m == 0 or m > 99
+    w[#w + 1] = {text = m == 0 and "NOW" or (m .. "m"), x = 232, y = small and 13 or 4, width = 100, scale = small and 3 or 4, align = "right"}
+    w[#w + 1] = {text = (d.realtime and "LIVE" or "SCHED") .. del, x = 10, y = 50, scale = 2, width = 165}
     if #deps > 1 then
       local parts = {}
       for k = 1, math.min(2, #deps - 1) do
         local nd = deps[(idx + k - 1) % #deps + 1]
         parts[#parts + 1] = nd.label .. " " .. depMinutes(nd) .. "m"
       end
-      nextLine = "Next: " .. table.concat(parts, " · ")
+      w[#w + 1] = {text = "Next: " .. table.concat(parts, " | "), x = 176, y = 52, width = 216, align = "right"}
     end
+    w[#w + 1] = {text = STOP_NAME .. " (" .. idx .. "/" .. #deps .. ")", x = 10, y = 74, width = 380}
+  else
+    w[#w + 1] = {text = STOP_NAME, x = 10, y = 12, scale = 3, width = 318}
+    w[#w + 1] = {text = status or "Loading...", x = 10, y = 50, scale = 2, width = 320}
   end
-  local cap = (pet and pet.caption and pet.caption()) or ""
-  local flt = FILTERS[filterIdx][2]
-  local w = {
-    {type = "grid", x = 0, y = 0, cols = cols, rows = rows, scale = scale, cells = table.concat(g)},
-    {text = title, x = 8, y = 4, scale = 2, width = 276},
-    {text = sub, x = 8, y = 24, width = 276},
-    {type = "rect", x = hub.width - 70, y = 4, width = 62, height = 18},
-    {text = flt, x = hub.width - 70, y = 6, width = 62, align = "center", inverse = 1},
-    {text = cap, x = 8, y = hub.height - 16, width = hub.width - 16, align = "center"},
-  }
-  if nextLine ~= "" then w[#w + 1] = {text = nextLine, x = 8, y = 39, width = 276} end
   return w
 end
 

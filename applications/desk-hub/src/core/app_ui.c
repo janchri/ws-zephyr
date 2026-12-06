@@ -164,7 +164,8 @@ static lv_obj_t *create_label(int x, int y, const char *text, int scale, bool wh
 	lv_label_set_text(label, text);
 	lv_obj_set_pos(label, x, y);
 	lv_obj_set_style_text_color(label, white ? lv_color_white() : lv_color_black(), 0);
-	const lv_font_t *font = scale >= 3   ? &lv_font_montserrat_24
+	const lv_font_t *font = scale >= 4   ? &lv_font_montserrat_40
+				: scale == 3 ? &lv_font_montserrat_24
 				: scale == 2 ? &lv_font_montserrat_18
 					     : &lv_font_montserrat_14;
 	lv_obj_set_style_text_font(label, font, 0);

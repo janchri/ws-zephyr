@@ -28,7 +28,7 @@ local moodMap={
   sleep={{"snooze",40,"Trash coma... zzz"}},
 }
 local embedSkip={dive=true,cotton=true,heist=true}
-local ambKeep={slink=true,peek=true,snooze=true}
+local ambKeep={slink=true,peek=true,wash=true,helmet=true}
 local x,target,vx,yaw=52,72,0,1
 local squash,lift,stride,canShake=1,0,0,0
 local inCan,hasLid,hasLoot=false,false,false
@@ -66,12 +66,14 @@ end
 local function set_mood(m,text)
   if m=="calm" then calm=true; pinned=nil; pinText=text; choose("snooze",140,text or "Calm nap...",48)
   elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
-  elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
+  elseif m=="idle" or not m then calm=false; pinned=nil; pinText=nil; age=duration
   elseif moodMap[m] then
     pinned=m; pinText=text
     local mm=pickMood(m)
     local dest=mm[1]=="wash" and 58 or mm[1]=="snooze" and 48 or x
     choose(mm[1],mm[2],text or mm[3],dest)
+  else
+    for _,mv in ipairs(moves) do if mv[1]==m then calm=false; pinned=nil; pinText=text; choose(m,80,text or mv[3],x); return end end
   end
 end
 
@@ -294,19 +296,15 @@ local function draw_into(grid,opts)
   end
 
   if inCan then
-    -- Headfirst dumpster dive: giant striped tail wagging straight out of rattling can!
     local wag=sin(frame*0.55)*5
     drawRingTail(cx,ground-16,wag,-16,13)
     drawCan(cx,false)
-    -- Fallen lid resting tilted beside the can
     drawLid(cx+17,ground-2,7.5)
-    -- Clatter sparks & rattle marks
     if frame%6<3 then
       stamp(cx-14,ground-23,SPARK)
       stamp(cx+11,ground-25,BANG)
     end
   else
-    -- Trash can sits on the left (hidden when no_props is set, e.g. football pitch)
     if not opts.no_props then drawCan(cx,not hasLid) end
 
     local dir=yaw>=0 and 1 or -1
@@ -400,7 +398,7 @@ local function draw_into(grid,opts)
         seg(bx+d*6,bodyY-1,bx+d*10,hy-4,1.1)
         oval(bx+d*10,hy-5,1.8,1.5)
       end
-      if age<18 then stamp(hx-1,hy-16,BANG) end
+      if age<18 then if hy-16<2 then stamp(hx+14,math.max(2,hy-11),BANG) else stamp(hx-1,hy-16,BANG) end end
     elseif action=="heist" and hasLoot then
       -- Holding giant shiny donut overhead!
       for d=-1,1,2 do seg(bx+d*6,bodyY-2,hx+d*4,hy-7,1.0) end
@@ -428,7 +426,7 @@ local function draw_into(grid,opts)
         if r>2 then oval(bx+reach+2,py-2,r-1.3,r*0.85-1.2,"0") end
       else
         -- Horrified betrayal question mark!
-        stamp(hx-1,hy-15,QMARK)
+        if hy-15<2 then stamp(hx+11,math.max(2,hy-8),QMARK) else stamp(hx-1,hy-15,QMARK) end
       end
     elseif action=="wash" then
       -- Rapidly scrubbing tiny paws together over the puddle!
@@ -471,6 +469,6 @@ end
 return {
   name="Bandit",interval=100,step=update,draw=draw,draw_into=draw_into,set_mood=set_mood,
   anchor=function() return {x=round(x)} end,
-  caption=function() return caption end,
+  caption=function() return pinText or caption end,
   render=function(e) update(e); return view() end,
 }

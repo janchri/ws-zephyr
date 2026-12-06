@@ -73,9 +73,10 @@ static void update_label(lua_State *L, int index, lv_obj_t *obj, bool inverse)
 		lv_label_set_text(obj, value);
 	}
 	lua_pop(L, 1);
-	int scale = field(L, index, "scale", 1, 1, 3);
+	int scale = field(L, index, "scale", 1, 1, 4);
 	lv_obj_set_style_text_font(obj,
-				   scale == 3   ? &lv_font_montserrat_24
+				   scale >= 4   ? &lv_font_montserrat_40
+				   : scale == 3 ? &lv_font_montserrat_24
 				   : scale == 2 ? &lv_font_montserrat_18
 						: &lv_font_montserrat_14,
 				   0);
@@ -208,6 +209,7 @@ int script_scene_draw(lua_State *L)
 			node_count = MAX(node_count, i + 1);
 		}
 		lv_obj_t *obj = nodes[i].object;
+		lv_obj_move_foreground(obj);
 		lv_obj_set_pos(obj, field(L, index, "x", 0, 0, 399),
 			       field(L, index, "y", 0, 0, 311));
 		int inverse = field(L, index, "inverse", 0, 0, 1);

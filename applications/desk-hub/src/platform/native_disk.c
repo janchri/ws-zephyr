@@ -122,6 +122,54 @@ static int seed_lua_dir(const char *host_dir, const char *fs_dir)
 	return ret;
 }
 
+static int seed_missing_dir(const char *host_dir, const char *fs_dir)
+{
+	int ret = fs_mkdir(fs_dir);
+	if (ret && ret != -EEXIST) {
+		return ret;
+	}
+	if (desk_hub_host_templates_open(host_dir)) {
+		return 0;
+	}
+	char name[64], path[96];
+	struct fs_dirent existing;
+	ret = 0;
+	while (desk_hub_host_templates_next(name, sizeof(name)) > 0) {
+		snprintk(path, sizeof(path), "%s/%s", fs_dir, name);
+		if (fs_stat(path, &existing) == 0) {
+			continue;
+		}
+		if (desk_hub_host_template_open(name)) {
+			ret = -EIO;
+			break;
+		}
+		ret = copy_open_file(path);
+		if (ret) {
+			break;
+		}
+	}
+	desk_hub_host_templates_close();
+	return ret;
+}
+
+int desk_hub_native_reset_memory(const char *name)
+{
+	if (!name || !name[0]) {
+		return -EINVAL;
+	}
+	int ret = fs_mkdir("/data/memories");
+	if (ret && ret != -EEXIST) {
+		return ret;
+	}
+	char host_path[256], fs_path[96];
+	snprintk(host_path, sizeof(host_path), "%s/%.31s.md", DESK_HUB_MEMORIES_PATH, name);
+	snprintk(fs_path, sizeof(fs_path), "/data/memories/%.31s.md", name);
+	if (desk_hub_host_website_open(host_path)) {
+		return -ENOENT;
+	}
+	return copy_open_file(fs_path);
+}
+
 /*
  * Seed a fresh simulator disk, and refresh simulator-seeded assets when host files change.
  * Never overwrite externally prepared images (where /.assets-ready does not start with "sim:").
@@ -143,12 +191,15 @@ int desk_hub_native_website_init(void)
 		}
 		if (n < 4 || memcmp(stored, "sim:", 4) != 0) {
 			if (fs_stat("/data/avatars", &existing) == -ENOENT) {
-				return seed_lua_dir(DESK_HUB_AVATARS_PATH, "/data/avatars");
+				int r = seed_lua_dir(DESK_HUB_AVATARS_PATH, "/data/avatars");
+				if (r) {
+					return r;
+				}
 			}
-			return 0;
+			return seed_missing_dir(DESK_HUB_MEMORIES_PATH, "/data/memories");
 		}
 		if (strcmp(stored, stamp) == 0) {
-			return 0;
+			return seed_missing_dir(DESK_HUB_MEMORIES_PATH, "/data/memories");
 		}
 	}
 	int ret;
@@ -164,6 +215,9 @@ int desk_hub_native_website_init(void)
 		return ret;
 	}
 	ret = seed_lua_dir(DESK_HUB_AVATARS_PATH, "/data/avatars");
+	if (!ret) {
+		ret = seed_missing_dir(DESK_HUB_MEMORIES_PATH, "/data/memories");
+	}
 	if (!ret) {
 		struct fs_file_t marker;
 		fs_file_t_init(&marker);

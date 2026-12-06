@@ -1,7 +1,10 @@
 -- Name: Companion Weather
 -- Live Munich weather in one unified outdoor world with your active companion.
-local URL = "https://api.open-meteo.com/v1/forecast?latitude=48.137&longitude=11.575"
-  .. "&current=temperature_2m,weather_code,is_day&timezone=auto"
+local CFG = (hub.config and hub.config()) or {}
+local CITY = CFG.city or "Munich"
+local URL = "https://api.open-meteo.com/v1/forecast?latitude=" .. (CFG.lat or "48.137")
+  .. "&longitude=" .. (CFG.lon or "11.575")
+  .. "&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code&forecast_days=1&timezone=auto"
 
 local sin, cos, pi = math.sin, math.cos, math.pi
 local function round(n) return math.floor(n + 0.5) end
@@ -41,6 +44,16 @@ local function fetch()
   if id then req = id; ageMs = 0 else status = err or "Offline" end
 end
 
+local function wxTag(code)
+  code = tonumber(code) or 0
+  if (code >= 71 and code <= 77) or code == 85 or code == 86 then return "SN" end
+  if code >= 95 then return "STM" end
+  if (code >= 51 and code <= 67) or (code >= 80 and code <= 82) then return "RN" end
+  if code == 45 or code == 48 then return "FOG" end
+  if code <= 1 then return "SUN" end
+  return "CLD"
+end
+
 local function parse(body)
   local d = hub.http.json_decode(body, true)
   if type(d) ~= "table" or type(d.current) ~= "table" then status = "Bad weather"; return end
@@ -50,7 +63,15 @@ local function parse(body)
   local isDay = tonumber(cur.is_day)
   if not temp then status = "No temp"; return end
   local kind, label = classify(code, isDay)
-  wx = {temp = round(temp), kind = kind, label = label}
+  local fc = {}
+  if type(d.hourly) == "table" and type(d.hourly.temperature_2m) == "table" then
+    local ht, hc = d.hourly.temperature_2m, d.hourly.weather_code or {}
+    for _, slot in ipairs({{10, "AM"}, {13, "NOON"}, {18, "PM"}}) do
+      local tv = tonumber(ht[slot[1]])
+      if tv then fc[#fc + 1] = {slot[2] .. " " .. wxTag(hc[slot[1]]), round(tv) .. "C"} end
+    end
+  end
+  wx = {temp = round(temp), kind = kind, label = label, fc = fc}
   status = nil
   if kind ~= lastKind then lastKind = kind; syncMood() end
 end
@@ -102,8 +123,8 @@ local function update(e)
 end
 
 local function view()
-  local cols, scale = 100, 4
-  local rows = math.min(73, (hub.height - 20) // scale)
+  local cols, scale, W, H, GY = 100, 4, hub.width, hub.height, 96
+  local rows = math.min(52, (H - GY - 18) // scale)
   local ground = rows - 2
   local g = {}
   for i = 1, rows do g[i] = string.rep("0", cols) end
@@ -132,13 +153,13 @@ local function view()
   local propX = 91
 
   if kind == "rain" then
-    for _, cx in ipairs({60, 84}) do
+    for _, cx in ipairs({26, 78}) do
       local ox = cx + sin(ticks * 0.04 + cx) * 3
-      oval(ox - 5, 10, 5, 3); oval(ox + 5, 10, 5, 3); oval(ox, 8, 6, 3.8)
+      oval(ox - 5, 8, 5, 2.8); oval(ox + 5, 8, 5, 2.8); oval(ox, 6, 6, 3.4)
     end
     for i = 1, 12 do
       local rx = (i * 19 + ticks * 2) % 90 + 5
-      local ry = 14 + (ticks * 2 + i * 7) % math.max(1, ground - 16)
+      local ry = 12 + (ticks * 2 + i * 7) % math.max(1, ground - 14)
       seg(rx, ry, rx - 1, ry + 2)
     end
     span(ground, 1, cols)
@@ -147,7 +168,7 @@ local function view()
   elseif kind == "snow" then
     for i = 1, 14 do
       local sx = (i * 17 + round(sin(ticks * 0.08 + i) * 4)) % 92 + 4
-      local sy = 12 + (ticks + i * 5) % math.max(1, ground - 14)
+      local sy = 4 + (ticks + i * 5) % math.max(1, ground - 6)
       span(sy, sx, sx)
     end
     oval(propX, ground - 4, 4.5, 3.8); oval(propX, ground - 4, 3.0, 2.4, "0")
@@ -156,16 +177,16 @@ local function view()
     span(ground - 13, propX - 3, propX + 3); span(ground - 14, propX - 2, propX + 2)
     span(ground, 1, cols)
   elseif kind == "sun" then
-    oval(84, 11, 5.2, 5.2)
+    oval(84, 8, 4.8, 4.8)
     for i = 0, 7 do
       local ang = i * pi / 4 + ticks * 0.05
-      seg(84 + cos(ang) * 7, 11 + sin(ang) * 7, 84 + cos(ang) * 10, 11 + sin(ang) * 10)
+      seg(84 + cos(ang) * 6.5, 8 + sin(ang) * 6.5, 84 + cos(ang) * 9, 8 + sin(ang) * 9)
     end
     span(ground, 1, cols)
   elseif kind == "night" then
-    oval(85, 10, 4.5, 4.5); oval(87.2, 9, 4, 4, "0")
+    oval(85, 8, 4.5, 4.5); oval(87.2, 7, 4, 4, "0")
     for i = 1, 5 do
-      local sx, sy = 44 + i * 11, 6 + (i * 5) % 14
+      local sx, sy = 18 + i * 13, 4 + (i * 3) % 10
       if (ticks + i * 3) % 8 < 5 then span(sy, sx, sx) end
     end
     for dy = 0, 5 do span(ground - 6 + dy, propX - 3, propX + 3) end
@@ -176,8 +197,8 @@ local function view()
     seg(propX - 1 + sw, ground - 8, propX + sw, ground - 11)
     span(ground, 1, cols)
   else
-    local ox = 76 + sin(ticks * 0.03) * 4
-    oval(ox - 6, 11, 6, 3.5); oval(ox + 6, 11, 6, 3.5); oval(ox, 8, 7, 4.2)
+    local ox = 74 + sin(ticks * 0.03) * 4
+    oval(ox - 6, 9, 6, 3); oval(ox + 6, 9, 6, 3); oval(ox, 6, 7, 3.8)
     span(ground, 1, cols)
   end
 
@@ -186,7 +207,7 @@ local function view()
   end
   if petTimer > 0 then
     local ax = (pet and pet.anchor and pet.anchor().x) or 50
-    local py = math.max(13, round(ground - 26 - (18 - petTimer) * 0.7))
+    local py = math.max(2, round(ground - 24 - (18 - petTimer) * 0.5))
     local px = round(ax - 2 + sin(petTimer * 0.5) * 3)
     for i, line in ipairs(HEART) do
       for j = 1, #line do
@@ -195,15 +216,27 @@ local function view()
     end
   end
 
-  local title = wx and (wx.temp .. " C  " .. wx.label) or (status or "MUNICH")
-  local sub = "MUNICH" .. (wx and status and (" · " .. status) or "")
-  local cap = (pet and pet.caption and pet.caption()) or ""
-  return {
-    {type = "grid", x = 0, y = 0, cols = cols, rows = rows, scale = scale, cells = table.concat(g)},
-    {text = title, x = 12, y = 8, scale = 2},
-    {text = sub, x = 12, y = 30},
-    {text = cap, x = 8, y = hub.height - 16, width = hub.width - 16, align = "center"},
+  local w = {
+    {type = "grid", x = 0, y = GY, cols = cols, rows = rows, scale = scale, cells = table.concat(g)},
+    {type = "rect", x = 8, y = 93, width = W - 16, height = 1},
+    {text = (pet and pet.caption and pet.caption()) or "", x = 8, y = H - 16, width = W - 16, align = "center"},
   }
+  if wx then
+    w[#w + 1] = {text = wx.temp .. "C", x = 10, y = 4, scale = 4, width = 112}
+    w[#w + 1] = {text = wx.label, x = 122, y = 6, scale = 3, width = 266}
+    w[#w + 1] = {text = CITY:upper() .. (status and (" | " .. status) or ""), x = 122, y = 32, width = 266}
+    w[#w + 1] = {type = "rect", x = 10, y = 50, width = W - 20, height = 1}
+    for i, f in ipairs(wx.fc or {}) do
+      local bx = 10 + (i - 1) * 130
+      if i > 1 then w[#w + 1] = {type = "rect", x = bx - 6, y = 55, width = 1, height = 32} end
+      w[#w + 1] = {text = f[1], x = bx, y = 54, width = 120}
+      w[#w + 1] = {text = f[2], x = bx, y = 70, scale = 2, width = 120}
+    end
+  else
+    w[#w + 1] = {text = CITY:upper() .. " WX", x = 10, y = 12, scale = 3, width = 360}
+    w[#w + 1] = {text = status or "Loading...", x = 10, y = 50, scale = 2, width = 360}
+  end
+  return w
 end
 
 app.render = function(e) update(e); return view() end

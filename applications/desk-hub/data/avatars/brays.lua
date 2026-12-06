@@ -27,7 +27,7 @@ local moodMap={
   sleep={{"snooze",40,"Off duty... zzz"}},
 }
 local embedSkip={carrot=true,roll=true,fly=true}
-local ambKeep={trot=true,stare=true,snooze=true}
+local ambKeep={trot=true,stare=true,stubborn=true,joust=true}
 local x,target,vx,yaw=42,56,0,1
 local stride,lift,neckUp,jaw=0,0,0,0
 local buckAmt,earDroop,hasCarrot=0,0,false
@@ -51,12 +51,14 @@ end
 local function set_mood(m,text)
   if m=="calm" then calm=true; pinned=nil; pinText=text; choose("snooze",140,text or "Off duty...",50)
   elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
-  elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
+  elseif m=="idle" or not m then calm=false; pinned=nil; pinText=nil; age=duration
   elseif moodMap[m] then
     pinned=m; pinText=text
     local mm=pickMood(m)
     local dest=mm[1]=="joust" and (x<46 and 56 or 34) or 46
     choose(mm[1],mm[2],text or mm[3],dest)
+  else
+    for _,mv in ipairs(moves) do if mv[1]==m then calm=false; pinned=nil; pinText=text; choose(m,80,text or mv[3],x); return end end
   end
 end
 
@@ -400,7 +402,7 @@ local function draw_into(grid,opts)
     elseif action=="stubborn" then
       if frame%8<5 then
         oval(bx+dir*16,ground-2,2,1.3)
-        stamp(hx,hy-15,BANG)
+        stamp(hy-15<2 and hx+11 or hx,math.max(2,hy-15<2 and hy-6 or hy-15),BANG)
       end
     elseif action=="carrot" then
       if hasCarrot then
@@ -452,6 +454,6 @@ end
 return {
   name="Sir Brays-a-Lot",interval=100,step=update,draw=draw,draw_into=draw_into,set_mood=set_mood,
   anchor=function() return {x=round(x)} end,
-  caption=function() return caption end,
+  caption=function() return pinText or caption end,
   render=function(e) update(e); return view() end,
 }

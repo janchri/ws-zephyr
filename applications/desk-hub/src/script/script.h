@@ -12,6 +12,7 @@
 #include "store.h"
 
 #define SCRIPT_LAUNCH_COMPANIONS SCRIPT_SLOTS
+#define SCRIPT_LAUNCH_HOME       (SCRIPT_SLOTS + 1)
 /**
  * @brief Load a slot snapshot and run its Lua callbacks on the UI thread.
  * @param slot Zero-based persistent slot number.
@@ -19,6 +20,12 @@
  * A Lua error stays on screen until Back or another launch.
  */
 int script_run(unsigned slot);
+/**
+ * @brief Run a built-in Lua template directly from /data/templates/ without using an app slot.
+ * @param filename Safe template filename such as "companion_dashboard.lua".
+ * @return Zero on Back or relaunch, or negative errno on load or execution failure.
+ */
+int script_run_template(const char *filename);
 /**
  * @brief Run an installed avatar directly from /data/avatars/ without using an app slot.
  * @param name Avatar ID (without .lua extension).

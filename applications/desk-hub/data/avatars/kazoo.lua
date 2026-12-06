@@ -32,7 +32,7 @@ local moodMap={
   sleep={{"snooze",40,"Power nap... zzz"}},
 }
 local embedSkip={daynight=true,heist=true,bonk=true}
-local ambKeep={strut=true,sneak=true,glare=true,snooze=true}
+local ambKeep={strut=true,sneak=true,glare=true,boogie=true,fluff=true}
 local x,target,vx,yaw=48,66,0,1
 local squash,lift,stride,headBob=1,0,0,0
 local crest,beak,puff=0.6,0,0
@@ -63,11 +63,13 @@ end
 local function set_mood(m,text)
   if m=="calm" then calm=true; pinned=nil; pinText=text; choose("snooze",140,text or "Calm perch",50)
   elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
-  elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
+  elseif m=="idle" or not m then calm=false; pinned=nil; pinText=nil; age=duration
   elseif moodMap[m] then
     pinned=m; pinText=text
     local mm=pickMood(m)
     choose(mm[1],mm[2],text or mm[3],mm[1]=="boogie" and 50 or x)
+  else
+    for _,mv in ipairs(moves) do if mv[1]==m then calm=false; pinned=nil; pinText=text; choose(m,80,text or mv[3],x); return end end
   end
 end
 
@@ -429,7 +431,7 @@ local function draw_into(grid,opts)
       span(fy,fx-1,fx+1)
     end
   elseif action=="heist" and not hasShiny and age<10 then
-    stamp(hx,hy-15,BANG)
+    stamp(hy-15<2 and hx+10 or hx,math.max(2,hy-15<2 and hy-6 or hy-15),BANG)
   elseif action=="snooze" then
     local zoff=(frame%18)*0.4
     stamp(hx+6,hy-10-zoff,ZZZ)
@@ -458,6 +460,6 @@ end
 return {
   name="Kazoo",interval=100,step=update,draw=draw,draw_into=draw_into,set_mood=set_mood,
   anchor=function() return {x=round(x)} end,
-  caption=function() return caption end,
+  caption=function() return pinText or caption end,
   render=function(e) update(e); return view() end,
 }

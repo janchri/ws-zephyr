@@ -27,7 +27,7 @@ local moodMap={
   sleep={{"snooze",40,"Mana depleted... zzz"}},
 }
 local embedSkip={portal=true,frog=true}
-local ambKeep={strut=true,orb=true,bow=true,snooze=true}
+local ambKeep={strut=true,orb=true,bow=true,levitate=true,firework=true}
 local x,target,vx,yaw=46,64,0,1
 local lift,stride,hatLag=0,0,0
 local STAR={"010","111","010"}
@@ -49,11 +49,13 @@ end
 local function set_mood(m,text)
   if m=="calm" then calm=true; pinned=nil; pinText=text; choose("orb",140,text or "Pondering...",50)
   elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
-  elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
+  elseif m=="idle" or not m then calm=false; pinned=nil; pinText=nil; age=duration
   elseif moodMap[m] then
     pinned=m; pinText=text
     local mm=pickMood(m)
     choose(mm[1],mm[2],text or mm[3],mm[1]=="hatdrop" and 64 or 50)
+  else
+    for _,mv in ipairs(moves) do if mv[1]==m then calm=false; pinned=nil; pinText=text; choose(m,80,text or mv[3],x); return end end
   end
 end
 
@@ -466,6 +468,6 @@ end
 return {
   name="Hex",interval=100,step=update,draw=draw,draw_into=draw_into,set_mood=set_mood,
   anchor=function() return {x=round(x)} end,
-  caption=function() return caption end,
+  caption=function() return pinText or caption end,
   render=function(e) update(e); return view() end,
 }
