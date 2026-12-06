@@ -28,7 +28,7 @@ local moodMap={
   sleep={{"snooze",40,"Photosynthesizing..."}},
 }
 local embedSkip={drum=true,caught=true,escape=true}
-local ambKeep={innocent=true,wave=true,bloom=true,snooze=true}
+local ambKeep={innocent=true,wave=true,bloom=true,pollen=true,zoomies=true}
 local x,target,vx,yaw=potX,potX,0,1
 local lift,squash,stride,potShake=0,1,0,0
 local leafSpread,bloomSize,peekUp=0.6,0,0
@@ -63,13 +63,15 @@ end
 local function set_mood(m,text)
   if m=="calm" then calm=true; pinned=nil; pinText=text; choose("innocent",140,text or "Just a normal plant.",potX)
   elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
-  elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
+  elseif m=="idle" or not m then calm=false; pinned=nil; pinText=nil; age=duration
   elseif moodMap[m] then
     pinned=m; pinText=text
     local mm=pickMood(m)
     local dest=mm[1]=="zoomies" and 66 or mm[1]=="snooze" and potX or 58
     if inPot and mm[1]~="snooze" then x=50 end
     choose(mm[1],mm[2],text or mm[3],dest)
+  else
+    for _,mv in ipairs(moves) do if mv[1]==m then calm=false; pinned=nil; pinText=text; if inPot and m~="snooze" then x=50 end; choose(m,80,text or mv[3],x); return end end
   end
 end
 
@@ -430,7 +432,7 @@ local function draw_into(grid,opts)
         seg(rx,ry,rx-1,ry+3,0.3)
       end
     elseif action=="caught" and age<12 then
-      stamp(bx-1,topY-14,BANG)
+      stamp(topY-14<2 and bx+11 or bx-1,math.max(2,topY-14<2 and topY-6 or topY-14),BANG)
     end
   end
 
@@ -456,6 +458,6 @@ end
 return {
   name="Sprout",interval=100,step=update,draw=draw,draw_into=draw_into,set_mood=set_mood,
   anchor=function() return {x=round(x)} end,
-  caption=function() return caption end,
+  caption=function() return pinText or caption end,
   render=function(e) update(e); return view() end,
 }

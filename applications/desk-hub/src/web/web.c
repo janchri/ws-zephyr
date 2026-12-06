@@ -6,6 +6,10 @@
 
 #include "web.h"
 #include "avatar_store.h"
+#ifdef CONFIG_HTTP_CLIENT
+#include "companion_ai.h"
+#endif
+#include "hub_config.h"
 #include "script.h"
 #include "store.h"
 #include "network.h"
@@ -251,6 +255,56 @@ int web_request(const char *method, const char *path, const char *body, size_t l
 		}
 		return 200;
 	}
+	if (!strncmp(path, "/api/memories/", 14)) {
+		if (!script_store_available()) {
+			snprintk(response, capacity, "App storage unavailable");
+			return 503;
+		}
+#ifdef CONFIG_HTTP_CLIENT
+		const char *req = path + 14;
+		size_t n = strlen(req);
+		char name[AVATAR_NAME_MAX];
+		if (n > 3 && !strcasecmp(req + n - 3, ".md")) {
+			n -= 3;
+		}
+		if (!n || n >= sizeof(name)) {
+			snprintk(response, capacity, "Invalid companion name");
+			return 400;
+		}
+		memcpy(name, req, n);
+		name[n] = 0;
+		if (!strcmp(method, "GET")) {
+			int ret = companion_ai_memory_read(name, response, capacity);
+			if (ret) {
+				snprintk(response, capacity, "Memory unavailable");
+				return 400;
+			}
+			return 200;
+		}
+		if (!strcmp(method, "PUT")) {
+			int ret = companion_ai_memory_write(name, body, length);
+			if (ret) {
+				snprintk(response, capacity,
+					 "Could not save memory (max 2048 bytes)");
+				return 400;
+			}
+			snprintk(response, capacity, "Saved");
+			return 200;
+		}
+		if (!strcmp(method, "DELETE")) {
+			int ret = companion_ai_memory_reset(name, response, capacity);
+			if (ret) {
+				snprintk(response, capacity, "Could not reset memory");
+				return 400;
+			}
+			return 200;
+		}
+		return 405;
+#else
+		snprintk(response, capacity, "Companion AI unavailable");
+		return 501;
+#endif
+	}
 	if (!strncmp(path, "/api/avatars", 12)) {
 		if (!script_store_available()) {
 			snprintk(response, capacity, "App storage unavailable");
@@ -312,6 +366,41 @@ int web_request(const char *method, const char *path, const char *body, size_t l
 			return 405;
 		}
 		return 405;
+	}
+	if (!strcmp(path, "/api/config")) {
+		if (!script_store_available()) {
+			snprintk(response, capacity, "App storage unavailable");
+			return 503;
+		}
+		if (!strcmp(method, "GET")) {
+			*content_type = "application/json";
+			return hub_config_to_json(response, capacity) ? 500 : 200;
+		}
+		if (!strcmp(method, "PUT")) {
+			int ret = hub_config_update_form(body);
+			if (ret) {
+				snprintk(response, capacity, "Could not save config");
+				return 400;
+			}
+			*content_type = "application/json";
+			return hub_config_to_json(response, capacity) ? 500 : 200;
+		}
+		return 405;
+	}
+#ifdef CONFIG_HTTP_CLIENT
+	if (!strcmp(method, "POST") && !strcmp(path, "/api/ai/test")) {
+		*content_type = "application/json";
+		return companion_ai_test_json(response, capacity);
+	}
+#endif
+	if (!strcmp(method, "POST") && !strcmp(path, "/api/run/home")) {
+		if (!script_store_available()) {
+			snprintk(response, capacity, "App storage unavailable");
+			return 503;
+		}
+		script_request_launch(SCRIPT_LAUNCH_HOME);
+		snprintk(response, capacity, "Home launch requested");
+		return 202;
 	}
 	if (!strcmp(method, "POST") && !strcmp(path, "/api/run/companions")) {
 		if (!script_store_available()) {

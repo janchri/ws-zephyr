@@ -1,5 +1,7 @@
 -- Name: Companion Clock
--- Unified living Munich clock (CET/CEST) with tap-to-pet hearts and adaptive night pacing.
+-- Unified living clock (honors hub.config().tz) with tap-to-pet hearts.
+local CFG = (hub.config and hub.config()) or {}
+local TZ = CFG.tz or "CET"
 local names = hub.avatar.list()
 local idx = 1
 local current = hub.avatar.current()
@@ -19,25 +21,33 @@ local function dow(y, m, d)
   if m < 3 then y, m = y - 1, m + 12 end
   return (d + (13 * (m + 1)) // 5 + y + y // 4 - y // 100 + y // 400 + 6) % 7
 end
-local function munichNow()
+local function localNow()
   local c = hub.clock()
   local y, m, d, h, mi = c.year, c.month, c.day, c.hour, c.minute
-  local cest = false
-  if m > 3 and m < 10 then
-    cest = true
-  elseif m == 3 or m == 10 then
-    local ls = 31 - dow(y, m, 31)
-    cest = m == 3 and (d > ls or (d == ls and h >= 1)) or (d < ls or (d == ls and h < 1))
+  local off, lbl = 0, "UTC"
+  if TZ == "CET" then
+    local cest = m > 3 and m < 10
+    if m == 3 or m == 10 then
+      local ls = 31 - dow(y, m, 31)
+      cest = m == 3 and (d > ls or (d == ls and h >= 1)) or (d < ls or (d == ls and h < 1))
+    end
+    off, lbl = cest and 2 or 1, cest and "CEST" or "CET"
+  elseif TZ ~= "UTC" then
+    off = tonumber(TZ) or 0
+    lbl = off == 0 and "UTC" or (off > 0 and ("UTC+" .. off) or ("UTC" .. off))
   end
-  h = h + (cest and 2 or 1)
+  h = h + off
   if h >= 24 then
     h = h - 24; d = d + 1
     if d > mdays(y, m) then d = 1; m = m + 1; if m > 12 then m = 1; y = y + 1 end end
+  elseif h < 0 then
+    h = h + 24; d = d - 1
+    if d < 1 then m = m - 1; if m < 1 then m, y = 12, y - 1 end; d = mdays(y, m) end
   end
   return {
     hour = h, minute = mi,
     hhmm = string.format("%02d:%02d", h, mi),
-    date = string.format("%04d-%02d-%02d %s", y, m, d, cest and "CEST" or "CET"),
+    date = string.format("%04d-%02d-%02d %s", y, m, d, lbl),
   }
 end
 
@@ -51,7 +61,7 @@ local function switchPet(delta)
 end
 
 local function update(e)
-  local now = munichNow()
+  local now = localNow()
   local night = now.hour >= 22 or now.hour < 6
   if e == "left" then switchPet(-1)
   elseif e == "right" then switchPet(1)
@@ -75,9 +85,9 @@ local function update(e)
 end
 
 local function view()
-  local now = munichNow()
-  local cols, scale = 100, 4
-  local rows = math.min(73, (hub.height - 20) // scale)
+  local now = localNow()
+  local cols, scale, GY = 100, 4, 96
+  local rows = math.min(52, (hub.height - GY - 18) // scale)
   local ground = rows - 2
   local grid = {}
   for i = 1, rows do grid[i] = string.rep("0", cols) end
@@ -105,16 +115,16 @@ local function view()
 
   local night = now.hour >= 22 or now.hour < 6
   if night then
-    oval(86, 10, 4.5, 4.5); oval(88.2, 9, 4, 4, "0")
-    local st = {{56, 12}, {66, 17}, {72, 14}, {93, 19}}
+    oval(86, 8, 4.5, 4.5); oval(88.2, 7, 4, 4, "0")
+    local st = {{24, 6}, {44, 10}, {64, 7}, {72, 12}}
     for i, s in ipairs(st) do
       if (ticks + i * 3) % 10 < 7 then span(s[2], s[1], s[1]) end
     end
   else
-    oval(86, 10, 4, 4)
+    oval(86, 8, 4.4, 4.4)
     for i = 0, 7 do
       local a = i * math.pi / 4 + ticks * 0.03
-      span(10 + math.sin(a) * 7, 86 + math.cos(a) * 7, 86 + math.cos(a) * 7)
+      span(8 + math.sin(a) * 6.8, 86 + math.cos(a) * 6.8, 86 + math.cos(a) * 6.8)
     end
   end
 
@@ -144,15 +154,16 @@ local function view()
   -- Floating tap-to-pet heart rising above the companion!
   if petTimer > 0 then
     local ax = (pet and pet.anchor and pet.anchor().x) or 50
-    local rise = (18 - petTimer) * 0.7
-    stamp(ax - 2 + math.sin(petTimer * 0.5) * 3, math.max(13, ground - 26 - rise), HEART)
+    local rise = (18 - petTimer) * 0.5
+    stamp(ax - 2 + math.sin(petTimer * 0.5) * 3, math.max(2, ground - 24 - rise), HEART)
   end
 
   local cap = (pet and pet.caption and pet.caption()) or ""
   return {
-    {type = "grid", x = 0, y = 0, cols = cols, rows = rows, scale = scale, cells = table.concat(grid)},
-    {text = now.hhmm, x = 14, y = 8, scale = 3},
-    {text = now.date, x = 16, y = 36},
+    {type = "grid", x = 0, y = GY, cols = cols, rows = rows, scale = scale, cells = table.concat(grid)},
+    {type = "rect", x = 8, y = 93, width = hub.width - 16, height = 1},
+    {text = now.hhmm, x = 12, y = 8, scale = 4, width = 360},
+    {text = now.date, x = 14, y = 58, scale = 2, width = 360},
     {text = cap, x = 8, y = hub.height - 16, width = hub.width - 16, align = "center"},
   }
 end

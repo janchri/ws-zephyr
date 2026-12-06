@@ -252,23 +252,39 @@ invalid:
 	return 0;
 }
 
+static int json_fail(lua_State *L, bool recoverable, const char *message)
+{
+	if (recoverable) {
+		lua_pushnil(L);
+		lua_pushstring(L, message);
+		return 2;
+	}
+	return luaL_error(L, "%s", message);
+}
+
 static int json_decode(lua_State *L)
 {
 	size_t length;
 	const char *source = luaL_checklstring(L, 1, &length);
+	bool recoverable = lua_toboolean(L, 2);
 	if (length > HTTP_BODY_MAX) {
+		if (recoverable) {
+			lua_pushnil(L);
+			lua_pushfstring(L, "JSON exceeds %d bytes", HTTP_BODY_MAX);
+			return 2;
+		}
 		return luaL_error(L, "JSON exceeds %d bytes", HTTP_BODY_MAX);
 	}
 	struct json_parser parser = {.pos = source, .end = source + length};
 	int base = lua_gettop(L);
 	if (json_value(&parser, L)) {
 		lua_settop(L, base);
-		return luaL_error(L, "invalid or deeply nested JSON");
+		return json_fail(L, recoverable, "invalid or deeply nested JSON");
 	}
 	json_space(&parser);
 	if (parser.pos != parser.end) {
 		lua_settop(L, base);
-		return luaL_error(L, "trailing data after JSON");
+		return json_fail(L, recoverable, "trailing data after JSON");
 	}
 	return 1;
 }

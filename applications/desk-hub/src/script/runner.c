@@ -9,10 +9,15 @@
 #include "app_runtime.h"
 #include "app_ui.h"
 #include "avatar_store.h"
+#include "hub_config.h"
+#include "network.h"
+#include "platform.h"
 #include "store.h"
 #include "scene.h"
 #include "script_memory.h"
+#include <zephyr/fs/fs.h>
 #ifdef CONFIG_HTTP_CLIENT
+#include "companion_ai.h"
 #include "http_service.h"
 #endif
 #include <zephyr/sys/atomic.h>
@@ -210,6 +215,42 @@ static void register_avatar_service(lua_State *L)
 	lua_setfield(L, -2, "avatar");
 }
 
+static int config_source(lua_State *L)
+{
+	struct hub_config c;
+	hub_config_get(&c);
+	lua_newtable(L);
+	text(L, "city", c.city);
+	text(L, "lat", c.lat);
+	text(L, "lon", c.lon);
+	text(L, "stop_id", c.stop_id);
+	text(L, "stop_name", c.stop_name);
+	integer(L, "team_id", c.team_id);
+	text(L, "tz", c.tz);
+	text(L, "cards", c.cards);
+	integer(L, "focus_min", c.focus_min);
+	integer(L, "break_min", c.break_min);
+	integer(L, "hydrate_min", c.hydrate_min);
+	integer(L, "auto_rotate", c.auto_rotate);
+	lua_pushboolean(L, c.auto_home);
+	lua_setfield(L, -2, "auto_home");
+	text(L, "ai_provider", c.ai_provider);
+	lua_pushboolean(L, hub_config_ai_ready(&c));
+	lua_setfield(L, -2, "ai_enabled");
+	return 1;
+}
+
+static int device_source(lua_State *L)
+{
+	lua_newtable(L);
+	lua_pushboolean(L, desk_hub_network_wifi_is_enabled());
+	lua_setfield(L, -2, "wifi_enabled");
+	lua_pushboolean(L, desk_hub_network_ap_is_enabled());
+	lua_setfield(L, -2, "ap_mode");
+	text(L, "setup_hint", desk_hub_platform_setup_hint());
+	return 1;
+}
+
 static void open_app_environment(lua_State *L)
 {
 	luaL_requiref(L, "_G", luaopen_base, 1);
@@ -227,12 +268,16 @@ static void open_app_environment(lua_State *L)
 		lua_setglobal(L, removed[i]);
 	}
 	lua_newtable(L);
-	const luaL_Reg functions[] = {
-		{"clock", clock_source}, {"buttons", buttons_source}, {NULL, NULL}};
+	const luaL_Reg functions[] = {{"clock", clock_source},
+				      {"buttons", buttons_source},
+				      {"config", config_source},
+				      {"device", device_source},
+				      {NULL, NULL}};
 	luaL_setfuncs(L, functions, 0);
 	register_avatar_service(L);
 #ifdef CONFIG_HTTP_CLIENT
 	script_http_register(L);
+	companion_ai_register_lua(L);
 #endif
 	integer(L, "width", app_ui_width());
 	integer(L, "height", app_ui_height());
@@ -339,15 +384,8 @@ static void show_app_error(void)
 	}
 }
 
-int script_run(unsigned slot)
+static int run_loaded_source(const char *tag)
 {
-	int64_t started = k_uptime_get();
-	LOG_INF("app=lua slot=%u lifecycle=start", slot + 1);
-	int ret = script_store_read(slot, source, sizeof(source));
-	if (ret) {
-		LOG_ERR("app=lua slot=%u phase=load rc=%d", slot + 1, ret);
-		return ret;
-	}
 	sys_heap_init(&heap, lua_memory, sizeof(lua_memory));
 	lua_State *L = lua_newstate(allocate, NULL, sys_rand32_get());
 	if (!L) {
@@ -358,26 +396,67 @@ int script_run(unsigned slot)
 	script_report_error("");
 	open_app_environment(L);
 	int interval;
-	ret = load_app(L, &interval);
+	int ret = load_app(L, &interval);
 	if (!ret) {
 		ret = run_frames(L, interval);
 	}
 	if (ret) {
 		const char *message = lua_tostring(L, -1);
 		script_report_error(message ? message : "Lua error");
-		LOG_ERR("app=lua slot=%u phase=run error=%s", slot + 1, last_error);
+		LOG_ERR("app=%s phase=run error=%s", tag, last_error);
 		ret = -EINVAL;
 	}
 	lua_close(L);
 	if (ret) {
 		show_app_error();
 	}
+	return ret;
+}
+
+int script_run(unsigned slot)
+{
+	int64_t started = k_uptime_get();
+	LOG_INF("app=lua slot=%u lifecycle=start", slot + 1);
+	int ret = script_store_read(slot, source, sizeof(source));
+	if (ret) {
+		LOG_ERR("app=lua slot=%u phase=load rc=%d", slot + 1, ret);
+		return ret;
+	}
+	ret = run_loaded_source("lua");
 	LOG_INF("app=lua slot=%u lifecycle=done rc=%d duration_ms=%lld", slot + 1, ret,
 		k_uptime_get() - started);
 	return ret;
 }
 
-static int apply_avatar_pacing(lua_State *L, bool calm, const char *label)
+int script_run_template(const char *filename)
+{
+	if (!filename || strchr(filename, '/') || strstr(filename, "..")) {
+		return -EINVAL;
+	}
+	char path[96];
+	snprintk(path, sizeof(path), "/data/templates/%.63s", filename);
+	struct fs_dirent info;
+	int ret = fs_stat(path, &info);
+	if (ret || info.type != FS_DIR_ENTRY_FILE || info.size == 0 ||
+	    info.size > SCRIPT_SOURCE_MAX) {
+		return ret ? ret : -EINVAL;
+	}
+	struct fs_file_t f;
+	fs_file_t_init(&f);
+	ret = fs_open(&f, path, FS_O_READ);
+	if (ret) {
+		return ret;
+	}
+	ssize_t n = fs_read(&f, source, info.size);
+	int cret = fs_close(&f);
+	if (n < 0 || (size_t)n != info.size || cret) {
+		return -EIO;
+	}
+	source[info.size] = '\0';
+	return run_loaded_source(filename);
+}
+
+static int apply_avatar_mood(lua_State *L, const char *mood, const char *label)
 {
 	lua_settop(L, 1);
 	lua_pushliteral(L, "set_mood");
@@ -386,7 +465,7 @@ static int apply_avatar_pacing(lua_State *L, bool calm, const char *label)
 		lua_pop(L, 1);
 		return 0;
 	}
-	lua_pushstring(L, calm ? "calm" : "lively");
+	lua_pushstring(L, mood);
 	if (label) {
 		lua_pushstring(L, label);
 	} else {
@@ -396,7 +475,12 @@ static int apply_avatar_pacing(lua_State *L, bool calm, const char *label)
 	return lua_pcall(L, 2, 0, 0);
 }
 
-static int run_avatar_frames(lua_State *L, int interval, bool *calm_mode,
+static int apply_avatar_pacing(lua_State *L, bool calm, const char *label)
+{
+	return apply_avatar_mood(L, calm ? "calm" : "lively", label);
+}
+
+static int run_avatar_frames(lua_State *L, const char *name, int interval, bool *calm_mode,
 			     enum desk_hub_event *exit_event)
 {
 	int ret = 0;
@@ -408,6 +492,13 @@ static int run_avatar_frames(lua_State *L, int interval, bool *calm_mode,
 	}
 	app_ui_clear(true);
 	int64_t next = 0;
+#ifdef CONFIG_HTTP_CLIENT
+	int64_t next_ai = k_uptime_get() + 3000;
+	struct companion_ai_beat ai_cur = {0};
+	int64_t ai_beat2_at = 0;
+	int64_t ai_end_at = 0;
+	char ai_move[12] = "";
+#endif
 	*exit_event = DESK_HUB_EVENT_BACK;
 	while (true) {
 		enum desk_hub_event event;
@@ -426,11 +517,58 @@ static int run_avatar_frames(lua_State *L, int interval, bool *calm_mode,
 			if (ret) {
 				return ret;
 			}
+#ifdef CONFIG_HTTP_CLIENT
+			if (!*calm_mode) {
+				companion_ai_record_event("pet");
+			}
+			ai_beat2_at = 0;
+			ai_end_at = 0;
+			ai_move[0] = '\0';
+#endif
 			next = 0;
 		}
 		if (!received && k_uptime_get() < next) {
 			continue;
 		}
+#ifdef CONFIG_HTTP_CLIENT
+		int64_t now_ms = k_uptime_get();
+		if (!(calm_mode && *calm_mode) && companion_ai_is_enabled()) {
+			if (companion_ai_take_beat(&ai_cur)) {
+				const char *m1 = ai_cur.act[0] ? ai_cur.act : ai_cur.mood;
+				ret = apply_avatar_mood(L, m1, ai_cur.caption);
+				if (ret) {
+					return ret;
+				}
+				snprintf(ai_move, sizeof(ai_move), "%s", ai_cur.move);
+				ai_beat2_at = ai_cur.next_caption[0] ? now_ms + 7000 : 0;
+				ai_end_at = now_ms + (ai_cur.next_caption[0] ? 13000 : 8000);
+			} else if (ai_beat2_at && now_ms >= ai_beat2_at) {
+				ai_beat2_at = 0;
+				const char *m2 =
+					ai_cur.next_act[0]
+						? ai_cur.next_act
+						: (ai_cur.next_mood[0] ? ai_cur.next_mood : "idle");
+				ret = apply_avatar_mood(L, m2, ai_cur.next_caption);
+				if (ret) {
+					return ret;
+				}
+				snprintf(ai_move, sizeof(ai_move), "%s",
+					 ai_cur.next_move[0] ? ai_cur.next_move : "roam");
+			} else if (ai_end_at && now_ms >= ai_end_at) {
+				ai_end_at = 0;
+				ai_move[0] = '\0';
+				ret = apply_avatar_pacing(L, false, NULL);
+				if (ret) {
+					return ret;
+				}
+			} else if (now_ms >= next_ai) {
+				if (companion_ai_start(name,
+						       "scene=solo;mode=lively;stage=x18..82")) {
+					next_ai = now_ms + 45000;
+				}
+			}
+		}
+#endif
 		lua_settop(L, 1);
 		lua_pushliteral(L, "render");
 		lua_rawget(L, 1);
@@ -453,7 +591,15 @@ static int run_avatar_frames(lua_State *L, int interval, bool *calm_mode,
 		} else {
 			lua_gc(L, LUA_GCSTEP, 16);
 		}
-		next = k_uptime_get() + interval;
+		int step_ms = interval;
+#ifdef CONFIG_HTTP_CLIENT
+		if (!strcmp(ai_move, "dash") || !strcmp(ai_move, "hop")) {
+			step_ms = MAX(60, (interval * 3) / 4);
+		} else if (!strcmp(ai_move, "sneak") || !strcmp(ai_move, "chill")) {
+			step_ms = MIN(220, (interval * 3) / 2);
+		}
+#endif
+		next = k_uptime_get() + step_ms;
 	}
 	return 0;
 }
@@ -480,7 +626,7 @@ int script_run_avatar(const char *name, bool *calm_mode, enum desk_hub_event *ex
 	int interval;
 	ret = load_app(L, &interval);
 	if (!ret) {
-		ret = run_avatar_frames(L, interval, calm_mode, exit_event);
+		ret = run_avatar_frames(L, name, interval, calm_mode, exit_event);
 	}
 	if (ret) {
 		const char *message = lua_tostring(L, -1);

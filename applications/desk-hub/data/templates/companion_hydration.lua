@@ -1,6 +1,7 @@
 -- Name: Companion Hydration
 -- Calm desk hydration & posture buddy: pixel water glass drains over time; Select to drink & cheer.
-local REMIND_MIN = 45
+local CFG = (hub.config and hub.config()) or {}
+local REMIND_MIN = tonumber(CFG.hydrate_min) or 45
 local REMIND_SEC = REMIND_MIN * 60
 
 local sin = math.sin
@@ -80,8 +81,8 @@ local function update(e)
 end
 
 local function view()
-  local cols, scale = 100, 4
-  local rows = math.min(73, (hub.height - 20) // scale)
+  local cols, scale, GY = 100, 4, 96
+  local rows = math.min(52, (hub.height - GY - 18) // scale)
   local ground = rows - 2
   local g = {}
   for i = 1, rows do g[i] = string.rep("0", cols) end
@@ -138,7 +139,7 @@ local function view()
 
   if sipTimer > 0 then
     local ax = (pet and pet.anchor and pet.anchor().x) or 50
-    local py = math.max(13, round(ground - 26 - (22 - sipTimer) * 0.6))
+    local py = math.max(2, round(ground - 24 - (22 - sipTimer) * 0.5))
     local px = round(ax - 2 + sin(sipTimer * 0.5) * 3)
     for i, line in ipairs(HEART) do
       for j = 1, #line do
@@ -147,13 +148,14 @@ local function view()
     end
   end
 
-  local title = due and "DRINK & STRETCH!" or string.format("NEXT SIP  %02d:%02d", remain // 60, remain % 60)
-  local sub = string.format("%d %s today · Select to sip", cups, cups == 1 and "cup" or "cups")
+  local title = due and "DRINK!" or string.format("%02d:%02d", remain // 60, remain % 60)
+  local sub = string.format("%d %s | Select to sip", cups, cups == 1 and "cup" or "cups")
   local cap = (pet and pet.caption and pet.caption()) or ""
   return {
-    {type = "grid", x = 0, y = 0, cols = cols, rows = rows, scale = scale, cells = table.concat(g)},
-    {text = title, x = 10, y = 6, scale = 2, width = 320},
-    {text = sub, x = 10, y = 28, width = 320},
+    {type = "grid", x = 0, y = GY, cols = cols, rows = rows, scale = scale, cells = table.concat(g)},
+    {type = "rect", x = 8, y = 93, width = hub.width - 16, height = 1},
+    {text = title, x = 12, y = 8, scale = 4, width = 280},
+    {text = sub, x = 14, y = 58, scale = 2, width = 376},
     {text = cap, x = 8, y = hub.height - 16, width = hub.width - 16, align = "center"},
   }
 end

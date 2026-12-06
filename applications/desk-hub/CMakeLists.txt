@@ -22,8 +22,10 @@ target_sources(app PRIVATE
   src/platform/clock.c
   src/platform/display_backend.c
   src/apps/companions.c
+  src/apps/home.c
   src/apps/selector.c
   src/script/avatar_store.c
+  src/script/hub_config.c
   src/script/runner.c
   src/script/scene.c
   src/script/store.c
@@ -45,7 +47,8 @@ if(CONFIG_BOARD_NATIVE_SIM)
   target_compile_definitions(app PRIVATE
     DESK_HUB_WEBSITE_PATH="${CMAKE_CURRENT_BINARY_DIR}/generated/index.html"
     DESK_HUB_TEMPLATES_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/templates"
-    DESK_HUB_AVATARS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/avatars")
+    DESK_HUB_AVATARS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/avatars"
+    DESK_HUB_MEMORIES_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/memories")
   target_compile_definitions(app PRIVATE DESK_HUB_WEB_PORT=8080 DESK_HUB_WEB_HOST=\"127.0.0.1\")
 endif()
 target_sources_ifdef(CONFIG_DESK_HUB_EMULATOR app PRIVATE src/platform/emulator.c)
@@ -56,7 +59,8 @@ target_sources_ifdef(CONFIG_DESK_HUB_SETTINGS app PRIVATE
 target_sources_ifdef(CONFIG_DESK_HUB_FIRMWARE_UPDATE app PRIVATE src/web/firmware.c)
 target_sources_ifdef(CONFIG_INPUT_SHELL app PRIVATE src/core/shell.c)
 
-target_sources_ifdef(CONFIG_HTTP_CLIENT app PRIVATE src/core/http_client.c src/script/http_service.c)
+target_sources_ifdef(CONFIG_HTTP_CLIENT app PRIVATE src/core/http_client.c src/script/http_service.c
+  src/script/companion_ai.c)
 target_sources_ifdef(CONFIG_HTTP_SERVER app PRIVATE src/web/http_server.c)
 
 if(CONFIG_SOC_ESP32S3)

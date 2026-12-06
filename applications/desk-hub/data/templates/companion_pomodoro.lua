@@ -1,7 +1,8 @@
 -- Name: Companion Pomodoro
 -- 25/5 desk focus timer: calm companion while focusing, chaotic celebration on break.
-local FOCUS_MIN = 25
-local BREAK_MIN = 5
+local CFG = (hub.config and hub.config()) or {}
+local FOCUS_MIN = tonumber(CFG.focus_min) or 25
+local BREAK_MIN = tonumber(CFG.break_min) or 5
 local FOCUS_SEC = FOCUS_MIN * 60
 local BREAK_SEC = BREAK_MIN * 60
 
@@ -22,7 +23,7 @@ local function syncMood()
   if phase == "break" then
     pet.set_mood("alert", "BREAK TIME!! Stretch!")
   elseif not running then
-    pet.set_mood("idle", "Paused · Select to start")
+    pet.set_mood("idle", "Paused | Select to start")
   else
     pet.set_mood("calm", "Quiet focus buddy...")
   end
@@ -73,8 +74,8 @@ local function update(e)
 end
 
 local function view()
-  local cols, scale = 100, 4
-  local rows = math.min(73, (hub.height - 20) // scale)
+  local cols, scale, GY = 100, 4, 96
+  local rows = math.min(52, (hub.height - GY - 18) // scale)
   local ground = rows - 3
   local g = {}
   for i = 1, rows do g[i] = string.rep("0", cols) end
@@ -123,9 +124,11 @@ local function view()
   local label = not running and "PAUSED" or (phase == "break" and "BREAK!" or "FOCUS")
   local cap = (pet and pet.caption and pet.caption()) or ""
   return {
-    {type = "grid", x = 0, y = 0, cols = cols, rows = rows, scale = scale, cells = table.concat(g)},
-    {text = string.format("%02d:%02d", mm, ss), x = 14, y = 8, scale = 3},
-    {text = label, x = 14, y = 36},
+    {type = "grid", x = 0, y = GY, cols = cols, rows = rows, scale = scale, cells = table.concat(g)},
+    {type = "rect", x = 8, y = 93, width = hub.width - 16, height = 1},
+    {text = string.format("%02d:%02d", mm, ss), x = 12, y = 8, scale = 4, width = 240},
+    {text = label, x = 14, y = 56, scale = 3, width = 210},
+    {text = "Select: " .. (running and "pause" or "start"), x = 220, y = 62, width = 172, align = "right"},
     {text = cap, x = 8, y = hub.height - 16, width = hub.width - 16, align = "center"},
   }
 end

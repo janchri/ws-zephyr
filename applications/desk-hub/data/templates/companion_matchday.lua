@@ -1,6 +1,7 @@
 -- Name: Companion Matchday
 -- Live Bundesliga matchday (CET/CEST kickoffs, finished/live/next behavior) with your active companion.
-local TEAM_ID = 87
+local CFG = (hub.config and hub.config()) or {}
+local TEAM_ID = tonumber(CFG.team_id) or 87
 local BASE = "https://api.openligadb.de/getmatchdata/bl1"
 local url = BASE
 
@@ -406,9 +407,9 @@ local function view()
     local st = matchStatus(m, toMin(now.year, now.month, now.day, now.hour, now.minute))
     score = m.t1 .. " " .. (m.s1 or "-") .. ":" .. (m.s2 or "-") .. " " .. m.t2
     if activeGoal and m.scorer then
-      sub = "GOAL! " .. m.scorer .. " · " .. st
+      sub = "GOAL! " .. m.scorer .. " | " .. st
     else
-      sub = st .. " (" .. idx .. "/" .. #games .. ")" .. (status and (" · " .. status) or "")
+      sub = st .. " (" .. idx .. "/" .. #games .. ")" .. (status and (" | " .. status) or "")
     end
   end
   local cap = (pet and pet.caption and pet.caption()) or ""

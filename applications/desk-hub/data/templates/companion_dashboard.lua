@@ -1,263 +1,161 @@
--- Name: Companion Dashboard
--- Auto-cycling living hub: Munich Clock (CET/CEST), Weather, MVG Transit & Bundesliga Matchday.
-local STOP_ID="de:09162:8"
-local STOP_NAME="DONNERSBERGERBR."
-local TEAM_ID=87
-local PAGE_MS=20000
-local WX_URL="https://api.open-meteo.com/v1/forecast?latitude=48.137&longitude=11.575&current=temperature_2m,weather_code,is_day&timezone=auto"
-local MVG_URL="https://www.mvg.de/api/bgw-pt/v3/departures?globalId="..STOP_ID.."&limit=10&transportTypes=BUS,SBAHN"
-local BL_BASE="https://api.openligadb.de/getmatchdata/bl1"
-local blUrl=BL_BASE
-local sin,cos,abs,pi=math.sin,math.cos,math.abs,math.pi
-local function round(n) return math.floor(n+0.5) end
-local function ascii(s) return (tostring(s or ""):gsub("ä","ae"):gsub("ö","oe"):gsub("ü","ue"):gsub("Ä","Ae"):gsub("Ö","Oe"):gsub("Ü","Ue"):gsub("ß","ss")) end
-local function daysOf(y,m,d)
-  if m<=2 then y,m=y-1,m+12 end
-  return 365*y+y//4-y//100+y//400+(153*m-457)//5+d-719469
-end
-local function toLocal(y,m,d,h,mi)
-  local cest=m>3 and m<10
-  if m==3 or m==10 then
-    local ls=31-((daysOf(y,m,31)+4)%7)
-    cest=m==3 and (d>ls or (d==ls and h>=1)) or (d<ls or (d==ls and h<1))
-  end
-  h=h+(cest and 2 or 1)
-  if h>=24 then
-    local lp=y%4==0 and (y%100~=0 or y%400==0)
-    local md=({31,lp and 29 or 28,31,30,31,30,31,31,30,31,30,31})[m]
-    h,d=h-24,d+1; if d>md then d,m=1,m+1; if m>12 then m,y=1,y+1 end end
-  end
-  return y,m,d,h,mi,cest and "CEST" or "CET"
-end
-local function utcMin(y,m,d,h,mi) return daysOf(y,m,d)*1440+h*60+mi end
-local function parseIso(s)
-  local y,m,d,h,mi=(s or ""):match("^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d)")
-  return y and utcMin(tonumber(y),tonumber(m),tonumber(d),tonumber(h),tonumber(mi)) or nil
-end
-local pet=hub.avatar.load()
-local PAGES={"clock","weather","transit","match"}
-local pageIdx,ticks,pageMs,holdMs,petTimer=1,0,0,0,0
-local req,reqKind,wxAge,mvgAge,blAge=nil,nil,300000,45000,60000
-local wx,deps,depIdx,depMs,match,matchToday=nil,{},1,0,nil,false
-local HEART={"01010","11111","11111","01110","00100"}
-local app={interval=pet and pet.interval or 100}
-
-local function depMins(d)
-  local c=hub.clock()
-  local now=daysOf(c.year,c.month,c.day)*86400+c.hour*3600+c.minute*60+(c.second or 0)
-  return math.max(0,math.floor((((d.realtime and d.rtMs) or d.planMs or 0)//1000-now+30)/60))
-end
-local function matchPhase(m)
-  if not m then return "NO MATCH","next" end
-  if m.done then return "FINAL","finished" end
-  local c=hub.clock()
-  local d=m.kick and (utcMin(c.year,c.month,c.day,c.hour,c.minute)-m.kick) or nil
-  if not d then return "SCHEDULED","next" end
-  if d<0 then
-    local y,mo,dy,h,mi=m.date:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d)")
-    if y then local _,lm,ld,lh,lmi,tz=toLocal(tonumber(y),tonumber(mo),tonumber(dy),tonumber(h),tonumber(mi))
-      return string.format("%02d-%02d %02d:%02d %s",lm,ld,lh,lmi,tz),"next" end
-    return "UPCOMING","next"
-  end
-  if d<=150 then return d<45 and ("~"..d.."' LIVE") or d<60 and "~HT LIVE" or d<105 and ("~"..(d-15).."' LIVE") or "~90+' LIVE","live" end
-  return "FINAL","finished"
-end
-local function syncPageMood()
-  if not (pet and pet.set_mood) then return end
-  if petTimer>0 then pet.set_mood("cheer","<3 Happy desk!"); return end
-  local pg=PAGES[pageIdx]
-  if pg=="clock" then
-    local c=hub.clock(); local _,_,_,h=toLocal(c.year,c.month,c.day,c.hour,c.minute)
-    pet.set_mood((h>=22 or h<6) and "sleep" or "idle")
-  elseif pg=="weather" then
-    local k=wx and wx.kind or "cloud"
-    pet.set_mood(k=="rain" and "rain" or k=="snow" and "cheer" or k=="night" and "sleep" or "idle")
-  elseif pg=="transit" then
-    local d=deps[depIdx]; local m=d and depMins(d) or 9
-    if d and m<=2 then pet.set_mood("alert","RUN!! Leaving now!!")
-    elseif d and m<=5 then pet.set_mood("hurry","Time to head out!")
-    elseif d and d.delay>=5 then pet.set_mood("rain","+"..d.delay.."m delay... MVG!")
-    else pet.set_mood("idle") end
-  else
-    local _,ph=matchPhase(match)
-    if ph=="live" then pet.set_mood("hurry")
-    elseif ph=="finished" and match then
-      local fav=match.id1==TEAM_ID and match.s1 or match.id2==TEAM_ID and match.s2
-      local opp=match.id1==TEAM_ID and match.s2 or match.id2==TEAM_ID and match.s1
-      if fav and opp and fav>opp then pet.set_mood("cheer","Full time victory!!")
-      elseif fav and opp and fav<opp then pet.set_mood("rain","Tough loss...")
-      else pet.set_mood("sleep","Full time!") end
-    else pet.set_mood("idle") end
-  end
-end
-local function parseWx(body)
-  local d=hub.http.json_decode(body,true)
-  if type(d)~="table" or type(d.current)~="table" then return end
-  local cur=d.current; local temp,code,day=tonumber(cur.temperature_2m),tonumber(cur.weather_code) or 0,tonumber(cur.is_day)
-  if not temp then return end
-  local k,l="cloud","CLOUDY"
-  if day==0 then k,l="night","CLEAR"
-  elseif (code>=71 and code<=77) or code==85 or code==86 then k,l="snow","SNOW"
-  elseif (code>=51 and code<=67) or (code>=80 and code<=82) or code>=95 then k,l="rain","RAIN"
-  elseif code<=1 then k,l="sun","SUNNY" end
-  wx={temp=round(temp),kind=k,label=l}; if PAGES[pageIdx]=="weather" then syncPageMood() end
-end
-local function parseMvg(body)
-  local list=hub.http.json_decode(body,true); if type(list)~="table" then return end
-  local out={}
-  for _,it in ipairs(list) do
-    if not it.cancelled and it.label and it.destination then
-      out[#out+1]={kind=it.transportType=="SBAHN" and "SBAHN" or "BUS",label=ascii(it.label),dest=ascii(it.destination),
-        realtime=it.realtime==true,delay=tonumber(it.delayInMinutes) or 0,
-        planMs=tonumber(it.plannedDepartureTime),rtMs=tonumber(it.realtimeDepartureTime)}
-      if #out>=6 then break end
-    end
-  end
-  if #out>0 then deps=out; if depIdx>#deps then depIdx=1 end end
-  if PAGES[pageIdx]=="transit" then syncPageMood() end
-end
-local function parseBl(body)
-  local list=hub.http.json_decode(body,true); if type(list)~="table" or #list==0 then return end
-  if blUrl==BL_BASE and list[1].leagueSeason and list[1].group and list[1].group.groupOrderID then
-    blUrl=BL_BASE.."/"..list[1].leagueSeason.."/"..list[1].group.groupOrderID; blAge=60000; return
-  end
-  local c=hub.clock(); local nowMin=utcMin(c.year,c.month,c.day,c.hour,c.minute); local pick=nil
-  for _,m in ipairs(list) do
-    if m.team1 and m.team2 then
-      local kick=parseIso(m.matchDateTimeUTC)
-      local live=not m.matchIsFinished and kick and nowMin>=kick and (nowMin-kick)<=150
-      local isFav=m.team1.teamId==TEAM_ID or m.team2.teamId==TEAM_ID
-      if isFav or (live and not pick) or not pick then
-        local best; for _,r in ipairs(m.matchResults or {}) do if not best or (r.resultOrderID or 0)>(best.resultOrderID or 0) then best=r end end
-        local s1,s2=best and best.pointsTeam1,best and best.pointsTeam2
-        local last=m.goals and m.goals[#m.goals]
-        if not m.matchIsFinished and last and last.scoreTeam1~=nil then s1,s2=last.scoreTeam1,last.scoreTeam2 end
-        pick={id1=m.team1.teamId,id2=m.team2.teamId,
-          t1=ascii(m.team1.shortName~="" and m.team1.shortName or m.team1.teamName),
-          t2=ascii(m.team2.shortName~="" and m.team2.shortName or m.team2.teamName),
-          s1=s1,s2=s2,done=m.matchIsFinished,date=m.matchDateTimeUTC,kick=kick}
-        if isFav then break end
-      end
-    end
-  end
-  match=pick; matchToday=pick~=nil and pick.kick~=nil and abs(nowMin-pick.kick)<=720
-  if PAGES[pageIdx]=="match" then syncPageMood() end
-end
-local function pumpHttp()
-  if not (hub.http and hub.http.get) then return end
-  if req then
-    local r=hub.http.poll(req)
-    if r then local k=reqKind; req,reqKind=nil,nil
-      if r.status==200 and r.body then if k=="wx" then parseWx(r.body) elseif k=="mvg" then parseMvg(r.body) elseif k=="bl" then parseBl(r.body) end end
-    end; return
-  end
-  if mvgAge>=45000 then local id=hub.http.get(MVG_URL); if id then req,reqKind,mvgAge=id,"mvg",0 end
-  elseif wxAge>=300000 then local id=hub.http.get(WX_URL); if id then req,reqKind,wxAge=id,"wx",0 end
-  elseif blAge>=60000 then local id=hub.http.get(blUrl); if id then req,reqKind,blAge=id,"bl",0 end end
-end
-local function stepPage(delta,manual)
-  for _=1,#PAGES do pageIdx=(pageIdx-1+delta)%#PAGES+1; if manual or PAGES[pageIdx]~="match" or matchToday then break end end
-  pageMs=0; if manual then holdMs=30000 end; syncPageMood()
-end
-syncPageMood()
-
-local function update(e)
-  if e=="left" then stepPage(-1,true); return
-  elseif e=="right" then stepPage(1,true); return
-  elseif e=="select" then
-    petTimer=18
-    if PAGES[pageIdx]=="transit" then mvgAge=45000 elseif PAGES[pageIdx]=="weather" then wxAge=300000 elseif PAGES[pageIdx]=="match" then blAge=60000 end
-    syncPageMood(); return
-  elseif e~="tick" then return end
-  local dt=app.interval or 100
-  ticks=ticks+1; pageMs,wxAge,mvgAge,blAge=pageMs+dt,wxAge+dt,mvgAge+dt,blAge+dt
-  if holdMs>0 then holdMs=math.max(0,holdMs-dt) end
-  if petTimer>0 then petTimer=petTimer-1; if petTimer==0 then syncPageMood() end end
-  if PAGES[pageIdx]=="transit" and #deps>1 then depMs=depMs+dt; if depMs>=5000 then depMs=0; depIdx=depIdx%#deps+1; syncPageMood() end end
-  if holdMs==0 and pageMs>=PAGE_MS then stepPage(1,false) end
-  pumpHttp()
-  local pg,c=PAGES[pageIdx],hub.clock(); local _,_,_,lh=toLocal(c.year,c.month,c.day,c.hour,c.minute)
-  local night,noProps,ambient,fx=lh>=22 or lh<6,false,false,nil
-  if pg=="clock" then ambient=(petTimer==0); fx=night and 70 or nil
-  elseif pg=="weather" then local k=wx and wx.kind or "cloud"; ambient=(petTimer==0 and (k=="night" or k=="cloud" or k=="sun")); fx=(k=="snow" or k=="night") and 70 or nil
-  elseif pg=="transit" then local d=deps[depIdx]; local m=d and depMins(d) or 9; ambient=(petTimer==0 and m>5 and not (d and d.delay>=5)); fx=m<=2 and 74 or m<=5 and 68 or 60
-  else noProps=true; local _,ph=matchPhase(match); ambient=(ph~="live" and petTimer==0); fx=ph=="live" and (50+sin(ticks*0.07)*24) or 50 end
-  if pet then pet.step("tick",{embedded=true,no_props=noProps,ambient=ambient,focus_x=fx}) end
-  app.interval=pet and pet.interval or 100
-end
-
-local function view()
-  local cols,scale=100,4; local rows=math.min(73,(hub.height-20)//scale); local ground,g=rows-2,{}
-  for i=1,rows do g[i]=string.rep("0",cols) end
-  local function span(y,a,b,ink)
-    y,a,b=round(y),math.max(1,round(a)),math.min(cols,round(b))
-    if g[y] and a<=b then g[y]=g[y]:sub(1,a-1)..string.rep(ink or "1",b-a+1)..g[y]:sub(b+1) end
-  end
-  local function rect(x1,y1,x2,y2,ink) for y=round(y1),round(y2) do span(y,x1,x2,ink) end end
-  local function oval(cx,cy,rx,ry,ink)
-    for y=math.ceil(cy-ry),math.floor(cy+ry) do local dx=rx*math.sqrt(math.max(0,1-((y-cy)/ry)^2)); span(y,cx-dx,cx+dx,ink) end
-  end
-  local pg,title,sub,extra,pill=PAGES[pageIdx],"","","","CLOCK"
-  local noProps=pg=="match"; span(ground,1,cols)
-  if pg=="clock" then
-    local c=hub.clock(); local ly,lm,ld,lh,lmi,tz=toLocal(c.year,c.month,c.day,c.hour,c.minute); local night=lh>=22 or lh<6
-    if night then oval(86,12,4.5,4.5); oval(88.2,11,4,4,"0")
-    else oval(86,12,4,4); for i=0,7 do local a=i*pi/4+ticks*0.03; span(12+sin(a)*7,86+cos(a)*7,86+cos(a)*7) end end
-    local lx=93; span(ground-1,lx-3,lx+3); span(ground-2,lx-2,lx+2); for y=ground-11,ground-3 do span(y,lx+1,lx+1) end
-    span(ground-13,lx-4,lx); span(ground-12,lx-5,lx-1); span(ground-11,lx-6,lx-1); span(ground-10,lx-6,lx-2)
-    if night then for dy=1,8 do if (dy+ticks)%2==0 then span(ground-10+dy,lx-4-dy,lx-4-dy) end end end
-    title,sub=string.format("%02d:%02d",lh,lmi),string.format("%04d-%02d-%02d %s",ly,lm,ld,tz)
-  elseif pg=="weather" then
-    pill="WX"; local k,px=wx and wx.kind or "cloud",91
-    if k=="rain" then
-      for _,cx in ipairs({60,84}) do oval(cx-5,11,5,3); oval(cx+5,11,5,3); oval(cx,9,6,3.8) end
-      for i=1,10 do local rx=(i*19+ticks*2)%90+5; span(15+(ticks*2+i*7)%math.max(1,ground-17),rx,rx) end
-    elseif k=="snow" then
-      for i=1,12 do local sx=(i*17+round(sin(ticks*0.08+i)*4))%92+4; span(13+(ticks+i*5)%math.max(1,ground-15),sx,sx) end
-      oval(px,ground-4,4.5,3.8); oval(px,ground-4,3,2.4,"0"); oval(px,ground-10,3.2,2.8); oval(px,ground-10,2,1.6,"0")
-      span(ground-13,px-3,px+3); span(ground-14,px-2,px+2)
-    elseif k=="sun" then oval(84,13,5,5) else oval(76,12,7,3.8); oval(82,13,5,3) end
-    title,sub=wx and (wx.temp.." C  "..wx.label) or "MUNICH WX","MUNICH"
-  elseif pg=="transit" then
-    pill="MVG"; local sx,deckY=93,15
-    rect(sx,ground-16,sx+1,ground-1); oval(sx+0.5,ground-20,4.4,4.4); oval(sx+0.5,ground-20,3,3,"0")
-    rect(sx-1,ground-22,sx-1,ground-18); rect(sx+2,ground-22,sx+2,ground-18); span(ground-20,sx-1,sx+2)
-    span(deckY,72,99); span(deckY+1,74,75); span(deckY+1,95,96)
-    local d=deps[depIdx]; local mins=d and depMins(d) or 9; local vx=74+(ticks//(mins<=2 and 1 or 2))%14
-    if d and d.kind=="SBAHN" then rect(vx,deckY-5,vx+15,deckY-1); for wx2=2,11,3 do rect(vx+wx2,deckY-4,vx+wx2+1,deckY-3,"0") end
-    else rect(vx,deckY-6,vx+13,deckY-2); for wx2=2,10,3 do rect(vx+wx2,deckY-5,vx+wx2+1,deckY-4,"0") end; oval(vx+3,deckY-1,1.3,1.3); oval(vx+10,deckY-1,1.3,1.3) end
-    if d then
-      local dest=#d.dest>15 and (d.dest:sub(1,14)..".") or d.dest
-      title=(d.kind=="SBAHN" and d.label or ("BUS "..d.label)).."  "..dest
-      sub=string.format("In %d min  %s%s",mins,d.realtime and "LIVE" or "SCHED",d.delay>0 and (" +"..d.delay) or "")
-      if #deps>1 then local nd=deps[depIdx%#deps+1]; extra="Next: "..nd.label.." "..depMins(nd).."m" end
-    else title,sub=STOP_NAME,"Loading MVG..." end
-  else
-    pill="BL1"; for x=2,cols-1,5 do span(ground+1,x,x+1) end
-    local gtop,NET=ground-17,{"101010101010","010010010010","001001001001"}
-    for y=gtop+1,ground-1 do
-      local frac=(y-gtop)/17; local bl,br,pat=math.max(1,round(5-frac*4)),math.min(cols,round(96+frac*4)),NET[((y-gtop)%3)+1]
-      local sl,sr="1"..pat:sub(1,math.max(0,10-bl)).."11","11"..pat:sub(1,math.max(0,br-91)).."1"
-      g[y]=g[y]:sub(1,bl-1)..sl..g[y]:sub(bl+#sl,88)..sr..g[y]:sub(89+#sr)
-    end
-    span(gtop,5,12); span(gtop+1,5,12); span(gtop,89,96); span(gtop+1,89,96)
-    local st,ph=matchPhase(match); local bx=ph=="live" and (50+sin(ticks*0.07)*24) or 50
-    local by=ground-3.5-(ph=="live" and abs(sin(ticks*0.25))*5 or 0)
-    oval(bx,by,3.2,3.2); oval(bx,by,2.0,2.0,"0"); oval(bx,by,0.9,0.9)
-    title,sub=match and (match.t1.." "..(match.s1 or "-")..":"..(match.s2 or "-").." "..match.t2) or "BUNDESLIGA",st
-  end
-  if pet and pet.draw_into then pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true,no_props=noProps}) end
-  if petTimer>0 then
-    local ax=(pet and pet.anchor and pet.anchor().x) or 50
-    local py,px=math.max(13,round(ground-26-(18-petTimer)*0.7)),round(ax-2+sin(petTimer*0.5)*3)
-    for i,line in ipairs(HEART) do for j=1,#line do if line:sub(j,j)=="1" then span(py+i-1,px+j-1,px+j-1) end end end
-  end
-  local w={{type="grid",x=0,y=0,cols=cols,rows=rows,scale=scale,cells=table.concat(g)},
-    {text=title,x=8,y=4,scale=2,width=310},{text=sub,x=8,y=24,width=310},
-    {type="rect",x=hub.width-62,y=4,width=54,height=18},{text=pill,x=hub.width-62,y=6,width=54,align="center",inverse=1},
-    {text=(pet and pet.caption and pet.caption()) or "",x=8,y=hub.height-16,width=hub.width-16,align="center"}}
-  if extra~="" then w[#w+1]={text=extra,x=8,y=39,width=276} end
-  return w
-end
-app.render=function(e) update(e); return view() end
-return app
+-- Name: Living Home
+local M,H_=math,hub
+local sin,abs,pi,fl,mx,mn,fmt,rep,tn,ip,clk,C,D,H=M.sin,M.abs,M.pi,M.floor,M.max,M.min,string.format,string.rep,tonumber,ipairs,H_.clock,H_.config and H_.config()or{},H_.device and H_.device()or{wifi_enabled=true},H_.height
+local CY,SN,TI,TZ,FS,BS,HS,PM,ON,HT=(C.city or"Munich"):upper(),C.stop_name or"STOP",C.team_id or 87,C.tz or"CET",(C.focus_min or 25)*60,(C.break_min or 5)*60,(C.hydrate_min or 45)*60,(C.auto_rotate or 20)*10,D.wifi_enabled~=false and not D.ap_mode,D.setup_hint or"Settings -> Wi-Fi"
+local WU,MU,BU,ISO="https://api.open-meteo.com/v1/forecast?latitude="..(C.lat or"48.137").."&longitude="..(C.lon or"11.575").."&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code&forecast_days=1&timezone=auto","https://www.mvg.de/api/bgw-pt/v3/departures?globalId="..(C.stop_id or"de:09162:8").."&limit=10&transportTypes=","https://api.openligadb.de/getmatchdata/bl1","^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d)"
+local FL,AL,PL,bU,Z={{"BUS,SBAHN","ALL"},{"BUS","BUS"},{"SBAHN","S-BAHN"}},{c="center",r="right"},{c="CLOCK",w="WX",m="BL1",p="FOCUS",h="SIP"},BU,rep("0",100)
+local U,WL,WK,EM,rw={["ä"]="ae",["ö"]="oe",["ü"]="ue",["Ä"]="Ae",["Ö"]="Oe",["Ü"]="Ue",["ß"]="ss"},{SN="SNOW",RN="RAIN",STM="STORM",SUN="SUNNY",CLD="CLOUDY"},{SN="snow",RN="rain",STM="rain",SUN="sun"},{he=0xAFFDC4,sp=0x457D44,mu=0x72939C,qu=0xE89804,al=0x421004,zz=0x1E223C0,sw=0x477FEE},mn(52,(H-114)//4)
+local G,g,W,PG,AI,rd,mm,as,tb,now,dy,um,lc,nt,S,R,O,OR,SM,T,B,F,LD,off,ax,ms,ur,ev,dm,vx,mp,m_,md,wt,pw,mv,pb,ac,pu,go=rw-2,{},{},{},H_.ai
+function rd(n)return fl(n+.5)end;function mm(a,b)return fmt("%02d:%02d",a,b)end;function as(s)return(tostring(s or""):gsub("\195.",U))end;function tb(v)return type(v)=="table"end;function nt(h)return h>=22 or h<6 end
+function now()local c=clk();return c.year,c.month,c.day,c.hour,c.minute end
+function dy(y,m,d)if m<=2 then y,m=y-1,m+12 end return 365*y+y//4-y//100+y//400+(153*m-457)//5+d-719469 end
+function um(y,m,d,h,i)if not y then y,m,d,h,i=now()end return dy(y,m,d)*1440+h*60+i end
+function lc(y,m,d,h,i)
+if not y then y,m,d,h,i=now()end
+local o,l=0,"UTC"
+if TZ=="CET"then local s=m>3 and m<10;if m==3 or m==10 then local k=31-(dy(y,m,31)+4)%7;s=m==3 and(d>k or d==k and h>=1)or d<k or d==k and h<1 end;o,l=s and 2 or 1,s and"CEST"or"CET"
+elseif TZ~="UTC"then o=tn(TZ)or 0;l=o==0 and"UTC"or(o>0 and"UTC+"..o or"UTC"..o)end
+h=h+o;local D_={31,y%4==0 and 29 or 28,31,30,31,30,31,31,30,31,30,31}
+if h>=24 then h,d=h-24,d+1;if d>D_[m]then d,m=1,m+1;if m>12 then m,y=1,y+1 end end
+elseif h<0 then h,d=h+24,d-1;if d<1 then m=m-1;if m<1 then m,y=12,y-1 end;d=D_[m]end end
+return y,m,d,h,i,l end
+for k in(C.cards or""):gmatch("[^,%s]+")do local c=k:sub(1,1);if("cwtmph"):find(c,1,1)then PG[#PG+1]=c end end
+if #PG==0 then PG={"c","w","t","m","p","h"}end
+local P_,P,tk,pm,hm,pt,st,ft,aiA,AB,ao,pax,rq,rk,wa,ma,ba,wx,ds,di,fi,mc,mt,ps1,ps2,gd,gt,gf,sx,pr,fp,pe,hr,hc=H_.avatar.load(),1,0,0,0,0,0,0,850,{t=0},false,50,nil,nil,3000,450,600,nil,{},1,1,nil,false,nil,nil,nil,0,0,50,false,true,FS,HS,0
+local sm,A=P_ and P_.set_mood,{interval=P_ and P_.interval or 100}
+function S(y,a,b,k)y,a,b=rd(y),mx(1,rd(a)),mn(100,rd(b or a));if g[y]and a<=b then g[y]=g[y]:sub(1,a-1)..rep(k or"1",b-a+1)..g[y]:sub(b+1)end end
+function R(a,b,c,d,k)for y=rd(b),rd(d)do S(y,a,c,k)end end
+function O(a,b,c,d,k)for y=M.ceil(b-d),fl(b+d)do local e=c*M.sqrt(mx(0,1-((y-b)/d)^2));S(y,a-e,a+e,k)end end
+function OR(x,y,a,b,c,d)O(x,y,a,b);O(x,y,c,d,"0")end
+function SM(n)if n then O(84,8,4.5,4.5);O(86.2,7,4,4,"0")else O(84,8,4.4,4.4);for i=0,7 do local a=i*pi/4+tk*.04;S(8+sin(a)*6.8,84+M.cos(a)*6.8)end end end
+function T(s,x,y,z,w,a)W[#W+1]={text=s,x=x,y=y,scale=z,width=w,align=AL[a]}end
+function B(x,y,w,h,v)W[#W+1]={type="rect",x=x,y=y,width=w,height=h,inverse=v}end
+function F(x,y,w,h,b)B(x,y,w,h);B(x+b,y+b,w-b*2,h-b*2,1)end
+function LD(s)T(s,10,12,3);T("Loading",10,50,2)end;function off(p)return not ON and("wtm"):find(p,1,1)end;function ax()return P_ and P_.anchor().x or 50 end;function ms()return mc and mc[3].." "..(mc[5]or"-")..":"..(mc[6]or"-").." "..mc[4]end
+function ur()local p,d=PG[P],ds[di];return pt+st+ft+gt>0 or p=="t"and d and dm(d)<=5 or p=="p"and not fp or p=="h"and hr<=0 end
+function ev(k)if AI and AI.event then AI.event(k)end end
+function dm(d)return mx(0,fl(((d[4]and d[7]or d[6]or 0)//1000-um()*60-(clk().second or 0)+30)/60))end
+function vx(m)return m==0 and 72+tk*2%28 or m<=2 and 72+tk%2 or m<=5 and 18+(5-m)*14+tk%12 or 4+tk//3%16 end
+function mp(m)
+if not m then return ON and"Loading"or"Offline","next"end
+if m[7]then return"FINAL","finished"end
+local d=m[9]and um()-m[9];if not d then return"SCHED","next"end
+if d<0 then local y,o,k,h,i=m[8]:match(ISO);if y then local _,a,b,c,e,z=lc(tn(y),tn(o),tn(k),tn(h),tn(i));return fmt("%02d-%02d %02d:%02d %s",a,b,c,e,z),"next"end;return"SOON","next"end
+return d<=150 and((d<45 and"~"..d.."'"or d<60 and"~HT"or d<105 and"~"..(d-15).."'"or"~90+'").." LIVE")or"FINAL",d<=150 and"live"or"finished"end
+function m_()
+local p=PG[P]
+if pt>0 then return"cheer","<3 Happy!"elseif st>0 then return"cheer","Hydrated! ("..hc.."c)"elseif ft>0 then return"cheer","Mode: "..FL[fi][2]elseif off(p)then return"idle",HT
+elseif p=="c"then local _,_,_,h=lc();return nt(h)and"sleep"or"idle"
+elseif p=="w"then local k=wx and wx.k or"cloud";return k=="rain"and"rain"or k=="snow"and"cheer"or k=="night"and"sleep"or"idle"
+elseif p=="t"then local d=ds[di];if not d then return"idle","Loading"end;local m,s,l=dm(d),d[2],d[5];return m<=2 and"alert"or m<=5 and"hurry"or l>=5 and"rain"or"idle",m==0 and s.." leaving!!"or m<=2 and"RUN! "..s.." "..m.."m!"or m<=5 and"Keys! "..s.." "..m.."m"or l>=5 and"MVG +"..l.."m!"or"Wait "..s
+elseif p=="m"then local _,h=mp(mc);if gt>0 then return"cheer",mc and mc[10]and"GOAL! "..mc[10]or"GOOOAL!!"elseif h=="live"then return"hurry"elseif h=="finished"and mc then if mc[1]==TI or mc[2]==TI then local f,o=mc[1]==TI and mc[5]or mc[6],mc[1]==TI and mc[6]or mc[5];if f and o and f~=o then return f>o and"cheer"or"rain",f>o and"Victory!!"or"Tough loss"end end;return"sleep","FT!"end
+elseif p=="p"then return not fp and"alert"or pr and"calm"or"idle",not fp and"BREAK!!"or pr and"Focus..."or"Select:start"
+else return hr<=0 and"alert"or"idle",hr<=0 and"Drink!"or"Hydrated"end return"idle"end
+function md()if sm and(AB.t==0 or ur())then sm(m_())end end
+function wt(c)c=tn(c)or 0;return c>=95 and"STM"or c>=85 and"SN"or c>=80 and"RN"or c>=71 and"SN"or c>=51 and"RN"or c>=45 and"FOG"or c<=1 and"SUN"or"CLD"end
+function pw(d)
+local u=d.current;if not tb(u)then return end;local tp,dy=tn(u.temperature_2m),tn(u.is_day);if not tp then return end
+local t,fc,h=wt(u.weather_code),{},d.hourly;local k,l,ht=dy==0 and"night"or WK[t]or"cloud",dy==0 and"CLEAR"or WL[t]or t,tb(h)and h.temperature_2m
+if tb(ht)then local c=h.weather_code or{};for _,s in ip({{10,"AM"},{13,"NOON"},{18,"PM"}})do local v=tn(ht[s[1]]);if v then fc[#fc+1]={s[2].." "..wt(c[s[1]]),rd(v).."C"}end end end
+wx={t=rd(tp),k=k,l=l,fc=fc};if PG[P]=="w"then md()end end
+function mv(l)
+local o={};for _,i in ip(l)do if not i.cancelled and i.label and i.destination then o[#o+1]={i.transportType=="SBAHN",as(i.label),as(i.destination),i.realtime==true,tn(i.delayInMinutes)or 0,tn(i.plannedDepartureTime),tn(i.realtimeDepartureTime)};if #o>=6 then break end end end
+if #o>0 then ds=o;di=mn(di,#ds)end;if PG[P]=="t"then md()end end
+function pb(l)
+if #l==0 then return end;local x,nw,pk,a,b,dn,dt,y,o,d,h,i,k,fv,r0,bo,lt,s1,s2=l[1],um()
+local function N(t)return as(t.shortName~=""and t.shortName or t.teamName)end
+if bU==BU and x.leagueSeason and x.group then bU=BU.."/"..x.leagueSeason.."/"..x.group.groupOrderID;ba=600;return end
+for _,m in ip(l)do a,b,dn,dt=m.team1,m.team2,m.matchIsFinished,m.matchDateTimeUTC
+if a and b then y,o,d,h,i=(dt or""):match(ISO);k,fv=y and um(tn(y),tn(o),tn(d),tn(h),tn(i)),a.teamId==TI or b.teamId==TI
+if fv or not dn and k and nw>=k and nw-k<=150 and not pk or not pk then
+r0,bo,lt=nil,-1,m.goals and m.goals[#m.goals];for _,r in ip(m.matchResults or{})do o=r.resultOrderID or 0;if o>bo then r0,bo=r,o end end
+s1,s2=r0 and r0.pointsTeam1,r0 and r0.pointsTeam2;if not dn and lt and lt.scoreTeam1 then s1,s2=lt.scoreTeam1,lt.scoreTeam2 end
+pk={a.teamId,b.teamId,N(a),N(b),s1,s2,dn,dt,k,lt and lt.goalGetterName and as(lt.goalGetterName)};if fv then break end end end end
+s1,s2=pk and pk[5],pk and pk[6];if s1 and s2 then if ps1 and(s1>ps1 or s2>ps2)then gd,gt,gf,sx=s1>ps1 and 1 or 0,126,0,mx(32,mn(68,ax()));ev("goal")end;ps1,ps2=s1,s2 end
+mc=pk;mt=pk and pk[9]and abs(nw-pk[9])<=720;if PG[P]=="m"then md()end end
+function ac()
+local p,d=PG[P],ds[di]
+if p=="c"then local _,_,_,h,m=lc();return fmt("clock %02d:%02d n=%d lamp=92",h,m,nt(h)and 1 or 0)
+elseif p=="w"then return"wx "..CY..(wx and" "..wx.t.."C "..wx.l or"").." prop=91"
+elseif p=="t"then return"transit "..SN..(d and" "..d[2].." "..dm(d).."m +"..d[5]or"").." sign=92"
+elseif p=="m"then local _,h=mp(mc);return"match "..h..(ms()and" "..ms()or"")
+elseif p=="p"then return"pomo "..(fp and"focus"or"break")..(pr and" on "or" off ")..(pe//60).."m glass=92"
+else return"water cups="..hc..(hr<=0 and" DUE"or"").." cup=92"end end
+function pu()
+if AI and AI.enabled()and tk>=30 then local b=AI.poll();if tb(b)and b.caption then if sm then sm(b.act or b.mood,b.caption)end;b.t=80;AB=b elseif aiA>=900 and AI.request(ac())then aiA=0 end end
+local h=H_.http;if not ON or tk<8 or not(h and h.get)then return end
+if rq then local r=h.poll(rq);if r then local k=rk;rq,rk=nil,nil;if r.status==200 and r.body then local d=h.json_decode(r.body,true);if tb(d)then(k=="w"and pw or k=="m"and mv or pb)(d)end end end;return end
+local u,k;if ma>=450 then u,k=MU..FL[fi][1],"m"elseif wa>=3000 then u,k=WU,"w"elseif ba>=600 then u,k=bU,"b"end
+if u then local id=h.get(u);if id then rq,rk=id,k;if k=="m"then ma=0 elseif k=="w"then wa=0 else ba=0 end end end end
+function go(dl,m)
+for _=1,#PG do P=(P-1+dl)%#PG+1;local p=PG[P];if m or(p~="m"or mt)and(p~="p"or pr)then break end end
+pm=0;if m or ur()then AB.t,ao=0,false end;if m then hm=300 end;md()end
+md()
+A.render=function(e)
+local p,a,b,d,f,h,i,k,l,m,n,o,q,r,s,t,u,v,w,x,y,z=PG[P]
+if e=="left"or e=="right"then go(e=="left"and -1 or 1,true)
+elseif e=="select"then
+if p=="p"then pr=not pr;hm=pr and 600 or 0 elseif p=="h"then hc,hr,st=hc+1,HS,22;ev("sip")elseif p=="t"then fi,ma,rq,hm,ft=fi%#FL+1,450,nil,200,14 elseif p=="m"then ba=600 else pt,aiA=18,900;ev("pet");if p=="w"then wa=3000 end end;md()
+elseif e=="tick"then
+tk,pm,wa,ma,ba,aiA,hm=tk+1,pm+1,wa+1,ma+1,ba+1,aiA+1,mx(0,hm-1)
+b=AB;if b.t>0 then b.t=b.t-1;if b.t==0 then if b.next_caption and sm then sm(b.next_act or b.next_mood or"idle",b.next_caption);AB={t=65,focus_x=b.next_x or b.focus_x,move=b.next_move,emote=b.next_emote}else md()end end end
+z=pt+st+ft;pt,st,ft=mx(0,pt-1),mx(0,st-1),mx(0,ft-1);if z>0 and pt+st+ft==0 then md()end
+if gt>0 then gt=gt-1;gf=(gf+1)%42 end
+if tk%10==0 then if pr then if pe>0 then pe=pe-1 else ev(fp and"focus"or"break");fp=not fp;pe=fp and FS or BS;md()end end;if hr>0 then hr=hr-1;if hr==0 and p=="h"then md()end end end
+if p=="t"and #ds>1 and tk%50==0 then di=di%#ds+1;md()end
+if PM>0 and hm==0 and not pr and pm>=PM then go(1,false)end
+pu();p=PG[P];_,_,_,h=lc();d,n,a,f=ds[di],false,false,nil;m=d and dm(d)or 9
+if p=="c"then a=pt==0;f=nt(h)and 70 or nil
+elseif p=="w"then k=wx and wx.k or"cloud";a=pt==0 and k~="rain"and k~="snow";f=(k=="snow"or k=="night")and 70 or nil
+elseif p=="t"then x=vx(m);n=true;a=pt==0 and ft==0 and m>5 and not(d and d[5]>=5);f=m==0 and mn(68,x-8)or m<=2 and 54 or m<=5 and mx(20,mn(60,x+8))or d and d[5]>=5 and 68 or nil
+elseif p=="m"then n=true;_,h=mp(mc);a=h~="live"and gt==0;f=gt>0 and(gd==1 and 84 or 16)or h=="live"and 50+sin(tk*.07)*24 or 50
+elseif p=="p"then a=fp;f=fp and 68 or nil
+else a=hr>0 and st==0;f=(hr<=0 or st>0)and 72 or 66 end
+b=AB;ao=b.t>0 and not ur();v=ao and b.move or"";s=v=="sneak"or v=="chill"
+if ao then x=b.focus_x or f or 50;f,a=v=="pace"and mx(20,mn(74,x+rd(sin(tk*.24)*16)))or x,s end
+if P_ then o={embedded=true,no_props=n,ambient=a,focus_x=f};if not s or tk%2==0 then P_.step("tick",o)end;if v=="dash"and tk%2==1 then P_.step("tick",o)end end end
+p=PG[P];l,n=PL[p]or FL[fi][2],p=="m"or p=="t"
+g={};for j=1,rw do g[j]=Z end;S(G,1,100);W={{type="grid",x=0,y=96,cols=100,rows=rw,scale=4,cells=""}};B(8,93,384,1)
+if p=="c"then
+y,o,d,h,i,z=lc();k=nt(h);SM(k);S(G-1,90,96);R(94,G-11,94,G-2);R(88,G-12,92,G-10)
+if k then for j=1,8,2 do S(G-10+j+tk%2,89-j)end end;T(mm(h,i),10,8,4);T(fmt("%04d-%02d-%02d %s",y,o,d,z),12,58,2)
+elseif p=="w"then
+k=wx and wx.k or"cloud"
+if k=="rain"then O(24,8,5,2.6);O(32,7,5,3);O(74,8,5,2.8);O(84,8,5,2.8);O(79,6,6,3.4);for j=1,12 do S(12+(tk*2+j*7)%mx(1,G-14),(j*19+tk*2)%92+4)end
+elseif k=="snow"then for j=1,14 do S(4+(tk+j*5)%mx(1,G-6),(j*17+rd(sin(tk*.08+j)*4))%92+4)end;OR(91,G-4,4,3.4,2.6,2);OR(91,G-10,2.8,2.4,1.6,1.2);S(G-13,88,94)
+elseif k=="sun"or k=="night"then SM(k=="night")
+else x=74+sin(tk*.03)*4;O(x-6,9,6,3);O(x+6,9,6,3);O(x,6,7,3.8)end
+if ON then if wx then T(wx.t.."C",10,4,4);T(wx.l,122,6,3);T(CY,122,32);B(10,50,380,1);for j,c in ip(wx.fc or{})do x=10+(j-1)*130;if j>1 then B(x-6,55,1,32)end;T(c[1],x,54);T(c[2],x,70,2)end else LD(CY.." WX")end end
+elseif p=="t"then
+R(92,G-15,93,G-1);OR(92.5,G-19,4,4,2.6,2.6);R(91,G-21,91,G-17);R(94,G-21,94,G-17);S(G-19,91,94)
+d=ds[di];m,s=d and dm(d)or 9,d and d[1];x,y,w=vx(m),s and 5 or G-4,s and 21 or 16
+if d and d[5]>=5 then O(86,6,3.5,2.2);O(91,6,3.5,2.2);if tk%4<2 then S(10,88);S(12,91)end end
+if s then S(1,1,100);R(x+6,2,x+8,2);R(x,3,x+20,7);for j=2,16,4 do R(x+j,4,x+j+2,5,"0")end
+else R(x,G-7,x+15,G-2);for j=2,11,3 do R(x+j,G-6,x+j+1,G-4,"0")end;O(x+3,G-1,1.3,1.3);O(x+12,G-1,1.3,1.3)end
+if m<=2 and tk%4<2 then S(y,x+w,x+w+1)elseif m==0 then S(y,x-3,x-2);S(y-1,x-5,x-4)end
+if ON then if d then u=d[3];F(10,8,74,34,2);T(d[2],10,13,3,74,"c");T(#u>13 and u:sub(1,12).."."or u,90,14,2,142);k=m==0 or m>99;T(m==0 and"NOW"or m.."m",232,k and 13 or 4,k and 3 or 4,100,"r");T((d[4]and"LIVE"or"SCHED")..(d[5]>0 and" +"..d[5].."m"or""),10,50,2);if #ds>1 then o=ds[di%#ds+1];T("Next: "..o[2].." "..dm(o).."m",172,52,1,220,"r")end;T(SN,10,74)else LD(SN)end end
+elseif p=="m"then
+for j=2,99,5 do S(G+1,j,j+1)end;q=G-17;R(5,q,12,q+1);R(89,q,96,q+1)
+for j=q+1,G-1 do b=mx(1,rd(5-(j-q)/17*4));S(j,b);S(j,11,12);S(j,89,90);S(j,101-b);for c=b+1,10,2 do if(c+j)%3==0 then S(j,c);S(j,101-c)end end end
+s,h=mp(mc);x,y=50,G-3.5
+if gt>0 then k,o=gd==1 and 89 or 12,gd==1 and 95 or 6;if gf<=14 then u=gf/14;x,y=sx+(k-sx)*u,G-4-sin(u*pi*.85)*14 else u=(gf-14)/28;x,y=o,G-3.5-abs(sin(u*pi*2.5))*(1-u)*8 end
+elseif h=="live"then x,y=50+sin(tk*.07)*24,G-3.5-abs(sin(tk*.25))*5 end
+OR(x,y,3.2,3.2,2,2);O(x,y,.9,.9);if ON then T(ms()or"BL1",10,10,3,318);T(s,10,50,2)end
+elseif p=="p"then
+d,b,t=1-pe/(fp and FS or BS),G-1,G-17;S(G+1,1,mx(1,100*d));R(87,t,97,t+1);R(87,b-1,97,b);f,o=rd((1-d)*6),rd(d*6)
+for j=1,6 do w,u,v=4-fl(j*.55),t+1+j,b-1-j;S(u,92-w,92+w);S(v,92-w,92+w);if w>1 then if j<=6-f then S(u,93-w,91+w,"0")end;if j>o then S(v,93-w,91+w,"0")end end end
+S(b-8,91,93);if pr and pe>0 then S(b-7+tk%5,92)end;T(mm(pe//60,pe%60),10,8,4);T(not fp and"BREAK!"or pr and"FOCUS"or"PAUSED",12,56,3);T("Select: "..(pr and"pause"or"start"),220,62,1,172,"r")
+else
+v=rd((st>0 and 1-st/22 or hr/HS)*12)
+for j=0,15 do y,h=G-16+j,4.6-j*.073;k,r=rd(92-h),rd(92+h);S(y,k,r);if j<14 and 14-j>v then S(y,k+1,r-1,"0")end end
+T(hr<=0 and"DRINK!"or mm(hr//60,hr%60),10,8,4);T(hc.." cup"..(hc==1 and""or"s").." | Select to sip",12,58,2)end
+if off(p)then T("SETUP WI-FI",10,10,3);T(HT,10,46,2)end
+b,x=AB,ax();h=ao and b.move=="hop"and fl(abs(sin(tk*.55))*4)or 0
+if P_ then P_.draw_into(g,{cols=100,ground=G-h,no_floor=true,no_sky=true,no_props=n})end
+if h==1 then S(G-1,x-5);S(G-1,x+5)elseif ao and b.move=="dash"and tk%2==0 then d=x>=pax and -1 or 1;S(G-1,x+d*6,x+d*8);S(G-3,x+d*7,x+d*9)end;pax=x
+o=EM[pt+st>0 and"he"or ao and(b.emote or""):sub(1,2)]
+if o then y=mx(2,rd(G-25-h-sin(tk*.35)*2));for j=0,24 do if(o>>(24-j))&1==1 then S(y+j//5,x-2+j%5)end end end
+W[1].cells=table.concat(g);F(338,6,54,18,1);T(l,338,7,1,54,"c")
+if #PG>1 then for j=1,#PG do a=j==P;B(390-(#PG-j)*8,28,a and 6 or 3,a and 4 or 3)end end
+T(P_ and P_.caption()or"",8,H-17,1,384,"c");return W end
+return A

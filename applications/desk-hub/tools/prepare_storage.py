@@ -29,10 +29,12 @@ def main():
     )
     fs.mkdir('/templates')
     fs.mkdir('/avatars')
+    fs.mkdir('/memories')
     files = [
         (root / 'index.html', '/index.html'),
         *((p, '/templates/' + p.name) for p in sorted((root / 'templates').glob('*.lua'))),
         *((p, '/avatars/' + p.name) for p in sorted((root / 'avatars').glob('*.lua'))),
+        *((p, '/memories/' + p.name) for p in sorted((root / 'memories').glob('*.md'))),
     ]
     for source, destination in files:
         with fs.open(destination, 'wb') as output:

@@ -27,7 +27,7 @@ local moodMap={
   sleep={{"loaf",40,"Maximum loaf... zzz"}},
 }
 local embedSkip={mug=true,cucumber=true,box=true,laser=true}
-local ambKeep={prowl=true,stretch=true,knead=true,loaf=true}
+local ambKeep={prowl=true,stretch=true,knead=true,tail=true,zoomies=true}
 local x,target,vx,yaw=42,58,0,1
 local lift,stride,arch,tailPuff=0,0,0,0
 local mugX,mugY,mugFall=76,0,false
@@ -62,11 +62,13 @@ end
 local function set_mood(m,text)
   if m=="calm" then calm=true; pinned=nil; pinText=text; choose("loaf",140,text or "Calm loaf...",50)
   elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
-  elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
+  elseif m=="idle" or not m then calm=false; pinned=nil; pinText=nil; age=duration
   elseif moodMap[m] then
     pinned=m; pinText=text
     local mm=pickMood(m)
     choose(mm[1],mm[2],text or mm[3],(mm[1]=="knead" or mm[1]=="loaf") and 50 or x)
+  else
+    for _,mv in ipairs(moves) do if mv[1]==m then calm=false; pinned=nil; pinText=text; choose(m,80,text or mv[3],x); return end end
   end
 end
 
@@ -462,6 +464,6 @@ end
 return {
   name="Mochi",interval=100,step=update,draw=draw,draw_into=draw_into,set_mood=set_mood,
   anchor=function() return {x=round(x)} end,
-  caption=function() return caption end,
+  caption=function() return pinText or caption end,
   render=function(e) update(e); return view() end,
 }

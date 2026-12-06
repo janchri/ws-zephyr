@@ -27,7 +27,7 @@ local moodMap={
   sleep={{"charge",40,"Recharging... zzz"}},
 }
 local embedSkip={scan=true,crash=true}
-local ambKeep={boot=true,peek=true,charge=true,radio=true}
+local ambKeep={boot=true,peek=true,radio=true,juggle=true,rave=true}
 local x,target,vx,lean=50,50,0,0
 local headPop,antTip,stride,bounce=0,0,0,0
 local armL,armR,sit=0,0,0
@@ -49,12 +49,14 @@ end
 local function set_mood(m,text)
   if m=="calm" then calm=true; pinned=nil; pinText=text; choose("charge",140,text or "Standby...",54)
   elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
-  elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
+  elseif m=="idle" or not m then calm=false; pinned=nil; pinText=nil; age=duration
   elseif moodMap[m] then
     pinned=m; pinText=text
     local mm=pickMood(m)
     local dest=mm[1]=="zoom" and (x<46 and 64 or 24) or mm[1]=="charge" and 54 or 50
     choose(mm[1],mm[2],text or mm[3],dest)
+  else
+    for _,mv in ipairs(moves) do if mv[1]==m then calm=false; pinned=nil; pinText=text; choose(m,80,text or mv[3],x); return end end
   end
 end
 

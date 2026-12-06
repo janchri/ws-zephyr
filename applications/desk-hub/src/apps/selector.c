@@ -7,6 +7,7 @@
 #include "selector.h"
 #include "app_runtime.h"
 #include "app_ui.h"
+#include "hub_config.h"
 #include "script.h"
 #include "store.h"
 #include "platform.h"
@@ -67,12 +68,30 @@ static void draw_menu(const struct menu *menu)
 	app_ui_text_center_at(width / 2, 153, name, 2, false);
 }
 
+static void run_named_system_app(const char *target)
+{
+	for (size_t i = 0; i < desk_hub_app_count(); ++i) {
+		const struct desk_hub_app *app = desk_hub_app_at(i);
+		if (app && !strcmp(app->name, target)) {
+			app_runtime_run(app);
+			return;
+		}
+	}
+}
+
 int desk_hub_selector_run(void)
 {
 	struct menu menu = {0};
 	bool redraw = true;
 
 	refresh_menu(&menu);
+	if (script_store_available()) {
+		struct hub_config cfg;
+		hub_config_get(&cfg);
+		if (cfg.auto_home && !script_launch_pending()) {
+			run_named_system_app("HOME");
+		}
+	}
 	while (true) {
 		if (menu.revision != script_store_revision()) {
 			refresh_menu(&menu);
@@ -83,14 +102,13 @@ int desk_hub_selector_run(void)
 			redraw = false;
 		}
 		int launch = script_take_launch();
+		if (launch == SCRIPT_LAUNCH_HOME) {
+			run_named_system_app("HOME");
+			redraw = true;
+			continue;
+		}
 		if (launch == SCRIPT_LAUNCH_COMPANIONS) {
-			for (size_t i = 0; i < desk_hub_app_count(); ++i) {
-				const struct desk_hub_app *app = desk_hub_app_at(i);
-				if (app && !strcmp(app->name, "COMPANIONS")) {
-					app_runtime_run(app);
-					break;
-				}
-			}
+			run_named_system_app("COMPANIONS");
 			redraw = true;
 			continue;
 		}

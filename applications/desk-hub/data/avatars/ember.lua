@@ -18,7 +18,7 @@ local moodMap={
   alert={{"fire",44,"One giant sneeze!"},{"tall",28,"Heads up!!"}},
   sleep={{"sleep",40,"A little snooze"}},
 }
-local ambKeep={front=true,walk=true,purr=true,sleep=true}
+local ambKeep={front=true,walk=true,purr=true,dance=true,fly=true}
 local x,target,velocity,yaw,height,lift,stride=49,49,0,0,1,0,0
 local sin,abs=math.sin,math.abs
 local function round(n) return math.floor(n+0.5) end
@@ -34,12 +34,14 @@ end
 local function set_mood(m,text)
   if m=="calm" then calm=true; pinned=nil; pinText=text; choose("sleep",140,text or "Calm snooze",x)
   elseif m=="lively" then calm=false; pinned=nil; pinText=nil; age=duration
-  elseif m=="idle" or not m then pinned=nil; pinText=nil; age=duration
+  elseif m=="idle" or not m then calm=false; pinned=nil; pinText=nil; age=duration
   elseif moodMap[m] then
     pinned=m; pinText=text
     local mm=pickMood(m)
     local roam=mm[1]=="walk" or mm[1]=="fly"
     choose(mm[1],mm[2],text or mm[3],roam and (x<46 and 62 or 26) or x)
+  else
+    for _,mv in ipairs(moves) do if mv[1]==m then calm=false; pinned=nil; pinText=text; choose(m,80,text or mv[3],x); return end end
   end
 end
 local function animate(e,ctx)
