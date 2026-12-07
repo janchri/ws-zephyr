@@ -289,7 +289,7 @@ let hubCfg={city:'Munich',lat:'48.137',lon:'11.575',stop_id:'de:09162:8',stop_na
 const AI_PRESETS={
   off:{url:'',model:'',needKey:false,help:'Built-in companion animations only. No AI calls are made.'},
   gemini:{url:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',model:'gemini-2.5-flash-lite',needKey:true,help:'Free tier via Google AI Studio (aistudio.google.com). Create a free API key; no server hosting needed.'},
-  groq:{url:'https://api.groq.com/openai/v1/chat/completions',model:'openai/gpt-oss-20b',needKey:true,help:'Free tier via console.groq.com/keys. Fast responses; create a free API key, no hosting needed. Check console.groq.com/docs/models for enabled models.'},
+  groq:{url:'https://api.groq.com/openai/v1/chat/completions',model:'openai/gpt-oss-120b',needKey:true,help:'Free tier via console.groq.com/keys. Fast, creative responses; create a free API key, no hosting needed. Check console.groq.com/docs/models for enabled models.'},
   openrouter:{url:'https://openrouter.ai/api/v1/chat/completions',model:'meta-llama/llama-3.2-3b-instruct:free',needKey:true,help:'Free and paid models via openrouter.ai. Paste your OpenRouter API key; no hosting needed.'},
   openai:{url:'https://api.openai.com/v1/chat/completions',model:'gpt-4.1-nano',needKey:true,help:'Uses OpenAI API billing (platform.openai.com, separate from ChatGPT Plus). No hosting needed.'},
   lmstudio:{url:'http://127.0.0.1:1234/v1/chat/completions',model:'local-model',needKey:false,help:'100% free & local on your PC with LM Studio or Ollama — no account or API key needed. For ESP32, replace 127.0.0.1 with your PC LAN IP.'},
@@ -457,8 +457,9 @@ $('ai-test').onclick=async()=>{
     if(r.ok){
       const b1=[r.act||r.mood,r.move,r.x?`x=${r.x}`:'',r.emote&&r.emote!=='none'?r.emote:''].filter(Boolean).join(' · ');
       const b2=[r.next_act||r.next_mood,r.next_move,r.next_x?`x=${r.next_x}`:'',r.next_emote&&r.next_emote!=='none'?r.next_emote:''].filter(Boolean).join(' · ');
+      const kf=r.kf_count?` · ${r.kf_count}kf`:'';
       const dr=r.bond!=null?` (bond ${r.bond} · energy ${r.energy} · curiosity ${r.curiosity})`:'';
-      aiMsg(`${fmtPet(r.companion||'buddy')} [${b1}]: "${r.caption}"${r.next_caption?` → [${b2}]: "${r.next_caption}"`:''}${dr}`);
+      aiMsg(`${fmtPet(r.companion||'buddy')} [${b1}${kf}]: "${r.caption}"${r.next_caption?` → [${b2}]: "${r.next_caption}"`:''}${dr}`);
     }else aiMsg(r.error||'AI test failed.',true);
   }catch(e){let msg=e.message;try{msg=JSON.parse(msg).error||msg}catch{}aiMsg(msg,true)}
 };
@@ -540,7 +541,15 @@ local function makeGrid(gy)
     local dx=rx*math.sqrt(math.max(0,1-((y-cy)/ry)^2)); span(y,cx-dx,cx+dx,ink) end end
   local function seg(x1,y1,x2,y2,ink) local n=math.max(math.abs(x2-x1),math.abs(y2-y1),1)
     for i=0,n do local u=i/n; span(y1+(y2-y1)*u,x1+(x2-x1)*u,x1+(x2-x1)*u,ink) end end
-  return g,cols,rows,scale,span,oval,seg
+  local function moon(cx,cy,r)
+    local c=hub.clock(); local y,mo,d=c.year,c.month,c.day; if mo<=2 then y,mo=y-1,mo+12 end
+    local days=365*y+y//4-y//100+y//400+(153*mo-457)//5+d-719469
+    local p=((days*1440+c.hour*60+c.minute-15786374)/42524.05)%1; local cs=cos(p*2*pi)
+    oval(cx,cy,r,r); oval(cx,cy,r-1.2,r-1.2,"0")
+    for yy=math.ceil(cy-r),math.floor(cy+r) do local w=math.sqrt(math.max(0,r*r-(yy-cy)^2))
+      if p<0.5 then span(yy,cx-w,cx+cs*w) else span(yy,cx-cs*w,cx+w) end end
+  end
+  return g,cols,rows,scale,span,oval,seg,moon
 end`;
 const COMP_SCENES={
   transit:COMP_HELPERS+`
@@ -552,7 +561,7 @@ local function curDep()
   elseif simMode=="delay" then return {kind="BUS",tag="153",dest="Odeonsplatz",mins=7,delay=8,rt="LIVE"} end
   return LIVE_TRANSIT[TRANSIT_IDX]
 end
-local function vehX(m) return m==0 and (72+(t*2)%28) or m<=2 and (72+(t%2)) or m<=5 and (18+(5-m)*14+(t%12)) or (4+(t//3)%16) end
+local function vehX(m) return m==0 and (72+(t*2)%28) or m<=2 and (72+(t%2)) or m<=5 and (14+(5-m)*10+(t%6)) or (4+(t//3)%14) end
 local function syncTransitMood()
   local d=curDep()
   if not d then pet.set_mood("idle","Checking MVG..."); return end
@@ -572,8 +581,9 @@ return {interval=pet.interval or 100,
   render=function(e) t=t+1; cycleAge=cycleAge+1
     if not simMode and #LIVE_TRANSIT>1 and cycleAge>=50 then cycleAge=0; TRANSIT_IDX=TRANSIT_IDX%#LIVE_TRANSIT+1; syncTransitMood() end
     local d=curDep(); local m=d and d.mins or 9; local delayed=d and d.delay and d.delay>=5; local vx=vehX(m)
-    local fx=m==0 and math.min(68,vx-8) or m<=2 and 54 or m<=5 and math.max(20,math.min(60,vx+8)) or delayed and 68 or nil
-    pet.step(e,{embedded=true,no_props=true,ambient=(m>5 and not delayed),focus_x=fx})
+    local isBus=not (d and d.kind=="SBAHN"); local ax=isBus and (vx+8) or nil
+    local fx=isBus and (m<=2 and 48 or 74) or m==0 and math.min(68,vx-8) or m<=2 and 54 or delayed and 68 or nil
+    pet.step(e,{embedded=true,no_props=true,ambient=(m>5 and not delayed),focus_x=fx,avoid_x=ax})
     local g,cols,rows,scale,span,oval=makeGrid(96); local ground=rows-2
     local function rect(x1,y1,x2,y2,ink) for y=round(y1),round(y2) do span(y,x1,x2,ink) end end
     span(ground,1,cols); rect(92,ground-15,93,ground-1); oval(92.5,ground-19,4,4); oval(92.5,ground-19,2.6,2.6,"0")
@@ -694,13 +704,13 @@ local HEART={"01010","11111","11111","01110","00100"}
 return {interval=pet.interval or 100,
   set_mood=function(m,txt) if m=="calm" or m=="lively" then pet.set_mood(m,txt); return end
     if m=="pet" then pt=18; pet.set_mood("cheer","<3 Happy buddy!"); return end
-    mode=m or "day"; pet.set_mood(mode=="night" and "sleep" or mode=="chime" and "alert" or "idle") end,
+    mode=m or "day"; local nm=pet.nocturnal and "chase" or "sleep"; pet.set_mood(mode=="night" and nm or mode=="chime" and "alert" or "idle") end,
   render=function(e) t=t+1
-    if pt>0 then pt=pt-1; if pt==0 then pet.set_mood(mode=="night" and "sleep" or "idle") end end
-    pet.step(e,{embedded=true,ambient=(pt==0),focus_x=mode=="night" and 70 or nil}); local now=hub.clock()
-    local g,cols,rows,scale,span,oval=makeGrid(); local ground=rows-2
-    if mode=="night" then oval(86,10,4.5,4.5); oval(88.2,9,4,4,"0")
-    else oval(86,10,4,4); for i=0,7 do local a=i*pi/4+t*.04; span(10+sin(a)*7,86+cos(a)*7,86+cos(a)*7) end end
+    if pt>0 then pt=pt-1; if pt==0 then pet.set_mood(mode=="night" and (pet.nocturnal and "chase" or "sleep") or "idle") end end
+    pet.step(e,{embedded=true,ambient=(pt==0),focus_x=(mode=="night" and not pet.nocturnal) and 64 or nil,avoid_x=92}); local now=hub.clock()
+    local g,cols,rows,scale,span,oval,_,moon=makeGrid(); local ground=rows-2
+    if mode=="night" then moon(91,6,5)
+    else oval(91,6,3.8,3.8); for i=0,7 do local a=i*pi/4+t*.04; span(6+sin(a)*5.6,91+cos(a)*5.6,91+cos(a)*5.6) end end
     local lx=93; span(ground-1,lx-3,lx+3); span(ground-2,lx-2,lx+2); for y=ground-11,ground-3 do span(y,lx+1,lx+1) end
     span(ground-13,lx-4,lx); span(ground-12,lx-5,lx-1); span(ground-11,lx-6,lx-1); span(ground-10,lx-6,lx-2)
     span(ground,1,cols); pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true})
@@ -755,7 +765,7 @@ return {interval=pet.interval or 100,
   dashboard:COMP_HELPERS+`
 local pet=hub.avatar.load(); local pages={"clock","weather","transit","match","pomodoro","hydration"}; local pi2,t,pt,hold=1,0,0,0
 local HEART={"01010","11111","11111","01110","00100"}
-local function vehX(m) return m==0 and (72+(t*2)%28) or m<=2 and (72+(t%2)) or m<=5 and (18+(5-m)*14+(t%12)) or (4+(t//3)%16) end
+local function vehX(m) return m==0 and (72+(t*2)%28) or m<=2 and (72+(t%2)) or m<=5 and (14+(5-m)*10+(t%6)) or (4+(t//3)%14) end
 local function sync()
   local pg=pages[pi2]
   if pt>0 then pet.set_mood("cheer","<3 Happy buddy!"); return end
@@ -779,13 +789,14 @@ return {interval=pet.interval or 100,
     if pt>0 then pt=pt-1; if pt==0 then sync() end end
     if hold>0 then hold=hold-1 elseif t%80==0 then pi2=pi2%#pages+1; sync() end
     local pg=pages[pi2]; local noP=(pg=="match" or pg=="transit"); local d=LIVE_TRANSIT[1]; local m=d and d.mins or 9; local vx=vehX(m)
-    local fx=pg=="transit" and (m==0 and math.min(68,vx-8) or m<=2 and 54 or m<=5 and math.max(20,math.min(60,vx+8)) or nil)
-      or pg=="match" and (50+sin(t*.07)*20) or pg=="pomodoro" and 68 or pg=="hydration" and 66 or nil
-    pet.step(e,{embedded=true,no_props=noP,ambient=(pg=="clock" or pg=="pomodoro" or pg=="hydration") and pt==0,focus_x=fx})
-    local g,cols,rows,scale,span,oval=makeGrid(96); local ground=rows-2; span(ground,1,cols)
+    local isBus=pg=="transit" and not (d and d.kind=="SBAHN"); local ax=isBus and (vx+8) or (pg~="match" and pg~="transit" and 92 or nil)
+    local fx=isBus and (m<=2 and 48 or 74) or pg=="transit" and (m==0 and math.min(68,vx-8) or m<=2 and 54 or nil)
+      or pg=="match" and (50+sin(t*.07)*20) or pg=="pomodoro" and 64 or pg=="hydration" and 64 or nil
+    pet.step(e,{embedded=true,no_props=noP,ambient=(pg=="clock" or pg=="pomodoro" or pg=="hydration") and pt==0,focus_x=fx,avoid_x=ax})
+    local g,cols,rows,scale,span,oval,_,moon=makeGrid(96); local ground=rows-2; span(ground,1,cols)
     local function rect(x1,y1,x2,y2,ink) for y=round(y1),round(y2) do span(y,x1,x2,ink) end end
     local pill="CLOCK"; local w={{type="grid",x=0,y=96,cols=cols,rows=rows,scale=scale,cells=""},{type="rect",x=8,y=93,width=hub.width-16,height=1}}
-    if pg=="clock" then local now=hub.clock(); oval(84,8,4.4,4.4); span(ground-1,90,96); rect(94,ground-11,94,ground-2); rect(88,ground-12,92,ground-10)
+    if pg=="clock" then local now=hub.clock(); local hh=(now.hour+1)%24; if hh>=22 or hh<6 then moon(91,6,5) else oval(91,6,3.8,3.8) end; span(ground-1,90,96); rect(94,ground-11,94,ground-2); rect(88,ground-12,92,ground-10)
       w[#w+1]={text=string.format("%02d:%02d",(now.hour+1)%24,now.minute),x=10,y=8,scale=4}; w[#w+1]={text=now.date.." "..(CFG_TZ or "CET"),x=12,y=58,scale=2}
     elseif pg=="weather" then pill="WX"; local ox=74+sin(t*.03)*4; oval(ox-6,9,6,3); oval(ox+6,9,6,3); oval(ox,6,7,3.8)
       w[#w+1]={text=LIVE_WX.temp,x=10,y=4,scale=4}; w[#w+1]={text=LIVE_WX.label,x=122,y=6,scale=3}; w[#w+1]={text=(CFG_CITY or "MUNICH"):upper(),x=122,y=32}
@@ -824,7 +835,57 @@ return {interval=pet.interval or 100,
 const COMP_GLUE=`
 local CLK={year=2026,month=1,day=1,hour=0,minute=0,second=0,time="00:00:00",date="2026-01-01"}
 local SRC,NAMES,ACT={},{},nil
-hub={width=400,height=272,buttons=function() return {left=false,right=false} end,clock=function() return CLK end,
+local _G,_C,_R={},100,39
+local function _rd(n) return math.floor(n+0.5) end
+local function _ink(k) return (k==0 or k=="0") and "0" or "1" end
+local function _sp(y,a,b,k) y=_rd(y); if y<1 or y>_R then return end; a,b=_rd(a),_rd(b or a); if a>b then a,b=b,a end
+  a,b=math.max(1,a),math.min(_C,b); if a<=b then local r=_G[y]; _G[y]=r:sub(1,a-1)..string.rep(_ink(k),b-a+1)..r:sub(b+1) end end
+local function _ov(cx,cy,rx,ry,k) if rx<=0 or ry<=0 then _sp(cy,cx,cx,k); return end
+  for y=math.ceil(cy-ry),math.floor(cy+ry) do local dy=(y-cy)/ry; local dx=rx*math.sqrt(math.max(0,1-dy*dy)); _sp(y,cx-dx,cx+dx,k) end end
+local _DR={
+  begin=function(c,r) _C,_R=c or 100,r or 39; local z=string.rep("0",_C); _G={}; for i=1,_R do _G[i]=z end end,
+  load=function(g) _R=#g; _C=#(g[1] or ""); _G={}; for i=1,_R do _G[i]=g[i] end end,
+  store=function(g) for i=1,_R do g[i]=_G[i] end end,
+  span=_sp,
+  rect=function(a,b,c,d,k) a,b,c,d=_rd(a),_rd(b),_rd(c),_rd(d); if b>d then b,d=d,b end; for y=b,d do _sp(y,a,c,k) end end,
+  oval=_ov,
+  line=function(x1,y1,x2,y2,r,k) local n=math.max(1,math.ceil(math.max(math.abs(x2-x1),math.abs(y2-y1)))); r=r or 0
+    for i=0,n do local u=i/n; local px,py=x1+(x2-x1)*u,y1+(y2-y1)*u; if r>0.05 then _ov(px,py,r,r,k) else _sp(py,px,px,k) end end end,
+  tri=function(x1,y1,x2,y2,x3,y3,k) local e={{x1,y1,x2,y2},{x2,y2,x3,y3},{x3,y3,x1,y1}}
+    for y=math.floor(math.min(y1,y2,y3)),math.ceil(math.max(y1,y2,y3)) do local xs={}
+      for i=1,3 do local a,b,c,d=e[i][1],e[i][2],e[i][3],e[i][4]; if (b<=y and d>y) or (d<=y and b>y) then xs[#xs+1]=a+(c-a)*(y-b)/(d-b) end end
+      if #xs>=2 then _sp(y,math.min(xs[1],xs[2]),math.max(xs[1],xs[2]),k) end end end,
+  stamp=function(px,py,t,k) for r=1,#t do local s=t[r]; for c=1,#s do local ch=s:sub(c,c); if ch=="1" or ch=="#" then _sp(py+r-1,px+c-1,px+c-1,k) end end end end,
+  bits=function(px,py,w,h,m,k) local tot=w*h; for i=0,tot-1 do if ((m>>(tot-1-i))&1)==1 then _sp(py+i//w,px+i%w,px+i%w,k) end end end,
+  cells=function() return table.concat(_G) end,
+}
+local _RS={x=50,vx=0,lift=0,squash=1,lean=0,head=0,arm_l=0,arm_r=0,extra=0,stride=0,facing=1,face=0,frame=0,age=0,dur=48,ai=false,mood="idle",base="idle",acts={},ai_i=1,cap="Exploring desk...",pin=nil,dl=0}
+local _RG={
+  reset=function(dl) _RS.x,_RS.dl,_RS.lift,_RS.frame,_RS.age,_RS.mood,_RS.base,_RS.acts,_RS.ai_i,_RS.pin=50,dl or 0,dl or 0,0,0,"idle","idle",{},1,nil end,
+  set_acts=function(t) _RS.acts=t or {}; _RS.ai_i=1; _RS.age=0; if _RS.base=="idle" and #_RS.acts>0 then _RS.mood=_RS.acts[1] end end,
+  set_mood=function(m,t) _RS.base=(m=="lively" and "idle") or m or "idle"; _RS.mood=(_RS.base=="idle" and #_RS.acts>0) and _RS.acts[1] or _RS.base; _RS.age=0; _RS.pin=t; _RS.cap=t or "Exploring desk..." end,
+  play_clip=function() return true end,
+  step=function(P,ctx) local s=_RS; s.frame=s.frame+1; s.age=s.age+1; local t=s.frame
+    if s.base=="idle" and #s.acts>0 and s.age>=48 then s.age=0; s.ai_i=s.ai_i%#s.acts+1; s.mood=s.acts[s.ai_i] end
+    local m=s.mood
+    local tx=(ctx and ctx.focus_x) or (m=="calm" or m=="sleep") and 52 or (50+math.sin(t*0.07)*18)
+    local av=ctx and ctx.avoid_x
+    if av and tx>av-24 and tx<av+24 then tx=(av+24<=78 and (av-24<18 or 78-(av+24)>=av-24-18)) and (av+24) or math.max(18,av-24) end
+    local px=s.x; s.x=s.x+(math.max(18,math.min(80,tx))-s.x)*0.22; s.vx=s.x-px; s.stride=s.stride+math.abs(s.vx)*0.65
+    if av and s.x>av-22 and s.x<av+22 then s.x=(tx>=av and av+22<=78) and (av+22) or math.max(18,av-22) end
+    if math.abs(s.vx)>0.15 then s.facing=s.vx>0 and 1 or -1 elseif av then s.facing=av>s.x and 1 or -1 end
+    s.lift=s.dl+((m=="cheer" or m=="alert") and math.abs(math.sin(t*0.35))*5 or 0)
+    s.squash=1+math.sin(t*0.25)*(m=="alert" and 0.16 or 0.08); s.lean=math.sin(t*0.18)*0.35
+    s.head=m=="alert" and 3.5 or (m=="sleep" or m=="calm") and -1 or math.sin(t*0.2)*1.5
+    s.arm_l=m=="cheer" and math.sin(t*0.4) or m=="alert" and 0.9 or math.sin(t*0.22)*0.6
+    s.arm_r=m=="cheer" and math.cos(t*0.4) or m=="alert" and 0.9 or -math.sin(t*0.22)*0.6
+    s.extra=math.sin(t*0.3)*0.8
+    s.face=(m=="sleep" or m=="calm") and 4 or m=="cheer" and 1 or m=="alert" and 2 or m=="hurry" and 3 or m=="rain" and 5 or ((t%42>=40) and 7 or 0)
+    P=P or {}; for k,v in pairs(s) do P[k]=v end; return P end,
+  caption=function(fb) return _RS.pin or fb or _RS.cap end,
+  draw_prop=function() end,
+}
+hub={width=400,height=272,draw=_DR,rig=_RG,buttons=function() return {left=false,right=false} end,clock=function() return CLK end,
   avatar={list=function() local o={} for i,n in ipairs(NAMES) do o[i]=n end return o end,
     current=function() return ACT end,
     load=function(n) local id=n or ACT; local s=SRC[id]; if not s then error("missing "..tostring(id)) end
@@ -854,27 +915,33 @@ function fmtPet(id){return id.replace(/[_-]+/g,' ').replace(/\b\w/g,c=>c.toUpper
 function renderCompList(){const el=$('comp-list');el.replaceChildren();for(const name of compState.avatars){const b=document.createElement('button');b.classList.toggle('active',name===compState.active);b.textContent=fmtPet(name);const s=document.createElement('small');s.textContent=name===compState.active?'Active buddy':'Pick';b.append(s);b.onclick=()=>selectCompanion(name);el.append(b)}$('comp-calm').textContent=compState.calm?'Calm mode':'Lively mode';$('comp-calm').classList.toggle('primary',compState.calm)}
 function renderPresets(){const list=COMP_PRESETS[$('comp-scene').value]||COMP_PRESETS.standalone;if(!list.some(p=>p[0]===compPreset))compPreset=list[0][0];const el=$('comp-presets');el.replaceChildren();for(const [id,lbl] of list){const b=document.createElement('button');b.type='button';b.textContent=lbl;b.classList.toggle('active',id===compPreset);b.onclick=()=>{if($('comp-scene').value==='transit'&&(id==='all'||id==='bus'||id==='sbahn')){compPreset=id;renderPresets();startPreview($('comp-source').value||undefined);return}if(id!=='next'&&id!=='pet'&&id!=='sip')compPreset=id;renderPresets();if(compLua){compLua.call('SET_MOOD',[id]);compLua.tick()}};el.append(b)}}
 const COMP_STARTER=`-- Name: My Companion
-local frame,x,caption,mood=0,50,"Hello!","idle"
-local function step(e) if e~="tick" then return end frame=frame+1; x=50+math.sin(frame*0.1)*18 end
-local function draw_into(grid,opts)
-  opts=opts or {}; local cols,rows=opts.cols or #grid[1],#grid; local ground=opts.ground or (rows-6)
-  local function span(y,a,b,ink) y,a,b=math.floor(y+0.5),math.max(1,math.floor(a+0.5)),math.min(cols,math.floor(b+0.5))
-    if grid[y] and a<=b then grid[y]=grid[y]:sub(1,a-1)..string.rep(ink or "1",b-a+1)..grid[y]:sub(b+1) end end
-  if not opts.no_floor then span(ground,1,cols) end
-  local cy=ground-8-math.abs(math.sin(frame*0.25))*4
-  for dy=-6,6 do local dx=math.sqrt(math.max(0,36-dy*dy))*1.2; span(cy+dy,x-dx,x+dx) end
-  span(cy-1,x-3,x-2,"0"); span(cy-1,x+2,x+3,"0"); span(cy+2,x-2,x+2,"0")
-  return grid
+-- Hybrid rig skin powered by firmware hub.rig + hub.draw.
+local D,R=hub.draw,hub.rig
+local P={x=50,vx=0,lift=0,squash=1,lean=0,head=0,arm_l=0,arm_r=0,extra=0,stride=0,facing=1,face=0,frame=0,ai=false,mood="idle"}
+R.reset(0)
+local function step(e,ctx) if e=="tick" then R.step(P,ctx) end end
+local function draw_rig(opts)
+  opts=opts or {}; local cols,ground=opts.cols or 100,opts.ground or 37
+  if not opts.no_floor then D.span(ground,1,cols) end
+  local bx,by=P.x+P.lean*2,ground-7-P.lift
+  local rx,ry=6.5/math.sqrt(P.squash),6.0*P.squash
+  D.oval(bx,by,rx,ry)
+  D.line(bx-rx,by,bx-rx-4,by-P.arm_l*5,0.8); D.line(bx+rx,by,bx+rx+4,by-P.arm_r*5,0.8)
+  local ex=bx+(P.facing>=0 and 1 or -1)
+  if P.face==4 or P.face==7 then D.span(by-1,ex-3,ex-1,"0"); D.span(by-1,ex+1,ex+3,"0")
+  else D.rect(ex-3,by-2,ex-2,by,"0"); D.rect(ex+2,by-2,ex+3,by,"0") end
+  D.span(by+2,ex-2,ex+2,"0")
 end
-local function draw(opts)
-  opts=opts or {}; local cols,scale,x0,y0=opts.cols or 100,opts.scale or 4,opts.x or 0,opts.y or 24
-  local rows=opts.rows or math.min(60,(hub.height-y0-20)//scale); local g={} for i=1,rows do g[i]=string.rep("0",cols) end
-  draw_into(g,opts); return {type="grid",x=x0,y=y0,cols=cols,rows=rows,scale=scale,cells=table.concat(g)}
-end
-return {name="My Companion",interval=100,step=step,draw=draw,draw_into=draw_into,
-  set_mood=function(m,t) mood=m or "idle"; caption=t or ("Mood: "..mood) end,
-  anchor=function() return {x=math.floor(x+0.5)} end, caption=function() return caption end,
-  render=function(e) step(e); return {draw(),{text="MY COMPANION",x=8,y=2},{text=caption,x=120,y=2,width=hub.width-128,align="right"}} end}
+local function draw_into(g,opts) opts=opts or {}; local ground=opts.ground or (#g-6)
+  D.load(g); draw_rig({cols=opts.cols or #g[1],ground=ground,no_floor=opts.no_floor,no_props=opts.no_props}); R.draw_prop(ground); D.store(g); return g end
+local function draw(opts) opts=opts or {}; local cols,scale,x0,y0=opts.cols or 100,opts.scale or 4,opts.x or 0,opts.y or 24
+  local rows=opts.rows or math.min(60,(hub.height-y0-20)//scale); local ground=opts.ground or (rows-6)
+  D.begin(cols,rows); draw_rig({cols=cols,ground=ground,no_floor=opts.no_floor,no_props=opts.no_props}); R.draw_prop(ground)
+  return {type="grid",x=x0,y=y0,cols=cols,rows=rows,scale=scale,cells=D.cells()} end
+return {name="My Companion",interval=100,step=step,draw=draw,draw_into=draw_into,draw_rig=draw_rig,
+  set_mood=function(m,t) R.set_mood(m,t) end, anchor=function() return {x=math.floor(P.x+0.5)} end,
+  caption=function() return R.caption("Hello from hub.rig!") end,
+  render=function(e) step(e); return {draw(),{text="MY COMPANION",x=8,y=2},{text=R.caption("Hello from hub.rig!"),x=120,y=2,width=hub.width-128,align="right"}} end}
 `;
 function updateCompBytes(){const n=new TextEncoder().encode($('comp-source').value).length;const el=$('comp-bytes');el.textContent=`${n.toLocaleString()} / 16,384 B`;el.classList.toggle('error',n>16384)}
 $('comp-source').addEventListener('input',()=>{compDirty=true;updateCompBytes()});

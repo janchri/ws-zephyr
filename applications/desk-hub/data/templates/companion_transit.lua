@@ -34,8 +34,8 @@ end
 local function vehX(mins)
   if mins == 0 then return 72 + (ticks * 2) % 28
   elseif mins <= 2 then return 72 + (ticks % 2)
-  elseif mins <= 5 then return 18 + (5 - mins) * 14 + (ticks % 12)
-  else return 4 + (ticks // 3) % 16 end
+  elseif mins <= 5 then return 14 + (5 - mins) * 10 + (ticks % 6)
+  else return 4 + (ticks // 3) % 14 end
 end
 
 local function syncMood(d)
@@ -110,11 +110,13 @@ local function update(e)
   local delayed = d and d.delay and d.delay >= 5
   local vx = vehX(mins)
   if pet then
-    local fx = mins == 0 and math.min(68, vx - 8)
+    local isBus = not (d and d.kind == "SBAHN")
+    local ax = isBus and (vx + 8) or nil
+    local fx = isBus and (mins <= 2 and 48 or 74)
+      or mins == 0 and math.min(68, vx - 8)
       or mins <= 2 and 54
-      or mins <= 5 and math.max(20, math.min(60, vx + 8))
       or delayed and 68 or nil
-    pet.step("tick", {embedded = true, no_props = true, ambient = (fltTimer == 0 and mins > 5 and not delayed), focus_x = fx})
+    pet.step("tick", {embedded = true, no_props = true, ambient = (fltTimer == 0 and mins > 5 and not delayed), focus_x = fx, avoid_x = ax})
   end
   app.interval = pet and pet.interval or 100
 end
@@ -123,19 +125,26 @@ local function view()
   local cols, scale, W, H, GY = 100, 4, hub.width, hub.height, 96
   local rows = math.min(52, (H - GY - 18) // scale)
   local ground = rows - 2
-  local g = {}
-  for i = 1, rows do g[i] = string.rep("0", cols) end
-
-  local function span(y, a, b, ink)
-    y, a, b = round(y), math.max(1, round(a)), math.min(cols, round(b or a))
-    if g[y] and a <= b then
-      g[y] = g[y]:sub(1, a - 1) .. string.rep(ink or "1", b - a + 1) .. g[y]:sub(b + 1)
+  local D = hub.draw
+  local useD = D and (not pet or pet.draw_rig ~= nil)
+  local g, span, rect, oval
+  if useD then
+    D.begin(cols, rows)
+    span, rect, oval = D.span, D.rect, D.oval
+  else
+    g = {}
+    for i = 1, rows do g[i] = string.rep("0", cols) end
+    span = function(y, a, b, ink)
+      y, a, b = round(y), math.max(1, round(a)), math.min(cols, round(b or a))
+      if g[y] and a <= b then
+        g[y] = g[y]:sub(1, a - 1) .. string.rep(ink or "1", b - a + 1) .. g[y]:sub(b + 1)
+      end
     end
-  end
-  local function rect(x1, y1, x2, y2, ink) for y = round(y1), round(y2) do span(y, x1, x2, ink) end end
-  local function oval(cx, cy, rx, ry, ink)
-    for y = math.ceil(cy - ry), math.floor(cy + ry) do
-      local dx = rx * math.sqrt(math.max(0, 1 - ((y - cy) / ry) ^ 2)); span(y, cx - dx, cx + dx, ink)
+    rect = function(x1, y1, x2, y2, ink) for y = round(y1), round(y2) do span(y, x1, x2, ink) end end
+    oval = function(cx, cy, rx, ry, ink)
+      for y = math.ceil(cy - ry), math.floor(cy + ry) do
+        local dx = rx * math.sqrt(math.max(0, 1 - ((y - cy) / ry) ^ 2)); span(y, cx - dx, cx + dx, ink)
+      end
     end
   end
 
@@ -165,12 +174,23 @@ local function view()
   if m <= 2 and ticks % 4 < 2 then span(vy, vx + vw, vx + vw + 1)
   elseif m == 0 then span(vy, vx - 3, vx - 2); span(vy - 1, vx - 5, vx - 4) end
 
-  if pet and pet.draw_into then
+  if useD then
+    if pet and pet.draw_rig then
+      pet.draw_rig({cols = cols, ground = ground, no_floor = true, no_sky = true, no_props = true})
+      if hub.rig and hub.rig.draw_prop then hub.rig.draw_prop(ground) end
+    end
+  elseif pet and pet.draw_into then
     pet.draw_into(g, {cols = cols, ground = ground, no_floor = true, no_sky = true, no_props = true})
   end
 
+  local gridW = {type = "grid", x = 0, y = GY, cols = cols, rows = rows, scale = scale}
+  if useD then
+    if D.direct then gridW.draw_buf = true else gridW.cells = D.cells() end
+  else
+    gridW.cells = table.concat(g)
+  end
   local w = {
-    {type = "grid", x = 0, y = GY, cols = cols, rows = rows, scale = scale, cells = table.concat(g)},
+    gridW,
     {type = "rect", x = 8, y = 93, width = W - 16, height = 1},
     {type = "rect", x = W - 66, y = 6, width = 58, height = 18},
     {type = "rect", x = W - 65, y = 7, width = 56, height = 16, inverse = 1},

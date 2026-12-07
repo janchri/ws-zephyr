@@ -7,12 +7,13 @@
 #ifndef DESK_HUB_COMPANION_AI_H_
 #define DESK_HUB_COMPANION_AI_H_
 
+#include "companion_rig.h"
+
 #include <lua.h>
 #include <stdbool.h>
 #include <stddef.h>
 
-/** @brief Parsed 2-beat companion AI choreography (mood, action, movement, waypoint, emote,
- * caption). */
+/** @brief Parsed 2-beat companion AI choreography + optional skeletal keyframe clip. */
 struct companion_ai_beat {
 	char mood[12];
 	char act[16];
@@ -26,6 +27,7 @@ struct companion_ai_beat {
 	char next_emote[12];
 	int next_x;
 	char next_caption[40];
+	struct rig_clip clip;
 };
 
 /** @brief Register the hub.ai Lua subtable (enabled, request, poll, event) on the table at stack
