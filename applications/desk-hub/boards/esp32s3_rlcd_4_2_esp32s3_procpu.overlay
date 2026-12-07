@@ -14,7 +14,20 @@
 	input-codes = <INPUT_KEY_1>, <INPUT_KEY_0>;
 };
 
+&dma {
+	status = "okay";
+};
+
+&spi2 {
+	dma-enabled;
+	dma-host = <0>;
+	dmas = <&dma 0>, <&dma 1>;
+	dma-names = "rx", "tx";
+};
+
 &st7306 {
+	/* Waveshare RLCD reference runs ST7306 at 24 MHz; 20 MHz is an exact 80 MHz/4 divider. */
+	mipi-max-frequency = <20000000>;
 	/* Use forward column and data order for partial writes.
 	 * The panel's 26 column addresses (17 through 42) are centered in GRAM.
 	 */

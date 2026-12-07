@@ -267,19 +267,26 @@ local function view()
   local cols, scale = 100, 4
   local rows = math.min(73, (hub.height - 20) // scale)
   local ground = rows - 2
-  local g = {}
-  for i = 1, rows do g[i] = string.rep("0", cols) end
-
-  local function span(y, a, b, ink)
-    y, a, b = round(y), math.max(1, round(a)), math.min(cols, round(b))
-    if g[y] and a <= b then
-      g[y] = g[y]:sub(1, a - 1) .. string.rep(ink or "1", b - a + 1) .. g[y]:sub(b + 1)
+  local D = hub.draw
+  local useD = D and (not pet or pet.draw_rig ~= nil)
+  local g, span, oval
+  if useD then
+    D.begin(cols, rows)
+    span, oval = D.span, D.oval
+  else
+    g = {}
+    for i = 1, rows do g[i] = string.rep("0", cols) end
+    span = function(y, a, b, ink)
+      y, a, b = round(y), math.max(1, round(a)), math.min(cols, round(b))
+      if g[y] and a <= b then
+        g[y] = g[y]:sub(1, a - 1) .. string.rep(ink or "1", b - a + 1) .. g[y]:sub(b + 1)
+      end
     end
-  end
-  local function oval(cx, cy, rx, ry, ink)
-    for y = math.ceil(cy - ry), math.floor(cy + ry) do
-      local dx = rx * math.sqrt(math.max(0, 1 - ((y - cy) / ry) ^ 2))
-      span(y, cx - dx, cx + dx, ink)
+    oval = function(cx, cy, rx, ry, ink)
+      for y = math.ceil(cy - ry), math.floor(cy + ry) do
+        local dx = rx * math.sqrt(math.max(0, 1 - ((y - cy) / ry) ^ 2))
+        span(y, cx - dx, cx + dx, ink)
+      end
     end
   end
 
@@ -307,16 +314,32 @@ local function view()
       local back = isLeft and math.max(1, round(5 - frac * 4 - math.max(0, bulge)))
         or math.min(cols, round(96 + frac * 4 + math.max(0, bulge)))
       local pat = NET_PAT[((y - gtop + sh) % 3) + 1]
-      local row = g[y]
-      if row then
+      if useD then
         if isLeft then
-          local w = math.max(0, post - back - 1)
-          local seg = "1" .. pat:sub(1 + sh, w + sh) .. "11"
-          g[y] = row:sub(1, back - 1) .. seg .. row:sub(back + #seg)
+          span(y, back, back); span(y, post, post + 1)
+          for x = back + 1, post - 1 do
+            local idx = x - back + sh
+            if pat:sub(idx, idx) == "1" then span(y, x, x) end
+          end
         else
-          local w = math.max(0, back - post - 2)
-          local seg = "11" .. pat:sub(1 + sh, w + sh) .. "1"
-          g[y] = row:sub(1, post - 1) .. seg .. row:sub(post + #seg)
+          span(y, post, post + 1); span(y, back, back)
+          for x = post + 2, back - 1 do
+            local idx = x - post - 1 + sh
+            if pat:sub(idx, idx) == "1" then span(y, x, x) end
+          end
+        end
+      else
+        local row = g[y]
+        if row then
+          if isLeft then
+            local w = math.max(0, post - back - 1)
+            local seg = "1" .. pat:sub(1 + sh, w + sh) .. "11"
+            g[y] = row:sub(1, back - 1) .. seg .. row:sub(back + #seg)
+          else
+            local w = math.max(0, back - post - 2)
+            local seg = "11" .. pat:sub(1 + sh, w + sh) .. "1"
+            g[y] = row:sub(1, post - 1) .. seg .. row:sub(post + #seg)
+          end
         end
       end
     end
@@ -330,7 +353,12 @@ local function view()
   drawGoal("right")
 
   -- Draw active companion on the pitch (no_props hides desk pots/cans/branches on the grass).
-  if pet and pet.draw_into then
+  if useD then
+    if pet and pet.draw_rig then
+      pet.draw_rig({cols = cols, ground = ground, no_floor = true, no_sky = true, no_props = true})
+      if hub.rig and hub.rig.draw_prop then hub.rig.draw_prop(ground) end
+    end
+  elseif pet and pet.draw_into then
     pet.draw_into(g, {cols = cols, ground = ground, no_floor = true, no_sky = true, no_props = true})
   end
 
@@ -413,8 +441,14 @@ local function view()
     end
   end
   local cap = (pet and pet.caption and pet.caption()) or ""
+  local gridW = {type = "grid", x = 0, y = 0, cols = cols, rows = rows, scale = scale}
+  if useD then
+    if D.direct then gridW.draw_buf = true else gridW.cells = D.cells() end
+  else
+    gridW.cells = table.concat(g)
+  end
   local widgets = {
-    {type = "grid", x = 0, y = 0, cols = cols, rows = rows, scale = scale, cells = table.concat(g)},
+    gridW,
     {text = score, x = 0, y = 6, width = hub.width, align = "center", scale = 2},
     {text = sub, x = 0, y = 28, width = hub.width, align = "center"},
     {text = cap, x = 8, y = hub.height - 16, width = hub.width - 16, align = "center"},

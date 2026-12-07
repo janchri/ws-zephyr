@@ -9,6 +9,7 @@
 #include "app_runtime.h"
 #include "app_ui.h"
 #include "avatar_store.h"
+#include "companion_rig.h"
 #include "hub_config.h"
 #include "network.h"
 #include "platform.h"
@@ -279,6 +280,7 @@ static void open_app_environment(lua_State *L)
 	script_http_register(L);
 	companion_ai_register_lua(L);
 #endif
+	companion_rig_register_lua(L);
 	integer(L, "width", app_ui_width());
 	integer(L, "height", app_ui_height());
 	lua_setglobal(L, "hub");
@@ -338,6 +340,7 @@ static int run_frames(lua_State *L, int interval)
 		if (!received && k_uptime_get() < next) {
 			continue;
 		}
+		int64_t frame_start = k_uptime_get();
 		const char *name = !received                             ? "tick"
 				   : event == DESK_HUB_EVENT_SHORT_LEFT  ? "left"
 				   : event == DESK_HUB_EVENT_SHORT_RIGHT ? "right"
@@ -365,7 +368,7 @@ static int run_frames(lua_State *L, int interval)
 			lua_gc(L, LUA_GCSTEP, 16);
 		}
 		interval = read_app_interval(L, interval);
-		next = k_uptime_get() + interval;
+		next = frame_start + interval;
 	}
 	return 0;
 }
@@ -393,6 +396,7 @@ static int run_loaded_source(const char *tag)
 	}
 	loading_avatar = false;
 	script_scene_reset();
+	companion_rig_reset();
 	script_report_error("");
 	open_app_environment(L);
 	int interval;
@@ -530,6 +534,7 @@ static int run_avatar_frames(lua_State *L, const char *name, int interval, bool 
 		if (!received && k_uptime_get() < next) {
 			continue;
 		}
+		int64_t frame_start = k_uptime_get();
 #ifdef CONFIG_HTTP_CLIENT
 		int64_t now_ms = k_uptime_get();
 		if (!(calm_mode && *calm_mode) && companion_ai_is_enabled()) {
@@ -538,6 +543,9 @@ static int run_avatar_frames(lua_State *L, const char *name, int interval, bool 
 				ret = apply_avatar_mood(L, m1, ai_cur.caption);
 				if (ret) {
 					return ret;
+				}
+				if (ai_cur.clip.kf_count >= 2) {
+					companion_rig_play_clip(&ai_cur.clip);
 				}
 				snprintf(ai_move, sizeof(ai_move), "%s", ai_cur.move);
 				ai_beat2_at = ai_cur.next_caption[0] ? now_ms + 7000 : 0;
@@ -599,7 +607,7 @@ static int run_avatar_frames(lua_State *L, const char *name, int interval, bool 
 			step_ms = MIN(220, (interval * 3) / 2);
 		}
 #endif
-		next = k_uptime_get() + step_ms;
+		next = frame_start + step_ms;
 	}
 	return 0;
 }
@@ -621,6 +629,7 @@ int script_run_avatar(const char *name, bool *calm_mode, enum desk_hub_event *ex
 	}
 	loading_avatar = false;
 	script_scene_reset();
+	companion_rig_reset();
 	script_report_error("");
 	open_app_environment(L);
 	int interval;

@@ -35,7 +35,7 @@ static char json_string_buffer[HTTP_BODY_MAX] SCRIPT_RAM;
 static size_t response_length;
 static int response_status;
 static int response_error;
-static K_THREAD_STACK_DEFINE(request_stack, 8192);
+static K_THREAD_STACK_DEFINE(request_stack, 6144);
 static struct k_thread request_thread;
 
 struct json_parser {
@@ -361,7 +361,7 @@ static int http_get(lua_State *L)
 	k_mutex_unlock(&request_lock);
 	k_tid_t thread = k_thread_create(&request_thread, request_stack,
 					 K_THREAD_STACK_SIZEOF(request_stack), request_worker, NULL,
-					 NULL, NULL, 8, 0, K_NO_WAIT);
+					 NULL, NULL, CONFIG_MAIN_THREAD_PRIORITY, 0, K_NO_WAIT);
 	if (thread == NULL) {
 		k_mutex_lock(&request_lock, K_FOREVER);
 		state = REQUEST_IDLE;

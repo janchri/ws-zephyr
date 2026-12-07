@@ -64,13 +64,14 @@ enum ai_state {
 
 static K_MUTEX_DEFINE(ai_lock);
 static K_MUTEX_DEFINE(exec_lock);
-static K_THREAD_STACK_DEFINE(ai_stack, 8192);
+static K_THREAD_STACK_DEFINE(ai_stack, 10240);
 static struct k_thread ai_thread;
 
 static enum ai_state state;
 static char pending_name[AVATAR_NAME_MAX];
 static char pending_ctx[256];
 static struct ai_beat result_beat;
+static struct ai_beat worker_beat SCRIPT_RAM;
 
 static char req_buf[4608] SCRIPT_RAM;
 static char resp_buf[12288] SCRIPT_RAM;
@@ -568,6 +569,9 @@ static void clean_ascii(char *dst, size_t cap, const char *src)
 	for (; src && *src && n + 1 < cap; ++src) {
 		unsigned char c = (unsigned char)*src;
 		if (c >= 32 && c < 127 && c != '"' && c != '\\') {
+			if (c == ' ' && (n == 0 || dst[n - 1] == ' ')) {
+				continue;
+			}
 			dst[n++] = (char)c;
 		} else if (c >= 0xC2 && c <= 0xDF && src[1]) {
 			unsigned cp = ((c & 0x1Fu) << 6) | ((unsigned char)src[1] & 0x3Fu);
@@ -584,6 +588,16 @@ static void clean_ascii(char *dst, size_t cap, const char *src)
 				dst[n++] = rep[i];
 			}
 			src += 2;
+		}
+	}
+	bool truncated = (src && *src != '\0');
+	if (truncated && n > 12) {
+		size_t cut = n;
+		while (cut > 8 && dst[cut - 1] != ' ') {
+			--cut;
+		}
+		if (cut > 8) {
+			n = cut;
 		}
 	}
 	while (n > 0 && dst[n - 1] == ' ') {
@@ -710,6 +724,159 @@ static int extract_json_int(const char *json, const char *key, int fallback)
 	return atoi(p);
 }
 
+static float extract_json_float(const char *json, const char *end, const char *key, float fallback)
+{
+	char pat[24];
+	snprintf(pat, sizeof(pat), "\"%s\"", key);
+	const char *p = strstr(json, pat);
+	if (!p || (end && p >= end)) {
+		return fallback;
+	}
+	p += strlen(pat);
+	while (p < end && *p && *p != ':') {
+		++p;
+	}
+	if ((end && p >= end) || *p != ':') {
+		return fallback;
+	}
+	++p;
+	while (p < end && (*p == ' ' || *p == '\t')) {
+		++p;
+	}
+	if ((end && p >= end) || (*p != '-' && *p != '.' && !isdigit((unsigned char)*p))) {
+		return fallback;
+	}
+	return strtof(p, NULL);
+}
+
+static bool extract_json_str_bounded(const char *json, const char *end, const char *key, char *out,
+				     size_t cap)
+{
+	char pat[24];
+	snprintf(pat, sizeof(pat), "\"%s\"", key);
+	const char *p = strstr(json, pat);
+	if (!p || (end && p >= end)) {
+		return false;
+	}
+	p += strlen(pat);
+	while (p < end && (*p == ' ' || *p == '\t' || *p == ':')) {
+		++p;
+	}
+	if ((end && p >= end) || *p != '"') {
+		return false;
+	}
+	++p;
+	size_t n = 0;
+	while (p < end && *p && *p != '"') {
+		if (n + 1 < cap) {
+			out[n++] = *p;
+		}
+		++p;
+	}
+	out[n] = '\0';
+	return n > 0;
+}
+
+static void parse_ai_clip(const char *json, const char *caption, struct rig_clip *clip)
+{
+	memset(clip, 0, sizeof(*clip));
+	if (caption) {
+		snprintf(clip->caption, sizeof(clip->caption), "%.39s", caption);
+	}
+	const char *kf_key = strstr(json, "\"kf\"");
+	if (kf_key) {
+		const char *arr = strchr(kf_key, '[');
+		const char *arr_end = arr ? strchr(arr, ']') : NULL;
+		if (arr && arr_end) {
+			const char *p = arr + 1;
+			uint16_t prev_t = 0;
+			while (p < arr_end && clip->kf_count < RIG_MAX_KEYFRAMES) {
+				const char *obj = strchr(p, '{');
+				if (!obj || obj >= arr_end) {
+					break;
+				}
+				const char *obj_end = strchr(obj, '}');
+				if (!obj_end || obj_end > arr_end) {
+					break;
+				}
+				struct rig_keyframe *k = &clip->kf[clip->kf_count];
+				int t = (int)extract_json_float(obj, obj_end, "t",
+								(float)(clip->kf_count * 18));
+				if (clip->kf_count == 0) {
+					t = 0;
+				} else if (t <= (int)prev_t) {
+					t = (int)prev_t + 10;
+				}
+				if (t > 120) {
+					t = 120;
+				}
+				prev_t = (uint16_t)t;
+				k->t = prev_t;
+				float x = extract_json_float(obj, obj_end, "x", 50.0f);
+				k->x = x < 18.0f ? 18.0f : x > 80.0f ? 80.0f : x;
+				float lift = extract_json_float(obj, obj_end, "lift", 0.0f);
+				k->lift = lift < 0.0f ? 0.0f : lift > 14.0f ? 14.0f : lift;
+				float sq = extract_json_float(obj, obj_end, "squash", 1.0f);
+				k->squash = sq < 0.6f ? 0.6f : sq > 1.3f ? 1.3f : sq;
+				float ln = extract_json_float(obj, obj_end, "lean", 0.0f);
+				k->lean = ln < -1.0f ? -1.0f : ln > 1.0f ? 1.0f : ln;
+				float hd = extract_json_float(obj, obj_end, "head", 0.0f);
+				k->head = hd < -2.0f ? -2.0f : hd > 6.0f ? 6.0f : hd;
+				float al = extract_json_float(obj, obj_end, "arm_l", 0.0f);
+				k->arm_l = al < -1.0f ? -1.0f : al > 1.0f ? 1.0f : al;
+				float ar = extract_json_float(obj, obj_end, "arm_r", 0.0f);
+				k->arm_r = ar < -1.0f ? -1.0f : ar > 1.0f ? 1.0f : ar;
+				float ex = extract_json_float(obj, obj_end, "extra", 0.0f);
+				k->extra = ex < -1.0f ? -1.0f : ex > 1.0f ? 1.0f : ex;
+				char fbuf[16] = {0};
+				if (extract_json_str_bounded(obj, obj_end, "face", fbuf,
+							     sizeof(fbuf))) {
+					k->face = companion_rig_parse_face(fbuf);
+				}
+				clip->kf_count++;
+				p = obj_end + 1;
+			}
+		}
+	}
+
+	char pmode[16] = {0};
+	if (extract_json_string(json, "prop_mode", pmode, sizeof(pmode))) {
+		clip->prop_mode = companion_rig_parse_prop_mode(pmode);
+	}
+	const char *pk = strstr(json, "\"prop\"");
+	if (pk && clip->prop_mode != RIG_PROP_NONE) {
+		const char *arr = strchr(pk, '[');
+		const char *arr_end = arr ? strchr(arr, ']') : NULL;
+		if (arr && arr_end) {
+			const char *p = arr + 1;
+			int r = 0;
+			while (p < arr_end && r < 8) {
+				const char *q = strchr(p, '"');
+				if (!q || q >= arr_end) {
+					break;
+				}
+				++q;
+				uint8_t bits = 0;
+				int col = 0;
+				while (q < arr_end && *q && *q != '"') {
+					if (col < 8 && (*q == '1' || *q == '#')) {
+						bits |= (uint8_t)(0x80U >> col);
+					}
+					++col;
+					++q;
+				}
+				clip->prop_rows[r++] = bits;
+				p = q + 1;
+			}
+			if (r == 0) {
+				clip->prop_mode = RIG_PROP_NONE;
+			}
+		} else {
+			clip->prop_mode = RIG_PROP_NONE;
+		}
+	}
+}
+
 static bool ai_network_ready(const struct hub_config *cfg)
 {
 	if (!hub_config_ai_ready(cfg)) {
@@ -721,52 +888,65 @@ static bool ai_network_ready(const struct hub_config *cfg)
 	return true;
 }
 
+static struct hub_config exec_cfg SCRIPT_RAM;
+static struct ai_beat test_beat SCRIPT_RAM;
+static char esc_ctx_buf[320] SCRIPT_RAM;
+static char esc_hist_buf[160] SCRIPT_RAM;
+static char hist_raw_buf[140] SCRIPT_RAM;
+static char life_raw_buf[160] SCRIPT_RAM;
+static char esc_life_buf[200] SCRIPT_RAM;
+
 static void execute_request_locked(const char *name, const char *ctx, struct ai_beat *out)
 {
 	memset(out, 0, sizeof(*out));
-	struct hub_config cfg;
-	hub_config_get(&cfg);
-	if (!ai_network_ready(&cfg)) {
+	hub_config_get(&exec_cfg);
+	if (!ai_network_ready(&exec_cfg)) {
 		snprintf(out->error, sizeof(out->error), "AI disabled or Wi-Fi unavailable");
 		return;
 	}
 
-	char esc_ctx[320], esc_hist[160], hist_raw[140], life_raw[160], esc_life[200];
 	k_mutex_lock(&ai_lock, K_FOREVER);
-	snprintf(hist_raw, sizeof(hist_raw), "%s | %s | %s", history[0], history[1], history[2]);
+	snprintf(hist_raw_buf, sizeof(hist_raw_buf), "%s | %s | %s", history[0], history[1],
+		 history[2]);
 	k_mutex_unlock(&ai_lock);
-	life_snapshot_text(life_raw, sizeof(life_raw), NULL, NULL, NULL);
+	life_snapshot_text(life_raw_buf, sizeof(life_raw_buf), NULL, NULL, NULL);
 	if (companion_ai_memory_read(name ? name : "mochi", mem_buf, sizeof(mem_buf)) != 0) {
 		format_default_memory(name, mem_buf, sizeof(mem_buf));
 	}
 	json_escape(esc_mem, sizeof(esc_mem), mem_buf);
-	json_escape(esc_ctx, sizeof(esc_ctx), ctx);
-	json_escape(esc_hist, sizeof(esc_hist), hist_raw);
-	json_escape(esc_life, sizeof(esc_life), life_raw);
+	json_escape(esc_ctx_buf, sizeof(esc_ctx_buf), ctx);
+	json_escape(esc_hist_buf, sizeof(esc_hist_buf), hist_raw_buf);
+	json_escape(esc_life_buf, sizeof(esc_life_buf), life_raw_buf);
 
-	const char *model = cfg.ai_model[0] ? cfg.ai_model : "gpt-4.1-nano";
+	const char *model = exec_cfg.ai_model[0]
+				    ? exec_cfg.ai_model
+				    : (!strcmp(exec_cfg.ai_provider, "groq") ? "openai/gpt-oss-120b"
+									     : "gpt-4.1-nano");
 	const char *extra = strstr(model, "gpt-oss") ? "\"reasoning_effort\":\"low\"," : "";
 	const char *acts = actions_for(name);
 	int req_len = snprintf(
 		req_buf, sizeof(req_buf),
-		"{\"model\":\"%s\",%s\"temperature\":1.0,\"max_tokens\":512,\"messages\":["
+		"{\"model\":\"%s\",%s\"temperature\":1.0,\"max_tokens\":1000,\"messages\":["
 		"{\"role\":\"system\",\"content\":\"You direct a living pixel desk pet on stage "
-		"x=18..82 (props right near x=80..92). Follow this companion memory.md strictly: "
+		"x=18..76 (right props near x=90). Follow this companion memory.md strictly: "
 		"%s "
 		"Reply ONLY compact JSON: "
 		"{\\\"mood\\\":\\\"idle|calm|cheer|hurry|alert|rain|sleep\\\","
 		"\\\"act\\\":\\\"%s\\\",\\\"move\\\":\\\"roam|dash|hop|sneak|pace|chill\\\","
-		"\\\"x\\\":18-82,"
-		"\\\"emote\\\":\\\"none|heart|spark|music|question|alert|zzz|sweat\\\","
-		"\\\"caption\\\":\\\"<=28 ASCII\\\","
+		"\\\"x\\\":18-76,\\\"caption\\\":\\\"<=26 chars (3-5 words)\\\","
 		"\\\"next_mood\\\":\\\"...\\\",\\\"next_act\\\":\\\"...\\\",\\\"next_move\\\":\\\"."
 		"..\\\","
-		"\\\"next_x\\\":18-82,\\\"next_emote\\\":\\\"...\\\",\\\"next_caption\\\":\\\"<=28 "
-		"ASCII\\\"}. "
-		"Choreograph 2 vivid beats reacting to Desk state + Life drives. Never repeat "
-		"recent lines.\"},"
+		"\\\"next_x\\\":18-76,\\\"next_caption\\\":\\\"<=26 chars (3-5 words)\\\","
+		"\\\"kf\\\":[{\\\"t\\\":0,\\\"x\\\":40,\\\"lift\\\":0,\\\"squash\\\":1.0,"
+		"\\\"lean\\\":0,\\\"head\\\":0,\\\"arm_l\\\":0,\\\"arm_r\\\":0,\\\"extra\\\":0,"
+		"\\\"face\\\":\\\"normal|happy|shock|smug|sleep|dizzy|love\\\"}]}. "
+		"Short punchy ASCII only (strictly <=26 chars, no emojis). Pick a funny signature "
+		"act from the list so the buddy performs its custom visual gag, plus 4 expressive "
+		"keyframes (t=0..75, lift 0..12, head -2..5, arms -1..1) reacting to Desk + Life "
+		"drives. Never repeat recent lines.\"},"
 		"{\"role\":\"user\",\"content\":\"Desk: %s. Life: %s. Avoid: %s\"}]}",
-		model, extra, esc_mem, acts[0] ? acts : "idle", esc_ctx, esc_life, esc_hist);
+		model, extra, esc_mem, acts[0] ? acts : "idle", esc_ctx_buf, esc_life_buf,
+		esc_hist_buf);
 	if (req_len <= 0 || (size_t)req_len >= sizeof(req_buf)) {
 		snprintf(out->error, sizeof(out->error), "Prompt too large");
 		return;
@@ -774,8 +954,9 @@ static void execute_request_locked(const char *name, const char *ctx, struct ai_
 
 	size_t resp_len = 0;
 	int status = 0;
-	int rc = desk_hub_http_client_post_json(cfg.ai_url, cfg.ai_key, req_buf, AI_TIMEOUT_MS,
-						resp_buf, sizeof(resp_buf), &resp_len, &status);
+	int rc = desk_hub_http_client_post_json(exec_cfg.ai_url, exec_cfg.ai_key, req_buf,
+						AI_TIMEOUT_MS, resp_buf, sizeof(resp_buf),
+						&resp_len, &status);
 	if (rc != 0) {
 		snprintf(out->error, sizeof(out->error), "Network error (%d)", rc);
 		return;
@@ -856,9 +1037,16 @@ static void execute_request_locked(const char *name, const char *ctx, struct ai_
 	out->data.next_x = (nx >= 18 && nx <= 82) ? nx : 0;
 
 	if (!out->data.caption[0]) {
-		snprintf(out->error, sizeof(out->error), "AI returned empty caption");
-		return;
+		if (out->data.next_caption[0]) {
+			snprintf(out->data.caption, sizeof(out->data.caption), "%s",
+				 out->data.next_caption);
+			out->data.next_caption[0] = '\0';
+		} else {
+			snprintf(out->data.caption, sizeof(out->data.caption), "%s",
+				 out->data.act[0] ? out->data.act : "Check this out!");
+		}
 	}
+	parse_ai_clip(json, out->data.caption, &out->data.clip);
 
 	k_mutex_lock(&ai_lock, K_FOREVER);
 	snprintf(history[history_idx % 3], sizeof(history[0]), "%s", out->data.caption);
@@ -868,9 +1056,9 @@ static void execute_request_locked(const char *name, const char *ctx, struct ai_
 	k_mutex_unlock(&ai_lock);
 
 	out->ok = true;
-	LOG_INF("AI beat for %s: mood=%s act=%s move=%s x=%d emote=%s caption=\"%s\"",
-		name ? name : "?", out->data.mood, out->data.act[0] ? out->data.act : "-",
-		out->data.move, out->data.focus_x, out->data.emote, out->data.caption);
+	LOG_INF("AI beat for %s: mood=%s act=%s kf=%u prop=%u caption=\"%s\"", name ? name : "?",
+		out->data.mood, out->data.act[0] ? out->data.act : "-", out->data.clip.kf_count,
+		out->data.clip.prop_mode, out->data.caption);
 }
 
 static void execute_request(const char *name, const char *ctx, struct ai_beat *out)
@@ -893,11 +1081,10 @@ static void ai_worker(void *a, void *b, void *c)
 	snprintf(ctx, sizeof(ctx), "%s", pending_ctx);
 	k_mutex_unlock(&ai_lock);
 
-	struct ai_beat beat;
-	execute_request(name, ctx, &beat);
+	execute_request(name, ctx, &worker_beat);
 
 	k_mutex_lock(&ai_lock, K_FOREVER);
-	result_beat = beat;
+	result_beat = worker_beat;
 	state = AI_DONE;
 	k_mutex_unlock(&ai_lock);
 }
@@ -925,7 +1112,7 @@ bool companion_ai_start(const char *name, const char *context)
 	k_mutex_unlock(&ai_lock);
 
 	k_thread_create(&ai_thread, ai_stack, K_THREAD_STACK_SIZEOF(ai_stack), ai_worker, NULL,
-			NULL, NULL, K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
+			NULL, NULL, CONFIG_MAIN_THREAD_PRIORITY, 0, K_NO_WAIT);
 	k_thread_name_set(&ai_thread, "desk_hub_ai");
 	return true;
 }
@@ -1038,6 +1225,53 @@ static int lua_ai_poll(lua_State *L)
 		lua_pushstring(L, beat.data.next_caption);
 		lua_setfield(L, -2, "next_caption");
 	}
+	if (beat.data.clip.kf_count >= 2) {
+		lua_newtable(L);
+		for (uint8_t i = 0; i < beat.data.clip.kf_count; ++i) {
+			const struct rig_keyframe *k = &beat.data.clip.kf[i];
+			lua_newtable(L);
+			lua_pushinteger(L, k->t);
+			lua_setfield(L, -2, "t");
+			lua_pushnumber(L, (double)k->x);
+			lua_setfield(L, -2, "x");
+			lua_pushnumber(L, (double)k->lift);
+			lua_setfield(L, -2, "lift");
+			lua_pushnumber(L, (double)k->squash);
+			lua_setfield(L, -2, "squash");
+			lua_pushnumber(L, (double)k->lean);
+			lua_setfield(L, -2, "lean");
+			lua_pushnumber(L, (double)k->head);
+			lua_setfield(L, -2, "head");
+			lua_pushnumber(L, (double)k->arm_l);
+			lua_setfield(L, -2, "arm_l");
+			lua_pushnumber(L, (double)k->arm_r);
+			lua_setfield(L, -2, "arm_r");
+			lua_pushnumber(L, (double)k->extra);
+			lua_setfield(L, -2, "extra");
+			lua_pushinteger(L, k->face);
+			lua_setfield(L, -2, "face");
+			lua_rawseti(L, -2, i + 1);
+		}
+		lua_setfield(L, -2, "kf");
+		if (beat.data.clip.prop_mode != RIG_PROP_NONE) {
+			static const char *const pm[] = {"none", "float", "orbit",
+							 "head", "fly",   "bounce"};
+			lua_pushstring(L, pm[MIN((unsigned)beat.data.clip.prop_mode, 5U)]);
+			lua_setfield(L, -2, "prop_mode");
+			lua_newtable(L);
+			for (int r = 0; r < 8; ++r) {
+				char row[9];
+				for (int c = 0; c < 8; ++c) {
+					row[c] = (beat.data.clip.prop_rows[r] & (0x80U >> c)) ? '#'
+											      : '.';
+				}
+				row[8] = '\0';
+				lua_pushstring(L, row);
+				lua_rawseti(L, -2, r + 1);
+			}
+			lua_setfield(L, -2, "prop");
+		}
+	}
 	return 1;
 }
 
@@ -1057,15 +1291,17 @@ void companion_ai_register_lua(lua_State *L)
 
 int companion_ai_test_json(char *out, size_t capacity)
 {
-	struct hub_config cfg;
-	hub_config_get(&cfg);
-	if (!hub_config_ai_ready(&cfg)) {
+	k_mutex_lock(&exec_lock, K_FOREVER);
+	hub_config_get(&exec_cfg);
+	if (!hub_config_ai_ready(&exec_cfg)) {
+		k_mutex_unlock(&exec_lock);
 		snprintf(out, capacity,
 			 "{\"ok\":false,\"error\":\"Select a provider and save your API key "
 			 "first.\"}");
 		return 400;
 	}
 	if (!desk_hub_network_wifi_is_enabled() || desk_hub_network_ap_is_enabled()) {
+		k_mutex_unlock(&exec_lock);
 		snprintf(out, capacity,
 			 "{\"ok\":false,\"error\":\"Wi-Fi is offline. Connect Wi-Fi first.\"}");
 		return 503;
@@ -1073,28 +1309,31 @@ int companion_ai_test_json(char *out, size_t capacity)
 	char name[AVATAR_NAME_MAX] = "mochi";
 	(void)avatar_store_get_active(name, sizeof(name));
 
-	struct ai_beat beat;
-	execute_request(name, "scene=test;prop_x=90;event=user clicked Test Companion AI", &beat);
-	if (!beat.ok) {
+	execute_request_locked(name, "scene=test;prop_x=90;event=user clicked Test Companion AI",
+			       &test_beat);
+	if (!test_beat.ok) {
 		char esc[128];
-		json_escape(esc, sizeof(esc), beat.error);
+		json_escape(esc, sizeof(esc), test_beat.error);
+		k_mutex_unlock(&exec_lock);
 		snprintf(out, capacity, "{\"ok\":false,\"error\":\"%s\"}", esc);
 		return 502;
 	}
-	char cap_esc[64], ncap_esc[64], life_unused[160];
+	char cap_esc[64], ncap_esc[64];
 	int bond = 55, energy = 75, curiosity = 60;
-	life_snapshot_text(life_unused, sizeof(life_unused), &bond, &energy, &curiosity);
-	json_escape(cap_esc, sizeof(cap_esc), beat.data.caption);
-	json_escape(ncap_esc, sizeof(ncap_esc), beat.data.next_caption);
+	life_snapshot_text(life_raw_buf, sizeof(life_raw_buf), &bond, &energy, &curiosity);
+	json_escape(cap_esc, sizeof(cap_esc), test_beat.data.caption);
+	json_escape(ncap_esc, sizeof(ncap_esc), test_beat.data.next_caption);
 	snprintf(out, capacity,
 		 "{\"ok\":true,\"companion\":\"%s\",\"mood\":\"%s\",\"act\":\"%s\","
 		 "\"move\":\"%s\",\"x\":%d,\"emote\":\"%s\",\"caption\":\"%s\","
 		 "\"next_mood\":\"%s\",\"next_act\":\"%s\",\"next_move\":\"%s\","
 		 "\"next_x\":%d,\"next_emote\":\"%s\",\"next_caption\":\"%s\","
-		 "\"bond\":%d,\"energy\":%d,\"curiosity\":%d}",
-		 name, beat.data.mood, beat.data.act, beat.data.move, beat.data.focus_x,
-		 beat.data.emote, cap_esc, beat.data.next_mood, beat.data.next_act,
-		 beat.data.next_move, beat.data.next_x, beat.data.next_emote, ncap_esc, bond,
-		 energy, curiosity);
+		 "\"kf_count\":%u,\"prop_mode\":%u,\"bond\":%d,\"energy\":%d,\"curiosity\":%d}",
+		 name, test_beat.data.mood, test_beat.data.act, test_beat.data.move,
+		 test_beat.data.focus_x, test_beat.data.emote, cap_esc, test_beat.data.next_mood,
+		 test_beat.data.next_act, test_beat.data.next_move, test_beat.data.next_x,
+		 test_beat.data.next_emote, ncap_esc, (unsigned)test_beat.data.clip.kf_count,
+		 (unsigned)test_beat.data.clip.prop_mode, bond, energy, curiosity);
+	k_mutex_unlock(&exec_lock);
 	return 200;
 }

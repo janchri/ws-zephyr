@@ -70,16 +70,18 @@ local function update(e)
     pet.set_mood("cheer", "<3 Happy buddy!")
   elseif e == "tick" and pet then
     ticks = ticks + 1
+    local noc = pet.nocturnal
+    local nMood = noc and "chase" or "sleep"
     if petTimer > 0 then
       petTimer = petTimer - 1
-      if petTimer == 0 then pet.set_mood(night and "sleep" or "idle") end
+      if petTimer == 0 then pet.set_mood(night and nMood or "idle") end
     elseif lastHour >= 0 and now.hour ~= lastHour then
       pet.set_mood("alert", now.hhmm .. "!!")
     elseif lastHour < 0 and night then
-      pet.set_mood("sleep")
+      pet.set_mood(nMood)
     end
     lastHour = now.hour
-    pet.step("tick", {embedded = true, ambient = (petTimer == 0), focus_x = night and 70 or nil})
+    pet.step("tick", {embedded = true, ambient = (petTimer == 0), focus_x = (night and not noc) and 64 or nil, avoid_x = 92})
   end
   app.interval = pet and pet.interval or 100
 end
@@ -89,19 +91,26 @@ local function view()
   local cols, scale, GY = 100, 4, 96
   local rows = math.min(52, (hub.height - GY - 18) // scale)
   local ground = rows - 2
-  local grid = {}
-  for i = 1, rows do grid[i] = string.rep("0", cols) end
-
-  local function span(y, a, b, ink)
-    y, a, b = math.floor(y + 0.5), math.max(1, math.floor(a + 0.5)), math.min(cols, math.floor(b + 0.5))
-    if grid[y] and a <= b then
-      grid[y] = grid[y]:sub(1, a - 1) .. string.rep(ink or "1", b - a + 1) .. grid[y]:sub(b + 1)
+  local D = hub.draw
+  local useD = D and (not pet or pet.draw_rig ~= nil)
+  local grid, span, oval
+  if useD then
+    D.begin(cols, rows)
+    span, oval = D.span, D.oval
+  else
+    grid = {}
+    for i = 1, rows do grid[i] = string.rep("0", cols) end
+    span = function(y, a, b, ink)
+      y, a, b = math.floor(y + 0.5), math.max(1, math.floor(a + 0.5)), math.min(cols, math.floor(b + 0.5))
+      if grid[y] and a <= b then
+        grid[y] = grid[y]:sub(1, a - 1) .. string.rep(ink or "1", b - a + 1) .. grid[y]:sub(b + 1)
+      end
     end
-  end
-  local function oval(cx, cy, rx, ry, ink)
-    for y = math.ceil(cy - ry), math.floor(cy + ry) do
-      local dx = rx * math.sqrt(math.max(0, 1 - ((y - cy) / ry) ^ 2))
-      span(y, cx - dx, cx + dx, ink)
+    oval = function(cx, cy, rx, ry, ink)
+      for y = math.ceil(cy - ry), math.floor(cy + ry) do
+        local dx = rx * math.sqrt(math.max(0, 1 - ((y - cy) / ry) ^ 2))
+        span(y, cx - dx, cx + dx, ink)
+      end
     end
   end
   local function stamp(px, py, shape)
@@ -115,16 +124,28 @@ local function view()
 
   local night = now.hour >= 22 or now.hour < 6
   if night then
-    oval(86, 8, 4.5, 4.5); oval(88.2, 7, 4, 4, "0")
-    local st = {{24, 6}, {44, 10}, {64, 7}, {72, 12}}
+    -- Astronomically accurate moon phase from UTC clock (synodic month = 29.53059d).
+    local c0 = hub.clock()
+    local y, mo, d = c0.year, c0.month, c0.day
+    if mo <= 2 then y, mo = y - 1, mo + 12 end
+    local days = 365 * y + y // 4 - y // 100 + y // 400 + (153 * mo - 457) // 5 + d - 719469
+    local mins = days * 1440 + c0.hour * 60 + c0.minute
+    local p = ((mins - 15786374) / 42524.05) % 1
+    local cs = math.cos(p * 2 * math.pi)
+    oval(91, 6, 5, 5); oval(91, 6, 3.8, 3.8, "0")
+    for yy = 2, 10 do
+      local w = math.sqrt(math.max(0, 25 - (yy - 6) ^ 2))
+      if p < 0.5 then span(yy, 91 - w, 91 + cs * w) else span(yy, 91 - cs * w, 91 + w) end
+    end
+    local st = {{24, 5}, {44, 8}, {64, 5}, {76, 9}}
     for i, s in ipairs(st) do
       if (ticks + i * 3) % 10 < 7 then span(s[2], s[1], s[1]) end
     end
   else
-    oval(86, 8, 4.4, 4.4)
+    oval(91, 6, 3.8, 3.8)
     for i = 0, 7 do
       local a = i * math.pi / 4 + ticks * 0.03
-      span(8 + math.sin(a) * 6.8, 86 + math.cos(a) * 6.8, 86 + math.cos(a) * 6.8)
+      span(6 + math.sin(a) * 5.6, 91 + math.cos(a) * 5.6, 91 + math.cos(a) * 5.6)
     end
   end
 
@@ -147,7 +168,12 @@ local function view()
   end
 
   span(ground, 1, cols)
-  if pet and pet.draw_into then
+  if useD then
+    if pet and pet.draw_rig then
+      pet.draw_rig({cols = cols, ground = ground, no_floor = true, no_sky = true})
+      if hub.rig and hub.rig.draw_prop then hub.rig.draw_prop(ground) end
+    end
+  elseif pet and pet.draw_into then
     pet.draw_into(grid, {cols = cols, ground = ground, no_floor = true, no_sky = true})
   end
 
@@ -159,8 +185,14 @@ local function view()
   end
 
   local cap = (pet and pet.caption and pet.caption()) or ""
+  local gridW = {type = "grid", x = 0, y = GY, cols = cols, rows = rows, scale = scale}
+  if useD then
+    if D.direct then gridW.draw_buf = true else gridW.cells = D.cells() end
+  else
+    gridW.cells = table.concat(grid)
+  end
   return {
-    {type = "grid", x = 0, y = GY, cols = cols, rows = rows, scale = scale, cells = table.concat(grid)},
+    gridW,
     {type = "rect", x = 8, y = 93, width = hub.width - 16, height = 1},
     {text = now.hhmm, x = 12, y = 8, scale = 4, width = 360},
     {text = now.date, x = 14, y = 58, scale = 2, width = 360},

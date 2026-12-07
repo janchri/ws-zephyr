@@ -7,6 +7,7 @@
 #include "http_client.h"
 
 #include "network.h"
+#include "script_memory.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -37,7 +38,31 @@ struct response_context {
 };
 
 static K_MUTEX_DEFINE(credentials_lock);
+static K_MUTEX_DEFINE(http_client_lock);
+static uint8_t http_receive_buffer[4096] SCRIPT_RAM;
 static bool credentials_added;
+
+static int resolve_ipv4(const char *host, const char *port, struct zsock_addrinfo **addresses)
+{
+	struct zsock_addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM};
+	int ret = 0;
+	for (int attempt = 0; attempt < 2; attempt++) {
+		*addresses = NULL;
+		ret = zsock_getaddrinfo(host, port, &hints, addresses);
+		if (ret == 0 && *addresses != NULL) {
+			return 0;
+		}
+		if (*addresses != NULL) {
+			zsock_freeaddrinfo(*addresses);
+			*addresses = NULL;
+		}
+		if (ret != DNS_EAI_AGAIN || attempt != 0) {
+			break;
+		}
+		k_msleep(500);
+	}
+	return ret;
+}
 
 static int response_received(struct http_response *response, enum http_final_call final_data,
 			     void *user_data)
@@ -112,12 +137,14 @@ int desk_hub_http_client_get(const char *host, const char *path, uint32_t timeou
 		return ret;
 	}
 
-	struct zsock_addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM};
+	k_mutex_lock(&http_client_lock, K_FOREVER);
+
 	struct zsock_addrinfo *addresses = NULL;
-	ret = zsock_getaddrinfo(host, "443", &hints, &addresses);
+	ret = resolve_ipv4(host, "443", &addresses);
 	if (ret != 0 || addresses == NULL) {
 		LOG_ERR("HTTPS DNS lookup failed for %s: gai=%d (%s)", host, ret,
 			zsock_gai_strerror(ret));
+		k_mutex_unlock(&http_client_lock);
 		return -EHOSTUNREACH;
 	}
 
@@ -129,19 +156,22 @@ int desk_hub_http_client_get(const char *host, const char *path, uint32_t timeou
 	}
 	sec_tag_t tags[] = {HTTP_TLS_TAG, HTTP_TLS_TAG_TELEKOM, HTTP_TLS_TAG_GTS};
 	int verify = TLS_PEER_VERIFY_REQUIRED;
+	int cache = TLS_SESSION_CACHE_ENABLED;
 	if (zsock_setsockopt(sock, SOL_TLS, TLS_SEC_TAG_LIST, tags, sizeof(tags)) < 0 ||
 	    zsock_setsockopt(sock, SOL_TLS, TLS_HOSTNAME, host, strlen(host) + 1) < 0 ||
-	    zsock_setsockopt(sock, SOL_TLS, TLS_PEER_VERIFY, &verify, sizeof(verify)) < 0) {
+	    zsock_setsockopt(sock, SOL_TLS, TLS_PEER_VERIFY, &verify, sizeof(verify)) < 0 ||
+	    zsock_setsockopt(sock, SOL_TLS, TLS_SESSION_CACHE, &cache, sizeof(cache)) < 0) {
 		ret = -errno;
 		LOG_ERR("HTTPS TLS configuration failed for %s: %d", host, ret);
 		goto done_sock;
 	}
+	int64_t connect_start = k_uptime_get();
 	if (zsock_connect(sock, addresses->ai_addr, addresses->ai_addrlen) < 0) {
 		ret = -errno;
-		LOG_ERR("HTTPS connect failed for %s: %d", host, ret);
+		LOG_ERR("HTTPS connect failed for %s: %d after %lld ms", host, ret,
+			k_uptime_get() - connect_start);
 		goto done_sock;
 	}
-	uint8_t receive_buffer[1024];
 	struct response_context context = {.body = body, .capacity = capacity - 1};
 	struct http_request request = {
 		.method = HTTP_GET,
@@ -149,8 +179,8 @@ int desk_hub_http_client_get(const char *host, const char *path, uint32_t timeou
 		.host = host,
 		.protocol = "HTTP/1.1",
 		.response = response_received,
-		.recv_buf = receive_buffer,
-		.recv_buf_len = sizeof(receive_buffer),
+		.recv_buf = http_receive_buffer,
+		.recv_buf_len = sizeof(http_receive_buffer),
 	};
 	ret = http_client_req(sock, &request, timeout_ms, &context);
 	int client_result = ret;
@@ -175,6 +205,7 @@ done_sock:
 	zsock_close(sock);
 done_addr:
 	zsock_freeaddrinfo(addresses);
+	k_mutex_unlock(&http_client_lock);
 	return ret;
 }
 
@@ -247,11 +278,13 @@ int desk_hub_http_client_post_json(const char *url, const char *bearer_token, co
 		}
 	}
 
-	struct zsock_addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM};
+	k_mutex_lock(&http_client_lock, K_FOREVER);
+
 	struct zsock_addrinfo *addresses = NULL;
-	ret = zsock_getaddrinfo(host, port, &hints, &addresses);
+	ret = resolve_ipv4(host, port, &addresses);
 	if (ret != 0 || addresses == NULL) {
 		LOG_ERR("HTTP POST DNS lookup failed for %s: gai=%d", host, ret);
+		k_mutex_unlock(&http_client_lock);
 		return -EHOSTUNREACH;
 	}
 
@@ -264,15 +297,20 @@ int desk_hub_http_client_post_json(const char *url, const char *bearer_token, co
 	if (use_tls) {
 		sec_tag_t tags[] = {HTTP_TLS_TAG, HTTP_TLS_TAG_TELEKOM, HTTP_TLS_TAG_GTS};
 		int verify = TLS_PEER_VERIFY_REQUIRED;
+		int cache = TLS_SESSION_CACHE_ENABLED;
 		if (zsock_setsockopt(sock, SOL_TLS, TLS_SEC_TAG_LIST, tags, sizeof(tags)) < 0 ||
 		    zsock_setsockopt(sock, SOL_TLS, TLS_HOSTNAME, host, strlen(host) + 1) < 0 ||
-		    zsock_setsockopt(sock, SOL_TLS, TLS_PEER_VERIFY, &verify, sizeof(verify)) < 0) {
+		    zsock_setsockopt(sock, SOL_TLS, TLS_PEER_VERIFY, &verify, sizeof(verify)) < 0 ||
+		    zsock_setsockopt(sock, SOL_TLS, TLS_SESSION_CACHE, &cache, sizeof(cache)) < 0) {
 			ret = -errno;
 			goto done_sock;
 		}
 	}
+	int64_t connect_start = k_uptime_get();
 	if (zsock_connect(sock, addresses->ai_addr, addresses->ai_addrlen) < 0) {
 		ret = -errno;
+		LOG_ERR("HTTP POST connect failed for %s: %d after %lld ms", host, ret,
+			k_uptime_get() - connect_start);
 		goto done_sock;
 	}
 
@@ -286,7 +324,6 @@ int desk_hub_http_client_post_json(const char *url, const char *bearer_token, co
 	}
 	headers[hcount++] = "Accept: application/json\r\n";
 
-	uint8_t receive_buffer[1024];
 	struct response_context context = {.body = body, .capacity = capacity - 1};
 	struct http_request request = {
 		.method = HTTP_POST,
@@ -299,8 +336,8 @@ int desk_hub_http_client_post_json(const char *url, const char *bearer_token, co
 		.payload = json_body,
 		.payload_len = strlen(json_body),
 		.response = response_received,
-		.recv_buf = receive_buffer,
-		.recv_buf_len = sizeof(receive_buffer),
+		.recv_buf = http_receive_buffer,
+		.recv_buf_len = sizeof(http_receive_buffer),
 	};
 	ret = http_client_req(sock, &request, timeout_ms, &context);
 	if (context.error != 0) {
@@ -322,5 +359,6 @@ done_sock:
 	zsock_close(sock);
 done_addr:
 	zsock_freeaddrinfo(addresses);
+	k_mutex_unlock(&http_client_lock);
 	return ret;
 }

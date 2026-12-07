@@ -77,13 +77,20 @@ local function view()
   local cols, scale, GY = 100, 4, 96
   local rows = math.min(52, (hub.height - GY - 18) // scale)
   local ground = rows - 3
-  local g = {}
-  for i = 1, rows do g[i] = string.rep("0", cols) end
-
-  local function span(y, a, b)
-    a, b = math.max(1, math.floor(a + 0.5)), math.min(cols, math.floor(b + 0.5))
-    if g[y] and a <= b then
-      g[y] = g[y]:sub(1, a - 1) .. string.rep("1", b - a + 1) .. g[y]:sub(b + 1)
+  local D = hub.draw
+  local useD = D and (not pet or pet.draw_rig ~= nil)
+  local g, span
+  if useD then
+    D.begin(cols, rows)
+    span = D.span
+  else
+    g = {}
+    for i = 1, rows do g[i] = string.rep("0", cols) end
+    span = function(y, a, b)
+      a, b = math.max(1, math.floor(a + 0.5)), math.min(cols, math.floor(b + 0.5))
+      if g[y] and a <= b then
+        g[y] = g[y]:sub(1, a - 1) .. string.rep("1", b - a + 1) .. g[y]:sub(b + 1)
+      end
     end
   end
 
@@ -116,15 +123,26 @@ local function view()
     span(grainY, hx, hx)
   end
 
-  if pet and pet.draw_into then
+  if useD then
+    if pet and pet.draw_rig then
+      pet.draw_rig({cols = cols, ground = ground, no_floor = true, no_sky = true})
+      if hub.rig and hub.rig.draw_prop then hub.rig.draw_prop(ground) end
+    end
+  elseif pet and pet.draw_into then
     pet.draw_into(g, {cols = cols, ground = ground, no_floor = true, no_sky = true})
   end
 
   local mm, ss = remain // 60, remain % 60
   local label = not running and "PAUSED" or (phase == "break" and "BREAK!" or "FOCUS")
   local cap = (pet and pet.caption and pet.caption()) or ""
+  local gridW = {type = "grid", x = 0, y = GY, cols = cols, rows = rows, scale = scale}
+  if useD then
+    if D.direct then gridW.draw_buf = true else gridW.cells = D.cells() end
+  else
+    gridW.cells = table.concat(g)
+  end
   return {
-    {type = "grid", x = 0, y = GY, cols = cols, rows = rows, scale = scale, cells = table.concat(g)},
+    gridW,
     {type = "rect", x = 8, y = 93, width = hub.width - 16, height = 1},
     {text = string.format("%02d:%02d", mm, ss), x = 12, y = 8, scale = 4, width = 240},
     {text = label, x = 14, y = 56, scale = 3, width = 210},

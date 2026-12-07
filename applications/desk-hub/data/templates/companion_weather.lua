@@ -126,26 +126,34 @@ local function view()
   local cols, scale, W, H, GY = 100, 4, hub.width, hub.height, 96
   local rows = math.min(52, (H - GY - 18) // scale)
   local ground = rows - 2
-  local g = {}
-  for i = 1, rows do g[i] = string.rep("0", cols) end
-
-  local function span(y, a, b, ink)
-    y, a, b = round(y), math.max(1, round(a)), math.min(cols, round(b))
-    if g[y] and a <= b then
-      g[y] = g[y]:sub(1, a - 1) .. string.rep(ink or "1", b - a + 1) .. g[y]:sub(b + 1)
+  local D = hub.draw
+  local useD = D and (not pet or pet.draw_rig ~= nil)
+  local g, span, oval, seg
+  if useD then
+    D.begin(cols, rows)
+    span, oval = D.span, D.oval
+    seg = function(x1, y1, x2, y2, ink) D.line(x1, y1, x2, y2, 0, ink) end
+  else
+    g = {}
+    for i = 1, rows do g[i] = string.rep("0", cols) end
+    span = function(y, a, b, ink)
+      y, a, b = round(y), math.max(1, round(a)), math.min(cols, round(b))
+      if g[y] and a <= b then
+        g[y] = g[y]:sub(1, a - 1) .. string.rep(ink or "1", b - a + 1) .. g[y]:sub(b + 1)
+      end
     end
-  end
-  local function oval(cx, cy, rx, ry, ink)
-    for y = math.ceil(cy - ry), math.floor(cy + ry) do
-      local dx = rx * math.sqrt(math.max(0, 1 - ((y - cy) / ry) ^ 2))
-      span(y, cx - dx, cx + dx, ink)
+    oval = function(cx, cy, rx, ry, ink)
+      for y = math.ceil(cy - ry), math.floor(cy + ry) do
+        local dx = rx * math.sqrt(math.max(0, 1 - ((y - cy) / ry) ^ 2))
+        span(y, cx - dx, cx + dx, ink)
+      end
     end
-  end
-  local function seg(x1, y1, x2, y2, ink)
-    local n = math.max(math.abs(x2 - x1), math.abs(y2 - y1), 1)
-    for i = 0, n do
-      local u = i / n
-      span(y1 + (y2 - y1) * u, x1 + (x2 - x1) * u, x1 + (x2 - x1) * u, ink)
+    seg = function(x1, y1, x2, y2, ink)
+      local n = math.max(math.abs(x2 - x1), math.abs(y2 - y1), 1)
+      for i = 0, n do
+        local u = i / n
+        span(y1 + (y2 - y1) * u, x1 + (x2 - x1) * u, x1 + (x2 - x1) * u, ink)
+      end
     end
   end
 
@@ -202,7 +210,12 @@ local function view()
     span(ground, 1, cols)
   end
 
-  if pet and pet.draw_into then
+  if useD then
+    if pet and pet.draw_rig then
+      pet.draw_rig({cols = cols, ground = ground, no_floor = true, no_sky = true})
+      if hub.rig and hub.rig.draw_prop then hub.rig.draw_prop(ground) end
+    end
+  elseif pet and pet.draw_into then
     pet.draw_into(g, {cols = cols, ground = ground, no_floor = true, no_sky = true})
   end
   if petTimer > 0 then
@@ -216,8 +229,14 @@ local function view()
     end
   end
 
+  local gridW = {type = "grid", x = 0, y = GY, cols = cols, rows = rows, scale = scale}
+  if useD then
+    if D.direct then gridW.draw_buf = true else gridW.cells = D.cells() end
+  else
+    gridW.cells = table.concat(g)
+  end
   local w = {
-    {type = "grid", x = 0, y = GY, cols = cols, rows = rows, scale = scale, cells = table.concat(g)},
+    gridW,
     {type = "rect", x = 8, y = 93, width = W - 16, height = 1},
     {text = (pet and pet.caption and pet.caption()) or "", x = 8, y = H - 16, width = W - 16, align = "center"},
   }
