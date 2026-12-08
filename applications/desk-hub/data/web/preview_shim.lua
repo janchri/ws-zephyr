@@ -281,6 +281,7 @@ hub = {
   http = _HTTP,
   memory = {read = function(n) return "# " .. tostring(n) end, read_life = function() return nil end, write_life = function() return true end},
   buttons = function() return {left = false, right = false} end,
+  log = function() end,
   clock = function() return CLK end,
   config = function()
     local c = {}
