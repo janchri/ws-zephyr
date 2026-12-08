@@ -9,7 +9,7 @@ local P = {
   frame = 0, age = 0, dur = 48, ai = false, mood = "idle", choreo = "none",
 }
 local CAPS = {
-  idle = "Playing tag with firefly", calm = "Cozy bat-cape perch...",
+  idle = "Playing tag with firefly", calm = "Hanging cozy upside down...",
   sleep = "Hanging upside down... zzz", hang = "Hanging upside down... zzz",
   snooze = "Hanging upside down... zzz", perch = "Quiet dusk watch...",
   cheer = "Caught the firefly!", twirl = "Wheee!! Loop-de-loop!",
@@ -22,7 +22,7 @@ local CAPS = {
 
 R.reset(4)
 if R.set_acts then R.set_acts({
-  idle = {"chase", "twirl", "chase", "perch"},
+  idle = {"chase", "twirl", "hang", "chase", "perch"},
   open = {"chase", "twirl", "perch", "hang"},
   cheer = {"chase", "twirl"},
   sad = {"perch", "hang"}, worried = {"perch", "hang"}, rain = {"perch", "hang"},
@@ -41,7 +41,7 @@ local function is_sad()
 end
 
 local function is_hang_pose()
-  return P.face == 4 or P.mood == "hang" or P.mood == "sleep" or P.mood == "snooze"
+  return P.face == 4 or P.mood == "hang" or P.mood == "sleep" or P.mood == "snooze" or P.mood == "calm"
 end
 
 local function step(e, ctx)
