@@ -16,6 +16,7 @@
 #include "store.h"
 #include "scene.h"
 #include "script_memory.h"
+#include "script_util.h"
 #include <zephyr/fs/fs.h>
 #ifdef CONFIG_HTTP_CLIENT
 #include "companion_ai.h"
@@ -39,6 +40,7 @@ static char source[SCRIPT_SOURCE_MAX + 1] SCRIPT_RAM;
 static struct sys_heap heap;
 static unsigned instructions;
 static bool loading_avatar;
+static bool loading_module;
 
 static atomic_t launch = ATOMIC_INIT(-1);
 /* The UI thread writes this text. HTTP readers take a snapshot under status_lock. */
@@ -216,6 +218,80 @@ static void register_avatar_service(lua_State *L)
 	lua_setfield(L, -2, "avatar");
 }
 
+static bool valid_module_name(const char *name)
+{
+	if (!name || !name[0]) {
+		return false;
+	}
+	size_t n = 0;
+	for (; name[n]; ++n) {
+		char c = name[n];
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+		      c == '_' || c == '-')) {
+			return false;
+		}
+	}
+	return n >= 1 && n < 32;
+}
+
+static int module_load_lua(lua_State *L)
+{
+	if (loading_module || loading_avatar) {
+		return luaL_error(L, "nested module load is not allowed");
+	}
+	const char *name = luaL_checkstring(L, 1);
+	if (!valid_module_name(name)) {
+		return luaL_error(L, "invalid module name");
+	}
+	char path[96];
+	snprintk(path, sizeof(path), "/data/cards/%.31s.lua", name);
+	struct fs_dirent info;
+	int ret = fs_stat(path, &info);
+	if (ret || info.type != FS_DIR_ENTRY_FILE || info.size == 0 ||
+	    info.size > SCRIPT_SOURCE_MAX) {
+		return luaL_error(L, "module '%s' unavailable (%d)", name, ret ? ret : -EINVAL);
+	}
+	struct fs_file_t f;
+	fs_file_t_init(&f);
+	ret = fs_open(&f, path, FS_O_READ);
+	if (ret) {
+		return luaL_error(L, "module '%s' open failed (%d)", name, ret);
+	}
+	ssize_t n = fs_read(&f, source, info.size);
+	int cret = fs_close(&f);
+	if (n < 0 || (size_t)n != info.size || cret) {
+		return luaL_error(L, "module '%s' read failed", name);
+	}
+	source[info.size] = '\0';
+	loading_module = true;
+	lua_gc(L, LUA_GCCOLLECT, 0);
+	ret = luaL_loadbufferx(L, source, info.size, name, "t");
+	if (ret) {
+		loading_module = false;
+		return lua_error(L);
+	}
+	int call_rc = lua_pcall(L, 0, 1, 0);
+	loading_module = false;
+	if (call_rc) {
+		return lua_error(L);
+	}
+	if (!lua_istable(L, -1)) {
+		return luaL_error(L, "module '%s' must return a table", name);
+	}
+	return 1;
+}
+
+static void register_module_service(lua_State *L)
+{
+	lua_newtable(L);
+	static const luaL_Reg funcs[] = {
+		{"load", module_load_lua},
+		{NULL, NULL},
+	};
+	luaL_setfuncs(L, funcs, 0);
+	lua_setfield(L, -2, "module");
+}
+
 static int config_source(lua_State *L)
 {
 	struct hub_config c;
@@ -276,6 +352,8 @@ static void open_app_environment(lua_State *L)
 				      {NULL, NULL}};
 	luaL_setfuncs(L, functions, 0);
 	register_avatar_service(L);
+	register_module_service(L);
+	script_util_register(L);
 #ifdef CONFIG_HTTP_CLIENT
 	script_http_register(L);
 	companion_ai_register_lua(L);
@@ -395,6 +473,7 @@ static int run_loaded_source(const char *tag)
 		return -ENOMEM;
 	}
 	loading_avatar = false;
+	loading_module = false;
 	script_scene_reset();
 	companion_rig_reset();
 	script_report_error("");
@@ -497,11 +576,10 @@ static int run_avatar_frames(lua_State *L, const char *name, int interval, bool 
 	app_ui_clear(true);
 	int64_t next = 0;
 #ifdef CONFIG_HTTP_CLIENT
-	int64_t next_ai = k_uptime_get() + 3000;
+	int64_t next_ai = k_uptime_get() + 2500;
 	struct companion_ai_beat ai_cur = {0};
 	int64_t ai_beat2_at = 0;
 	int64_t ai_end_at = 0;
-	char ai_move[12] = "";
 #endif
 	*exit_event = DESK_HUB_EVENT_BACK;
 	while (true) {
@@ -524,10 +602,10 @@ static int run_avatar_frames(lua_State *L, const char *name, int interval, bool 
 #ifdef CONFIG_HTTP_CLIENT
 			if (!*calm_mode) {
 				companion_ai_record_event("pet");
+				next_ai = k_uptime_get() + 1500;
 			}
 			ai_beat2_at = 0;
 			ai_end_at = 0;
-			ai_move[0] = '\0';
 #endif
 			next = 0;
 		}
@@ -546,10 +624,18 @@ static int run_avatar_frames(lua_State *L, const char *name, int interval, bool 
 				}
 				if (ai_cur.clip.kf_count >= 2) {
 					companion_rig_play_clip(&ai_cur.clip);
+				} else if (ai_cur.choreo[0]) {
+					uint8_t ch = companion_rig_parse_choreo(ai_cur.choreo);
+					if (ch != RIG_CHOREO_NONE) {
+						float tx = ai_cur.focus_x > 0
+								   ? (float)ai_cur.focus_x
+								   : 50.0f;
+						companion_rig_play_choreo(ch, tx, ai_cur.caption,
+									  0xFF);
+					}
 				}
-				snprintf(ai_move, sizeof(ai_move), "%s", ai_cur.move);
-				ai_beat2_at = ai_cur.next_caption[0] ? now_ms + 7000 : 0;
-				ai_end_at = now_ms + (ai_cur.next_caption[0] ? 13000 : 8000);
+				ai_beat2_at = ai_cur.next_caption[0] ? now_ms + 4600 : 0;
+				ai_end_at = now_ms + (ai_cur.next_caption[0] ? 9400 : 5200);
 			} else if (ai_beat2_at && now_ms >= ai_beat2_at) {
 				ai_beat2_at = 0;
 				const char *m2 =
@@ -560,19 +646,25 @@ static int run_avatar_frames(lua_State *L, const char *name, int interval, bool 
 				if (ret) {
 					return ret;
 				}
-				snprintf(ai_move, sizeof(ai_move), "%s",
-					 ai_cur.next_move[0] ? ai_cur.next_move : "roam");
+				if (ai_cur.next_choreo[0]) {
+					uint8_t ch = companion_rig_parse_choreo(ai_cur.next_choreo);
+					if (ch != RIG_CHOREO_NONE) {
+						float tx = ai_cur.next_x > 0 ? (float)ai_cur.next_x
+									     : 50.0f;
+						companion_rig_play_choreo(
+							ch, tx, ai_cur.next_caption, 0xFF);
+					}
+				}
 			} else if (ai_end_at && now_ms >= ai_end_at) {
 				ai_end_at = 0;
-				ai_move[0] = '\0';
 				ret = apply_avatar_pacing(L, false, NULL);
 				if (ret) {
 					return ret;
 				}
 			} else if (now_ms >= next_ai) {
-				if (companion_ai_start(name,
-						       "scene=solo;mode=lively;stage=x18..82")) {
-					next_ai = now_ms + 45000;
+				if (companion_ai_start(
+					    name, "app=solo;cue=open;mode=lively;stage=x18..76")) {
+					next_ai = now_ms + 32000;
 				}
 			}
 		}
@@ -599,15 +691,7 @@ static int run_avatar_frames(lua_State *L, const char *name, int interval, bool 
 		} else {
 			lua_gc(L, LUA_GCSTEP, 16);
 		}
-		int step_ms = interval;
-#ifdef CONFIG_HTTP_CLIENT
-		if (!strcmp(ai_move, "dash") || !strcmp(ai_move, "hop")) {
-			step_ms = MAX(60, (interval * 3) / 4);
-		} else if (!strcmp(ai_move, "sneak") || !strcmp(ai_move, "chill")) {
-			step_ms = MIN(220, (interval * 3) / 2);
-		}
-#endif
-		next = frame_start + step_ms;
+		next = frame_start + interval;
 	}
 	return 0;
 }
@@ -628,6 +712,7 @@ int script_run_avatar(const char *name, bool *calm_mode, enum desk_hub_event *ex
 		return -ENOMEM;
 	}
 	loading_avatar = false;
+	loading_module = false;
 	script_scene_reset();
 	companion_rig_reset();
 	script_report_error("");

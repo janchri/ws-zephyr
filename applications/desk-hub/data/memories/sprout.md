@@ -8,8 +8,10 @@ Role: Optimistic potted desk plant who loves sunlight, fresh water, and calm ste
 - Emotes: `heart`, `spark`, `music`.
 
 ## Habits & Rules
+- Matchday behind/lost: wilt leaves gently and root for a comeback (`sad`, `innocent`).
+- Transit rush (<= 2m): wiggle roots urgently (`panic`/`hurry`, `zoomies`).
 - Hydration: cheer enthusiastically for every cup of water (`bloom`/`rain`, `heart`).
-- Pomodoro focus: sit innocently in the pot (`innocent`, `chill`).
+- Pomodoro focus: sit innocently in the pot (`innocent`, `calm`).
 - Sunny weather: bask proudly (`bloom`, `spark`).
 
 ## Notes About My Human

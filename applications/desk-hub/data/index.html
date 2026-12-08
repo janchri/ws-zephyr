@@ -230,7 +230,7 @@
   </div>
 
   <div id="studio-apps" class="layout">
-    <aside class="panel"><h2>Your apps</h2><div id="library" class="library"></div><footer>8 app slots · 16 KiB per app<br>Saved on your hub.</footer></aside>
+    <aside class="panel"><h2>Your apps</h2><div id="library" class="library"></div><footer>8 app slots · 32 KiB per app<br>Saved on your hub.</footer></aside>
     <div class="panel">
       <div class="toolbar">
         <div class="grow"><label for="name">App name</label><input id="name" maxlength="39" placeholder="My new app"></div>
@@ -265,7 +265,7 @@ hub.width / hub.height → display dimensions</pre><p>Maximum 80 widgets, one gr
     </div>
     <div class="toolbar" style="margin:.2rem 0 .3rem;align-items:baseline">
       <label for="comp-source" class="grow" style="margin:0">Companion Lua source</label>
-      <small id="comp-bytes" style="font-variant-numeric:tabular-nums">0 / 16,384 B</small>
+      <small id="comp-bytes" style="font-variant-numeric:tabular-nums">0 / 32,768 B</small>
     </div>
     <textarea id="comp-source" wrap="off" spellcheck="false" style="min-height:360px"></textarea>
     <div class="actions">
@@ -321,8 +321,8 @@ async function saveMemory(andTest=false){
     memMsg(`Saved ${name}.md. Asking companion AI…`);
     const r=JSON.parse(await api('/api/ai/test',{method:'POST'}));
     if(r.ok){
-      const b1=[r.act||r.mood,r.move,r.x?`x=${r.x}`:'',r.emote&&r.emote!=='none'?r.emote:''].filter(Boolean).join(' · ');
-      const b2=[r.next_act||r.next_mood,r.next_move,r.next_x?`x=${r.next_x}`:'',r.next_emote&&r.next_emote!=='none'?r.next_emote:''].filter(Boolean).join(' · ');
+      const b1=[r.act||r.mood,r.choreo||r.move,r.target&&r.target!=='center'?'@'+r.target:'',r.x?`x=${r.x}`:'',r.emote&&r.emote!=='none'?r.emote:''].filter(Boolean).join(' · ');
+      const b2=[r.next_act||r.next_mood,r.next_choreo||r.next_move,r.next_target&&r.next_target!=='center'?'@'+r.next_target:'',r.next_x?`x=${r.next_x}`:'',r.next_emote&&r.next_emote!=='none'?r.next_emote:''].filter(Boolean).join(' · ');
       const dr=r.bond!=null?` (bond ${r.bond} · energy ${r.energy} · curiosity ${r.curiosity})`:'';
       memMsg(`${fmtPet(r.companion||name)} [${b1}]: "${r.caption}"${r.next_caption?` → [${b2}]: "${r.next_caption}"`:''}${dr}`);
     }else memMsg(r.error||'AI test failed.',true);
@@ -344,7 +344,7 @@ async function refresh(){apps=JSON.parse(await api('/api/apps'));const library=$
 function setSource(source){const lines=source.split('\n');$('name').value=lines[0].startsWith('-- Name: ')?lines.shift().slice(9):'My App';$('source').value=lines.join('\n')}
 async function select(slot){if(dirty&&!confirm('Discard unsaved changes?'))return;try{const clock=templates.find(template=>template.name==='Desk Clock');const source=apps[slot].used?await api(`/api/apps/${slot}`):clock?await api(`/api/templates/${clock.file}`):emptyTemplate;selected=slot;setSource(source);dirty=false;await refresh();message(apps[slot].used?'Ready to edit.':'Empty slot. Save to create your app.')}catch(error){message(error.message,true)}}
 function source(){const name=$('name').value.trim()||'My App';if(!/^[\x20-\x7e]+$/.test(name)||/["\\]/.test(name))throw new Error('Use a simple app name without quotes or backslashes.');return `-- Name: ${name}\n${$('source').value}`}
-async function save(run=false){try{const value=source();if(new TextEncoder().encode(value).length>16384)throw new Error('App exceeds the 16384-byte limit.');await api(`/api/apps/${selected}`,{method:'PUT',body:value});dirty=false;await refresh();if(run)await api(`/api/run/${selected}`,{method:'POST'});message(run?'Saved. Running on the device. Hold L+R to return to Apps.':'Saved on your hub.')}catch(error){message(error.message,true)}}
+async function save(run=false){try{const value=source();if(new TextEncoder().encode(value).length>32768)throw new Error('App exceeds the 32768-byte limit.');await api(`/api/apps/${selected}`,{method:'PUT',body:value});dirty=false;await refresh();if(run)await api(`/api/run/${selected}`,{method:'POST'});message(run?'Saved. Running on the device. Hold L+R to return to Apps.':'Saved on your hub.')}catch(error){message(error.message,true)}}
 $('save').onclick=()=>save();$('run').onclick=()=>save(true);
 $('delete').onclick=async()=>{if(!confirm('Delete this saved app? Download a copy first if you want to keep it.'))return;try{await api(`/api/apps/${selected}`,{method:'DELETE'});dirty=false;await refresh();await select(selected);message('App deleted.')}catch(error){message(error.message,true)}};
 $('download').onclick=()=>{try{const url=URL.createObjectURL(new Blob([source()],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=`desk-hub-${selected+1}.lua`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(error){message(error.message,true)}};
@@ -455,11 +455,10 @@ $('ai-test').onclick=async()=>{
   try{
     const r=JSON.parse(await api('/api/ai/test',{method:'POST'}));
     if(r.ok){
-      const b1=[r.act||r.mood,r.move,r.x?`x=${r.x}`:'',r.emote&&r.emote!=='none'?r.emote:''].filter(Boolean).join(' · ');
-      const b2=[r.next_act||r.next_mood,r.next_move,r.next_x?`x=${r.next_x}`:'',r.next_emote&&r.next_emote!=='none'?r.next_emote:''].filter(Boolean).join(' · ');
-      const kf=r.kf_count?` · ${r.kf_count}kf`:'';
+      const b1=[r.act||r.mood,r.choreo||r.move,r.target&&r.target!=='center'?'@'+r.target:'',r.x?`x=${r.x}`:'',r.emote&&r.emote!=='none'?r.emote:''].filter(Boolean).join(' · ');
+      const b2=[r.next_act||r.next_mood,r.next_choreo||r.next_move,r.next_target&&r.next_target!=='center'?'@'+r.next_target:'',r.next_x?`x=${r.next_x}`:'',r.next_emote&&r.next_emote!=='none'?r.next_emote:''].filter(Boolean).join(' · ');
       const dr=r.bond!=null?` (bond ${r.bond} · energy ${r.energy} · curiosity ${r.curiosity})`:'';
-      aiMsg(`${fmtPet(r.companion||'buddy')} [${b1}${kf}]: "${r.caption}"${r.next_caption?` → [${b2}]: "${r.next_caption}"`:''}${dr}`);
+      aiMsg(`${fmtPet(r.companion||'buddy')} [${b1}]: "${r.caption}"${r.next_caption?` → [${b2}]: "${r.next_caption}"`:''}${dr}`);
     }else aiMsg(r.error||'AI test failed.',true);
   }catch(e){let msg=e.message;try{msg=JSON.parse(msg).error||msg}catch{}aiMsg(msg,true)}
 };
@@ -521,392 +520,18 @@ let previousError='';setInterval(async()=>{if(firmwareBusy)return;try{const erro
 let compState={active:'',calm:false,avatars:[]}, compCache=new Map(), compLua=null, compTimer=null, compPaused=false, compPreset='clock', compLoadId=0, fengariLoad=null, compDirty=false;
 const COMP_PRESETS={
   dashboard:[['clock','Clock'],['weather','Weather'],['transit','Transit'],['match','Matchday'],['pomodoro','Pomodoro'],['hydration','Hydration'],['pet','Tap to Pet ♥']],
-  standalone:[['idle','Idle'],['cheer','Cheer'],['rain','Rain'],['hurry','Hurry'],['alert','Alert'],['sleep','Sleep']],
+  standalone:[['idle','Idle'],['cheer','Cheer'],['sad','Sad'],['worried','Worried'],['rain','Rain'],['hurry','Hurry'],['panic','Panic'],['alert','Alert'],['sleep','Sleep']],
   transit:[['all','Live ALL (MVG)'],['bus','BUS only'],['sbahn','S-Bahn only'],['soon','Approach 4m'],['run','RUN! 1m'],['now','Departing 0m'],['delay','Delay +8m'],['next','Next ->']],
   weather:[['rain','Rain 4C'],['snow','Snow -1C'],['sun','Sun 21C'],['night','Night 7C'],['pet','Tap to Pet ♥']],
-  match:[['live','Live (OpenLigaDB)'],['goal_home','Goal Home →'],['goal_away','← Goal Away'],['fin_win','Finished (Win)'],['fin_loss','Finished (Loss)'],['next_up','Next Match']],
+  match:[['live','Live (OpenLigaDB)'],['goal_home','Goal Home →'],['goal_away','← Goal Away'],['behind','Fav Behind'],['fin_win','Finished (Win)'],['fin_loss','Finished (Loss)'],['next_up','Next Match']],
   clock:[['day','Day'],['chime','Hourly Chime!'],['night','Night'],['pet','Tap to Pet ♥']],
   pomodoro:[['focus','Focus'],['break','BREAK TIME!!']],
   hydration:[['calm','Calm Wait'],['due','Time to Drink!'],['sip','Drink & Cheer ♥']],
 };
-const COMP_HELPERS=`
-local sin,cos,pi=math.sin,math.cos,math.pi
-local function round(n) return math.floor(n+0.5) end
-local function makeGrid(gy)
-  local cols,scale=100,4; local rows=gy and math.min(52,(hub.height-gy-18)//scale) or math.min(60,hub.height//scale); local g={}
-  for i=1,rows do g[i]=string.rep("0",cols) end
-  local function span(y,a,b,ink) y,a,b=round(y),math.max(1,round(a)),math.min(cols,round(b or a))
-    if g[y] and a<=b then g[y]=g[y]:sub(1,a-1)..string.rep(ink or "1",b-a+1)..g[y]:sub(b+1) end end
-  local function oval(cx,cy,rx,ry,ink) for y=math.ceil(cy-ry),math.floor(cy+ry) do
-    local dx=rx*math.sqrt(math.max(0,1-((y-cy)/ry)^2)); span(y,cx-dx,cx+dx,ink) end end
-  local function seg(x1,y1,x2,y2,ink) local n=math.max(math.abs(x2-x1),math.abs(y2-y1),1)
-    for i=0,n do local u=i/n; span(y1+(y2-y1)*u,x1+(x2-x1)*u,x1+(x2-x1)*u,ink) end end
-  local function moon(cx,cy,r)
-    local c=hub.clock(); local y,mo,d=c.year,c.month,c.day; if mo<=2 then y,mo=y-1,mo+12 end
-    local days=365*y+y//4-y//100+y//400+(153*mo-457)//5+d-719469
-    local p=((days*1440+c.hour*60+c.minute-15786374)/42524.05)%1; local cs=cos(p*2*pi)
-    oval(cx,cy,r,r); oval(cx,cy,r-1.2,r-1.2,"0")
-    for yy=math.ceil(cy-r),math.floor(cy+r) do local w=math.sqrt(math.max(0,r*r-(yy-cy)^2))
-      if p<0.5 then span(yy,cx-w,cx+cs*w) else span(yy,cx-cs*w,cx+w) end end
-  end
-  return g,cols,rows,scale,span,oval,seg,moon
-end`;
-const COMP_SCENES={
-  transit:COMP_HELPERS+`
-local pet=hub.avatar.load(); local t,cycleAge,simMode=0,0,nil
-local function curDep()
-  if simMode=="soon" then return {kind="SBAHN",tag="S8",dest="Flughafen",mins=4,delay=0,rt="LIVE"}
-  elseif simMode=="run" then return {kind="BUS",tag="53",dest="Aidenbachstr.",mins=1,delay=0,rt="LIVE"}
-  elseif simMode=="now" then return {kind="SBAHN",tag="S8",dest="Flughafen",mins=0,delay=0,rt="LIVE"}
-  elseif simMode=="delay" then return {kind="BUS",tag="153",dest="Odeonsplatz",mins=7,delay=8,rt="LIVE"} end
-  return LIVE_TRANSIT[TRANSIT_IDX]
-end
-local function vehX(m) return m==0 and (72+(t*2)%28) or m<=2 and (72+(t%2)) or m<=5 and (14+(5-m)*10+(t%6)) or (4+(t//3)%14) end
-local function syncTransitMood()
-  local d=curDep()
-  if not d then pet.set_mood("idle","Checking MVG..."); return end
-  if d.mins==0 then pet.set_mood("alert",d.tag.." departing!!")
-  elseif d.mins<=2 then pet.set_mood("alert","RUN!! "..d.tag.." "..d.mins.."m!!")
-  elseif d.mins<=5 then pet.set_mood("hurry","Keys! "..d.tag.." "..d.mins.."m!")
-  elseif d.delay>=5 then pet.set_mood("rain","MVG +"..d.delay.."m delay!")
-  else pet.set_mood("idle","Waiting for "..d.tag.."...") end
-end
-syncTransitMood()
-return {interval=pet.interval or 100,
-  set_mood=function(m,txt) if m=="calm" or m=="lively" then pet.set_mood(m,txt); return end
-    if m=="soon" or m=="run" or m=="now" or m=="delay" then simMode=m
-    elseif m=="next" and #LIVE_TRANSIT>0 then simMode=nil; TRANSIT_IDX=TRANSIT_IDX%#LIVE_TRANSIT+1; cycleAge=0
-    else simMode=nil end
-    syncTransitMood() end,
-  render=function(e) t=t+1; cycleAge=cycleAge+1
-    if not simMode and #LIVE_TRANSIT>1 and cycleAge>=50 then cycleAge=0; TRANSIT_IDX=TRANSIT_IDX%#LIVE_TRANSIT+1; syncTransitMood() end
-    local d=curDep(); local m=d and d.mins or 9; local delayed=d and d.delay and d.delay>=5; local vx=vehX(m)
-    local isBus=not (d and d.kind=="SBAHN"); local ax=isBus and (vx+8) or nil
-    local fx=isBus and (m<=2 and 48 or 74) or m==0 and math.min(68,vx-8) or m<=2 and 54 or delayed and 68 or nil
-    pet.step(e,{embedded=true,no_props=true,ambient=(m>5 and not delayed),focus_x=fx,avoid_x=ax})
-    local g,cols,rows,scale,span,oval=makeGrid(96); local ground=rows-2
-    local function rect(x1,y1,x2,y2,ink) for y=round(y1),round(y2) do span(y,x1,x2,ink) end end
-    span(ground,1,cols); rect(92,ground-15,93,ground-1); oval(92.5,ground-19,4,4); oval(92.5,ground-19,2.6,2.6,"0")
-    rect(91,ground-21,91,ground-17); rect(94,ground-21,94,ground-17); span(ground-19,91,94)
-    if delayed then oval(86,6,3.5,2.2); oval(91,6,3.5,2.2); if t%4<2 then span(10,88); span(12,91) end end
-    local isS=d and d.kind=="SBAHN"
-    if isS then span(1,1,cols); rect(vx+6,2,vx+8,2); rect(vx,3,vx+20,7); for j=2,16,4 do rect(vx+j,4,vx+j+2,5,"0") end
-    else rect(vx,ground-7,vx+15,ground-2); for j=2,11,3 do rect(vx+j,ground-6,vx+j+1,ground-4,"0") end; oval(vx+3,ground-1,1.3,1.3); oval(vx+12,ground-1,1.3,1.3) end
-    local vy,vw=isS and 5 or (ground-4),isS and 21 or 16
-    if m<=2 and t%4<2 then span(vy,vx+vw,vx+vw+1) elseif m==0 then span(vy,vx-3,vx-2); span(vy-1,vx-5,vx-4) end
-    pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true,no_props=true})
-    local w={{type="grid",x=0,y=96,cols=cols,rows=rows,scale=scale,cells=table.concat(g)},{type="rect",x=8,y=93,width=hub.width-16,height=1},
-      {type="rect",x=hub.width-66,y=6,width=58,height=18},{type="rect",x=hub.width-65,y=7,width=56,height=16,inverse=1},{text=TRANSIT_FLT or "ALL",x=hub.width-66,y=7,width=58,align="center"},
-      {text=pet.caption(),x=8,y=hub.height-16,width=hub.width-16,align="center"}}
-    if d then
-      local dest=#d.dest>13 and (d.dest:sub(1,12)..".") or d.dest
-      w[#w+1]={type="rect",x=10,y=8,width=74,height=34}; w[#w+1]={type="rect",x=12,y=10,width=70,height=30,inverse=1}; w[#w+1]={text=d.tag,x=10,y=13,width=74,scale=3,align="center"}
-      local sm=m==0 or m>99
-      w[#w+1]={text=dest,x=90,y=14,scale=2,width=142}; w[#w+1]={text=m==0 and "NOW" or (m.."m"),x=232,y=sm and 13 or 4,width=100,scale=sm and 3 or 4,align="right"}
-      w[#w+1]={text=(d.rt or "LIVE")..(d.delay>0 and (" +"..d.delay.."m") or ""),x=10,y=50,scale=2,width=165}
-      if #LIVE_TRANSIT>1 then local nd=LIVE_TRANSIT[TRANSIT_IDX%#LIVE_TRANSIT+1]; w[#w+1]={text="Next: "..nd.tag.." "..nd.mins.."m",x=176,y=52,width=216,align="right"} end
-      w[#w+1]={text=TRANSIT_STOP or "DONNERSBERGERBR.",x=10,y=74,width=380}
-    else w[#w+1]={text=TRANSIT_STOP or "DONNERSBERGERBR.",x=10,y=12,scale=3}; w[#w+1]={text="Loading MVG...",x=10,y=50,scale=2} end
-    return w
-  end}`,
-  weather:COMP_HELPERS+`
-local pet=hub.avatar.load(); local wx,t,pt="rain",0,0
-local HEART={"01010","11111","11111","01110","00100"}
-return {interval=pet.interval or 100,
-  set_mood=function(m,txt) if m=="calm" or m=="lively" then pet.set_mood(m,txt); return end
-    if m=="pet" then pt=18; pet.set_mood("cheer","<3 Cozy weather!"); return end
-    wx=m or "rain"; pet.set_mood(wx=="rain" and "rain" or wx=="snow" and "cheer" or wx=="night" and "sleep" or "idle") end,
-  render=function(e) t=t+1
-    if pt>0 then pt=pt-1; if pt==0 then pet.set_mood(wx=="rain" and "rain" or wx=="snow" and "cheer" or wx=="night" and "sleep" or "idle") end end
-    pet.step(e,{embedded=true,ambient=(pt==0 and (wx=="night" or wx=="sun")),focus_x=(wx=="snow" or wx=="night") and 70 or nil})
-    local g,cols,rows,scale,span,oval,seg=makeGrid(96); local ground=rows-2; local px=91
-    if wx=="rain" then
-      for _,cx in ipairs({26,78}) do local ox=cx+sin(t*.04+cx)*3; oval(ox-5,8,5,2.8); oval(ox+5,8,5,2.8); oval(ox,6,6,3.4) end
-      for i=1,12 do local rx=(i*19+t*2)%90+5; local ry=12+(t*2+i*7)%math.max(1,ground-14); seg(rx,ry,rx-1,ry+2) end
-      span(ground,1,cols); local rp=2+(t%6); span(ground+1,px-rp,px+rp)
-    elseif wx=="snow" then
-      for i=1,14 do local sx=(i*17+round(sin(t*.08+i)*4))%92+4; span(4+(t+i*5)%math.max(1,ground-6),sx,sx) end
-      oval(px,ground-4,4.2,3.5); oval(px,ground-4,2.8,2.2,"0"); oval(px,ground-10,3,2.5); oval(px,ground-10,1.8,1.4,"0"); span(ground-13,px-3,px+3); span(ground,1,cols)
-    elseif wx=="sun" then
-      oval(84,8,4.8,4.8); for i=0,7 do local a2=i*pi/4+t*.05; seg(84+cos(a2)*6.5,8+sin(a2)*6.5,84+cos(a2)*9,8+sin(a2)*9) end; span(ground,1,cols)
-    else
-      oval(85,8,4.5,4.5); oval(87.2,7,4,4,"0"); for i=1,5 do if (t+i*3)%8<5 then span(4+(i*3)%10,18+i*13,18+i*13) end end; span(ground,1,cols)
-    end
-    pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true})
-    if pt>0 then local ax=(pet.anchor and pet.anchor().x) or 50; local py,hx=math.max(2,round(ground-24-(18-pt)*.5)),round(ax-2+sin(pt*.5)*3)
-      for i,l in ipairs(HEART) do for j=1,#l do if l:sub(j,j)=="1" then span(py+i-1,hx+j-1,hx+j-1) end end end end
-    local tp=wx=="rain" and "4C" or wx=="snow" and "-1C" or wx=="sun" and "21C" or "7C"
-    local lb=wx=="rain" and "RAIN" or wx=="snow" and "SNOW" or wx=="sun" and "SUNNY" or "NIGHT"
-    local w={{type="grid",x=0,y=96,cols=cols,rows=rows,scale=scale,cells=table.concat(g)},{type="rect",x=8,y=93,width=hub.width-16,height=1},
-      {text=tp,x=10,y=4,scale=4},{text=lb,x=122,y=6,scale=3},{text=(CFG_CITY or "MUNICH"):upper(),x=122,y=32},{type="rect",x=10,y=50,width=hub.width-20,height=1},
-      {text=pet.caption(),x=8,y=hub.height-16,width=hub.width-16,align="center"}}
-    for i,f in ipairs(LIVE_WX.cols) do local bx=10+(i-1)*130; if i>1 then w[#w+1]={type="rect",x=bx-6,y=55,width=1,height=32} end
-      w[#w+1]={text=f[1],x=bx,y=54}; w[#w+1]={text=f[2],x=bx,y=70,scale=2} end
-    return w
-  end}`,
-  match:COMP_HELPERS+`
-local pet=hub.avatar.load(); local st,t,gf,shotX="live",0,0,50
-local function startShot() shotX=math.max(32,math.min(68,(pet.anchor and pet.anchor().x) or 50)); gf=0 end
-return {interval=pet.interval or 100,
-  set_mood=function(m,txt) if m=="calm" or m=="lively" then pet.set_mood(m,txt); return end
-    st=m or "live"; if st=="goal_home" or st=="goal_away" then startShot() end
-    local eff=st=="live" and LIVE_MATCH.state or st
-    local mode=(eff=="goal_home" or eff=="fin_win" or eff=="win") and "cheer" or eff=="goal_away" and "alert"
-      or (eff=="fin_loss" or eff=="behind") and "rain" or eff=="fin_draw" and "sleep" or eff=="live" and "hurry" or "idle"
-    local cap=st=="goal_home" and "GOOOAL!! Home scores!" or st=="goal_away" and "Oh no! Away scored!"
-      or st=="fin_win" and "Full time victory!!" or st=="fin_loss" and "Tough loss..." or st=="next_up" and "Kickoff 15:30 CET" or nil
-    pet.set_mood(mode,cap) end,
-  render=function(e) t=t+1
-    local activeGoal=st=="goal_home" and "right" or st=="goal_away" and "left" or nil
-    if activeGoal then gf=(gf+1)%42; if gf==0 then startShot() end end
-    local eff=st=="live" and LIVE_MATCH.state or st
-    local isFin=eff=="fin_win" or eff=="fin_loss" or eff=="fin_draw"; local isNext=eff=="next_up" or eff=="next"
-    local fx=activeGoal and (activeGoal=="right" and 84 or 16) or isFin and 50 or isNext and (50+sin(t*.05)*10) or (eff=="live" or eff=="win") and (50+sin(t*.07)*24) or 50
-    pet.step(e,{embedded=true,no_props=true,ambient=(isNext or eff=="fin_draw"),focus_x=fx})
-    local g,cols,rows,scale,span,oval=makeGrid(); local ground=rows-2; local gtop=ground-17
-    span(ground,1,cols); for x=2,cols-1,5 do span(ground+1,x,x+1) end; span(ground-1,50,51)
-    local crossed=activeGoal and gf>=14; local netHit=activeGoal and gf>=14 and gf<=26
-    local function drawGoal(side)
-      local isL=side=="left"; local hit=netHit and activeGoal==side
-      local bulge=hit and round(sin((gf-14)*1.1)*1.4) or 0; local post=isL and 11 or 89; local roof=isL and 5 or 96
-      for y=gtop+1,ground-1 do
-        local frac=(y-gtop)/17; local back=isL and math.max(1,round(5-frac*4-math.max(0,bulge))) or math.min(cols,round(96+frac*4+math.max(0,bulge)))
-        local a,b=isL and (back+1) or (post+2), isL and (post-1) or (back-1); local sh=hit and (gf%2) or 0
-        for x=a,b do if ((y-gtop+sh)%3==0 and (x+sh)%2==0) or ((x+sh)%3==0 and (y-gtop)%2==1) then span(y,x,x) end end
-        span(y,post,post+1); span(y,back,back)
-      end
-      if isL then span(gtop,roof,post+1); span(gtop+1,roof,post+1) else span(gtop,post,roof); span(gtop+1,post,roof) end
-    end
-    drawGoal("left"); drawGoal("right"); pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true,no_props=true})
-    local bx,by=50,ground-3.5
-    if activeGoal then
-      local toR=activeGoal=="right"; local lineX=toR and 89 or 12; local netX=toR and 95 or 6
-      if gf<=14 then local u=gf/14; bx=shotX+(lineX-shotX)*u; by=ground-4-sin(u*pi*.85)*14
-      elseif gf<=20 then local u=(gf-14)/6; bx=lineX+(netX-lineX)*u; by=ground-10+u*3
-      else local u=(gf-20)/22; bx=netX; by=ground-3.5-math.abs(sin(u*pi*2.2))*(1-u)*7 end
-    elseif eff=="live" or eff=="win" then bx=50+sin(t*.07)*24; by=ground-3.5-math.abs(sin(t*.25))*5
-    elseif not isFin and eff~="behind" then bx=50+sin(t*.05)*8; by=ground-3.5-math.abs(sin(t*.2))*2.5 end
-    oval(bx,by,3.3,3.3); oval(bx,by,2.1,2.1,"0"); oval(bx+sin(t*.3)*.9,by,.9,.9)
-    local sc=st=="goal_home" and "Gladbach 2:1 Away" or st=="goal_away" and "Gladbach 1:2 Away"
-      or st=="fin_win" and "Gladbach 3:1 BVB" or st=="fin_loss" and "Gladbach 0:2 BVB" or st=="next_up" and "Gladbach -:- Bayern" or LIVE_MATCH.score
-    local sub=st=="goal_home" and "GOAL HOME! ~68'" or st=="goal_away" and "GOAL AWAY! ~74'"
-      or (st=="fin_win" or st=="fin_loss") and "FINAL" or st=="next_up" and "12-06 15:30 CET" or LIVE_MATCH.sub
-    local w={{type="grid",x=0,y=0,cols=cols,rows=rows,scale=scale,cells=table.concat(g)},
-      {text=sc,x=0,y=6,width=hub.width,align="center",scale=2},{text=sub,x=0,y=28,width=hub.width,align="center"},
-      {text=pet.caption(),x=8,y=hub.height-16,width=hub.width-16,align="center"}}
-    if crossed and (gf%6<4) then local gxPx=activeGoal=="left" and 4 or (hub.width-68); local gyPx=gtop*scale-20
-      w[#w+1]={type="rect",x=gxPx,y=gyPx,width=64,height=18}; w[#w+1]={text="GOAL!",x=gxPx,y=gyPx+2,width=64,align="center",inverse=1} end
-    return w
-  end}`,
-  clock:COMP_HELPERS+`
-local pet=hub.avatar.load(); local mode,t,pt="day",0,0
-local HEART={"01010","11111","11111","01110","00100"}
-return {interval=pet.interval or 100,
-  set_mood=function(m,txt) if m=="calm" or m=="lively" then pet.set_mood(m,txt); return end
-    if m=="pet" then pt=18; pet.set_mood("cheer","<3 Happy buddy!"); return end
-    mode=m or "day"; local nm=pet.nocturnal and "chase" or "sleep"; pet.set_mood(mode=="night" and nm or mode=="chime" and "alert" or "idle") end,
-  render=function(e) t=t+1
-    if pt>0 then pt=pt-1; if pt==0 then pet.set_mood(mode=="night" and (pet.nocturnal and "chase" or "sleep") or "idle") end end
-    pet.step(e,{embedded=true,ambient=(pt==0),focus_x=(mode=="night" and not pet.nocturnal) and 64 or nil,avoid_x=92}); local now=hub.clock()
-    local g,cols,rows,scale,span,oval,_,moon=makeGrid(); local ground=rows-2
-    if mode=="night" then moon(91,6,5)
-    else oval(91,6,3.8,3.8); for i=0,7 do local a=i*pi/4+t*.04; span(6+sin(a)*5.6,91+cos(a)*5.6,91+cos(a)*5.6) end end
-    local lx=93; span(ground-1,lx-3,lx+3); span(ground-2,lx-2,lx+2); for y=ground-11,ground-3 do span(y,lx+1,lx+1) end
-    span(ground-13,lx-4,lx); span(ground-12,lx-5,lx-1); span(ground-11,lx-6,lx-1); span(ground-10,lx-6,lx-2)
-    span(ground,1,cols); pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true})
-    if pt>0 then local ax=(pet.anchor and pet.anchor().x) or 50; local py,hx=math.max(13,round(ground-26-(18-pt)*.7)),round(ax-2+sin(pt*.5)*3)
-      for i,l in ipairs(HEART) do for j=1,#l do if l:sub(j,j)=="1" then span(py+i-1,hx+j-1,hx+j-1) end end end end
-    local hh=mode=="night" and "23:15" or mode=="chime" and "19:00" or string.format("%02d:%02d",(now.hour+1)%24,now.minute)
-    return {{type="grid",x=0,y=0,cols=cols,rows=rows,scale=scale,cells=table.concat(g)},
-      {text=hh,x=14,y=6,scale=3},{text=now.date.." "..(CFG_TZ or "CET"),x=16,y=34},{text=pet.caption(),x=8,y=hub.height-16,width=hub.width-16,align="center"}}
-  end}`,
-  pomodoro:COMP_HELPERS+`
-local pet=hub.avatar.load(); local ph,t="focus",0
-return {interval=pet.interval or 100,
-  set_mood=function(m,txt) if m=="calm" or m=="lively" then pet.set_mood(m,txt); return end
-    ph=m or "focus"; pet.set_mood(ph=="break" and "alert" or "calm", ph=="break" and "BREAK TIME!! Stretch!" or "Quiet focus buddy...") end,
-  render=function(e) t=t+1; pet.step(e,{embedded=true,ambient=(ph=="focus"),focus_x=(ph=="focus") and 68 or nil})
-    local g,cols,rows,scale,span=makeGrid(); local ground=rows-3
-    local pct=ph=="break" and 1 or (0.35+((t*.002)%0.65)); span(ground,1,cols); span(ground+1,1,math.max(1,round(cols*pct)))
-    local hx,hbot=92,ground-1; local htop,hmid=hbot-16,hbot-8
-    span(htop,hx-5,hx+5); span(htop+1,hx-4,hx+4); span(hbot,hx-5,hx+5); span(hbot-1,hx-4,hx+4)
-    local tf,bf=round((1-pct)*6),round(pct*6)
-    for i=1,6 do local w=4-math.floor(i*.55)
-      span(htop+1+i,hx-w,hx-w); span(htop+1+i,hx+w,hx+w); if i>(6-tf) and w>1 then span(htop+1+i,hx-w+1,hx+w-1) end
-      span(hbot-1-i,hx-w,hx-w); span(hbot-1-i,hx+w,hx+w); if i<=bf and w>1 then span(hbot-1-i,hx-w+1,hx+w-1) end
-    end
-    span(hmid,hx-1,hx+1); if ph~="break" then span(hmid+1+(t%5),hx,hx) end
-    pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true})
-    return {{type="grid",x=0,y=0,cols=cols,rows=rows,scale=scale,cells=table.concat(g)},
-      {text=ph=="break" and "00:00" or string.format("%02d:%02d",math.max(0,(CFG_FOCUS or 25)-1),59-((t//10)%60)),x=14,y=8,scale=3},
-      {text=ph=="break" and "BREAK!" or "FOCUS",x=14,y=36},{text=pet.caption(),x=8,y=hub.height-16,width=hub.width-16,align="center"}}
-  end}`,
-  hydration:COMP_HELPERS+`
-local pet=hub.avatar.load(); local st,t,sip,cups="calm",0,0,2
-local HEART={"01010","11111","11111","01110","00100"}
-return {interval=pet.interval or 100,
-  set_mood=function(m,txt) if m=="calm" or m=="lively" then pet.set_mood(m,txt); return end
-    if m=="sip" then cups=cups+1; sip=22; st="calm"; pet.set_mood("cheer","Hydrated! ("..cups.." cups)"); return end
-    st=m or "calm"; pet.set_mood(st=="due" and "alert" or "calm", st=="due" and "Drink water & stretch!" or "Stay hydrated...") end,
-  render=function(e) t=t+1
-    if sip>0 then sip=sip-1; if sip==0 then pet.set_mood("calm","Stay hydrated...") end end
-    local due=st=="due" and sip==0; pet.step(e,{embedded=true,ambient=(not due and sip==0),focus_x=(due or sip>0) and 72 or 66})
-    local g,cols,rows,scale,span=makeGrid(); local ground=rows-2; span(ground,1,cols)
-    local gx,gbot,gh=92,ground-1,15; local gtop=gbot-gh; local fill=round((sip>0 and (1-sip/22) or due and 0 or 0.65)*(gh-3))
-    for dy=0,gh do local y=gtop+dy; local h=4.6-(dy/gh)*1.1; local l,r=round(gx-h),round(gx+h)
-      if dy>=gh-1 then span(y,l,r) else span(y,l,l); span(y,r,r); local fb=gh-1-dy; if fb<=fill and fb>=1 then span(y,l+1,r-1) end end end
-    pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true})
-    if sip>0 then local ax=(pet.anchor and pet.anchor().x) or 50; local py,hx=math.max(13,round(ground-26-(22-sip)*.6)),round(ax-2+sin(sip*.5)*3)
-      for i,l in ipairs(HEART) do for j=1,#l do if l:sub(j,j)=="1" then span(py+i-1,hx+j-1,hx+j-1) end end end end
-    return {{type="grid",x=0,y=0,cols=cols,rows=rows,scale=scale,cells=table.concat(g)},
-      {text=due and "DRINK & STRETCH!" or string.format("NEXT SIP  %02d:00",CFG_HYDR or 45),x=10,y=6,scale=2,width=320},
-      {text=cups.." cups today | Select to sip",x=10,y=28,width=320},{text=pet.caption(),x=8,y=hub.height-16,width=hub.width-16,align="center"}}
-  end}`,
-  dashboard:COMP_HELPERS+`
-local pet=hub.avatar.load(); local pages={"clock","weather","transit","match","pomodoro","hydration"}; local pi2,t,pt,hold=1,0,0,0
-local HEART={"01010","11111","11111","01110","00100"}
-local function vehX(m) return m==0 and (72+(t*2)%28) or m<=2 and (72+(t%2)) or m<=5 and (14+(5-m)*10+(t%6)) or (4+(t//3)%14) end
-local function sync()
-  local pg=pages[pi2]
-  if pt>0 then pet.set_mood("cheer","<3 Happy buddy!"); return end
-  if pg=="transit" then local d=LIVE_TRANSIT[1]; local m=d and d.mins or 9
-    if not d then pet.set_mood("idle","Checking MVG...")
-    elseif m==0 then pet.set_mood("alert",d.tag.." departing!!")
-    elseif m<=2 then pet.set_mood("alert","RUN!! "..d.tag.." "..m.."m!!")
-    elseif m<=5 then pet.set_mood("hurry","Keys! "..d.tag.." "..m.."m!")
-    elseif d.delay>=5 then pet.set_mood("rain","MVG +"..d.delay.."m delay!")
-    else pet.set_mood("idle","Waiting for "..d.tag.."...") end
-  elseif pg=="match" then pet.set_mood(LIVE_MATCH.state=="win" and "cheer" or LIVE_MATCH.state=="live" and "hurry" or "idle")
-  elseif pg=="pomodoro" then pet.set_mood("calm","Quiet focus...")
-  elseif pg=="hydration" then pet.set_mood("calm","Stay hydrated...")
-  else pet.set_mood("idle") end
-end; sync()
-return {interval=pet.interval or 100,
-  set_mood=function(m,txt) if m=="calm" or m=="lively" then pet.set_mood(m,txt); return end
-    if m=="pet" then pt=18; sync(); return end
-    for i,p in ipairs(pages) do if p==m then pi2=i; hold=200; sync(); return end end end,
-  render=function(e) t=t+1
-    if pt>0 then pt=pt-1; if pt==0 then sync() end end
-    if hold>0 then hold=hold-1 elseif t%80==0 then pi2=pi2%#pages+1; sync() end
-    local pg=pages[pi2]; local noP=(pg=="match" or pg=="transit"); local d=LIVE_TRANSIT[1]; local m=d and d.mins or 9; local vx=vehX(m)
-    local isBus=pg=="transit" and not (d and d.kind=="SBAHN"); local ax=isBus and (vx+8) or (pg~="match" and pg~="transit" and 92 or nil)
-    local fx=isBus and (m<=2 and 48 or 74) or pg=="transit" and (m==0 and math.min(68,vx-8) or m<=2 and 54 or nil)
-      or pg=="match" and (50+sin(t*.07)*20) or pg=="pomodoro" and 64 or pg=="hydration" and 64 or nil
-    pet.step(e,{embedded=true,no_props=noP,ambient=(pg=="clock" or pg=="pomodoro" or pg=="hydration") and pt==0,focus_x=fx,avoid_x=ax})
-    local g,cols,rows,scale,span,oval,_,moon=makeGrid(96); local ground=rows-2; span(ground,1,cols)
-    local function rect(x1,y1,x2,y2,ink) for y=round(y1),round(y2) do span(y,x1,x2,ink) end end
-    local pill="CLOCK"; local w={{type="grid",x=0,y=96,cols=cols,rows=rows,scale=scale,cells=""},{type="rect",x=8,y=93,width=hub.width-16,height=1}}
-    if pg=="clock" then local now=hub.clock(); local hh=(now.hour+1)%24; if hh>=22 or hh<6 then moon(91,6,5) else oval(91,6,3.8,3.8) end; span(ground-1,90,96); rect(94,ground-11,94,ground-2); rect(88,ground-12,92,ground-10)
-      w[#w+1]={text=string.format("%02d:%02d",(now.hour+1)%24,now.minute),x=10,y=8,scale=4}; w[#w+1]={text=now.date.." "..(CFG_TZ or "CET"),x=12,y=58,scale=2}
-    elseif pg=="weather" then pill="WX"; local ox=74+sin(t*.03)*4; oval(ox-6,9,6,3); oval(ox+6,9,6,3); oval(ox,6,7,3.8)
-      w[#w+1]={text=LIVE_WX.temp,x=10,y=4,scale=4}; w[#w+1]={text=LIVE_WX.label,x=122,y=6,scale=3}; w[#w+1]={text=(CFG_CITY or "MUNICH"):upper(),x=122,y=32}
-      w[#w+1]={type="rect",x=10,y=50,width=hub.width-20,height=1}
-      for i,f in ipairs(LIVE_WX.cols) do local bx=10+(i-1)*130; if i>1 then w[#w+1]={type="rect",x=bx-6,y=55,width=1,height=32} end
-        w[#w+1]={text=f[1],x=bx,y=54}; w[#w+1]={text=f[2],x=bx,y=70,scale=2} end
-    elseif pg=="transit" then pill="ALL"
-      rect(92,ground-15,93,ground-1); oval(92.5,ground-19,4,4); oval(92.5,ground-19,2.6,2.6,"0"); rect(91,ground-21,91,ground-17); rect(94,ground-21,94,ground-17); span(ground-19,91,94)
-      if d and d.kind=="SBAHN" then span(1,1,cols); rect(vx+6,2,vx+8,2); rect(vx,3,vx+20,7); for j=2,16,4 do rect(vx+j,4,vx+j+2,5,"0") end
-      else rect(vx,ground-7,vx+15,ground-2); for j=2,11,3 do rect(vx+j,ground-6,vx+j+1,ground-4,"0") end; oval(vx+3,ground-1,1.3,1.3); oval(vx+12,ground-1,1.3,1.3) end
-      if d then local dest=#d.dest>13 and (d.dest:sub(1,12)..".") or d.dest
-        w[#w+1]={type="rect",x=10,y=8,width=74,height=34}; w[#w+1]={type="rect",x=12,y=10,width=70,height=30,inverse=1}; w[#w+1]={text=d.tag,x=10,y=13,width=74,scale=3,align="center"}
-        local sm=m==0 or m>99
-        w[#w+1]={text=dest,x=90,y=14,scale=2,width=142}; w[#w+1]={text=m==0 and "NOW" or (m.."m"),x=232,y=sm and 13 or 4,width=100,scale=sm and 3 or 4,align="right"}
-        w[#w+1]={text=(d.rt or "LIVE")..(d.delay>0 and (" +"..d.delay.."m") or ""),x=10,y=50,scale=2}
-        if #LIVE_TRANSIT>1 then local nd=LIVE_TRANSIT[2]; w[#w+1]={text="Next: "..nd.tag.." "..nd.mins.."m",x=172,y=52,width=220,align="right"} end
-        w[#w+1]={text=TRANSIT_STOP or "DONNERSBERGERBR.",x=10,y=74}
-      else w[#w+1]={text=TRANSIT_STOP or "DONNERSBERGERBR.",x=10,y=12,scale=3}; w[#w+1]={text="Loading MVG...",x=10,y=50,scale=2} end
-    elseif pg=="match" then pill="BL1"; for x=2,cols-1,5 do span(ground+1,x,x+1) end
-      rect(5,ground-17,12,ground-16); rect(11,ground-17,12,ground); rect(89,ground-17,96,ground-16); rect(89,ground-17,90,ground)
-      local bx=50+sin(t*.07)*20; oval(bx,ground-4,3,3); oval(bx,ground-4,1.8,1.8,"0")
-      w[#w+1]={text=LIVE_MATCH.score,x=10,y=10,scale=3,width=318}; w[#w+1]={text=LIVE_MATCH.sub,x=10,y=50,scale=2}
-    elseif pg=="pomodoro" then pill="FOCUS"; local hb,ht=ground-1,ground-17; rect(87,ht,97,ht+1); rect(87,hb-1,97,hb); rect(89,ht+2,95,ht+7); rect(90,hb-6,94,hb-2)
-      w[#w+1]={text=string.format("%02d:00",CFG_FOCUS or 25),x=10,y=8,scale=4}; w[#w+1]={text="FOCUS",x=12,y=56,scale=3}; w[#w+1]={text="Select: start",x=220,y=62,width=172,align="right"}
-    else pill="SIP"; local gb=ground-1; rect(88,gb-14,88,gb-1); rect(96,gb-14,96,gb-1); span(gb,88,96); rect(89,gb-8,95,gb-1)
-      w[#w+1]={text=string.format("%02d:00",CFG_HYDR or 45),x=10,y=8,scale=4}; w[#w+1]={text="2 cups | Select to sip",x=12,y=58,scale=2} end
-    pet.draw_into(g,{cols=cols,ground=ground,no_floor=true,no_sky=true,no_props=noP})
-    if pt>0 then local ax=(pet.anchor and pet.anchor().x) or 50; local py,hx=math.max(2,round(ground-24-(18-pt)*.5)),round(ax-2+sin(pt*.5)*3)
-      for i,l in ipairs(HEART) do for j=1,#l do if l:sub(j,j)=="1" then span(py+i-1,hx+j-1,hx+j-1) end end end end
-    w[1].cells=table.concat(g); w[#w+1]={type="rect",x=hub.width-62,y=6,width=54,height=18}; w[#w+1]={type="rect",x=hub.width-61,y=7,width=52,height=16,inverse=1}; w[#w+1]={text=pill,x=hub.width-62,y=7,width=54,align="center"}
-    for i=1,#pages do local a=i==pi2; w[#w+1]={type="rect",x=hub.width-10-(#pages-i)*8,y=28,width=a and 6 or 3,height=a and 4 or 3} end
-    w[#w+1]={text=pet.caption(),x=8,y=hub.height-16,width=hub.width-16,align="center"}
-    return w
-  end}`,
-};
-const COMP_GLUE=`
-local CLK={year=2026,month=1,day=1,hour=0,minute=0,second=0,time="00:00:00",date="2026-01-01"}
-local SRC,NAMES,ACT={},{},nil
-local _G,_C,_R={},100,39
-local function _rd(n) return math.floor(n+0.5) end
-local function _ink(k) return (k==0 or k=="0") and "0" or "1" end
-local function _sp(y,a,b,k) y=_rd(y); if y<1 or y>_R then return end; a,b=_rd(a),_rd(b or a); if a>b then a,b=b,a end
-  a,b=math.max(1,a),math.min(_C,b); if a<=b then local r=_G[y]; _G[y]=r:sub(1,a-1)..string.rep(_ink(k),b-a+1)..r:sub(b+1) end end
-local function _ov(cx,cy,rx,ry,k) if rx<=0 or ry<=0 then _sp(cy,cx,cx,k); return end
-  for y=math.ceil(cy-ry),math.floor(cy+ry) do local dy=(y-cy)/ry; local dx=rx*math.sqrt(math.max(0,1-dy*dy)); _sp(y,cx-dx,cx+dx,k) end end
-local _DR={
-  begin=function(c,r) _C,_R=c or 100,r or 39; local z=string.rep("0",_C); _G={}; for i=1,_R do _G[i]=z end end,
-  load=function(g) _R=#g; _C=#(g[1] or ""); _G={}; for i=1,_R do _G[i]=g[i] end end,
-  store=function(g) for i=1,_R do g[i]=_G[i] end end,
-  span=_sp,
-  rect=function(a,b,c,d,k) a,b,c,d=_rd(a),_rd(b),_rd(c),_rd(d); if b>d then b,d=d,b end; for y=b,d do _sp(y,a,c,k) end end,
-  oval=_ov,
-  line=function(x1,y1,x2,y2,r,k) local n=math.max(1,math.ceil(math.max(math.abs(x2-x1),math.abs(y2-y1)))); r=r or 0
-    for i=0,n do local u=i/n; local px,py=x1+(x2-x1)*u,y1+(y2-y1)*u; if r>0.05 then _ov(px,py,r,r,k) else _sp(py,px,px,k) end end end,
-  tri=function(x1,y1,x2,y2,x3,y3,k) local e={{x1,y1,x2,y2},{x2,y2,x3,y3},{x3,y3,x1,y1}}
-    for y=math.floor(math.min(y1,y2,y3)),math.ceil(math.max(y1,y2,y3)) do local xs={}
-      for i=1,3 do local a,b,c,d=e[i][1],e[i][2],e[i][3],e[i][4]; if (b<=y and d>y) or (d<=y and b>y) then xs[#xs+1]=a+(c-a)*(y-b)/(d-b) end end
-      if #xs>=2 then _sp(y,math.min(xs[1],xs[2]),math.max(xs[1],xs[2]),k) end end end,
-  stamp=function(px,py,t,k) for r=1,#t do local s=t[r]; for c=1,#s do local ch=s:sub(c,c); if ch=="1" or ch=="#" then _sp(py+r-1,px+c-1,px+c-1,k) end end end end,
-  bits=function(px,py,w,h,m,k) local tot=w*h; for i=0,tot-1 do if ((m>>(tot-1-i))&1)==1 then _sp(py+i//w,px+i%w,px+i%w,k) end end end,
-  cells=function() return table.concat(_G) end,
-}
-local _RS={x=50,vx=0,lift=0,squash=1,lean=0,head=0,arm_l=0,arm_r=0,extra=0,stride=0,facing=1,face=0,frame=0,age=0,dur=48,ai=false,mood="idle",base="idle",acts={},ai_i=1,cap="Exploring desk...",pin=nil,dl=0}
-local _RG={
-  reset=function(dl) _RS.x,_RS.dl,_RS.lift,_RS.frame,_RS.age,_RS.mood,_RS.base,_RS.acts,_RS.ai_i,_RS.pin=50,dl or 0,dl or 0,0,0,"idle","idle",{},1,nil end,
-  set_acts=function(t) _RS.acts=t or {}; _RS.ai_i=1; _RS.age=0; if _RS.base=="idle" and #_RS.acts>0 then _RS.mood=_RS.acts[1] end end,
-  set_mood=function(m,t) _RS.base=(m=="lively" and "idle") or m or "idle"; _RS.mood=(_RS.base=="idle" and #_RS.acts>0) and _RS.acts[1] or _RS.base; _RS.age=0; _RS.pin=t; _RS.cap=t or "Exploring desk..." end,
-  play_clip=function() return true end,
-  step=function(P,ctx) local s=_RS; s.frame=s.frame+1; s.age=s.age+1; local t=s.frame
-    if s.base=="idle" and #s.acts>0 and s.age>=48 then s.age=0; s.ai_i=s.ai_i%#s.acts+1; s.mood=s.acts[s.ai_i] end
-    local m=s.mood
-    local tx=(ctx and ctx.focus_x) or (m=="calm" or m=="sleep") and 52 or (50+math.sin(t*0.07)*18)
-    local av=ctx and ctx.avoid_x
-    if av and tx>av-24 and tx<av+24 then tx=(av+24<=78 and (av-24<18 or 78-(av+24)>=av-24-18)) and (av+24) or math.max(18,av-24) end
-    local px=s.x; s.x=s.x+(math.max(18,math.min(80,tx))-s.x)*0.22; s.vx=s.x-px; s.stride=s.stride+math.abs(s.vx)*0.65
-    if av and s.x>av-22 and s.x<av+22 then s.x=(tx>=av and av+22<=78) and (av+22) or math.max(18,av-22) end
-    if math.abs(s.vx)>0.15 then s.facing=s.vx>0 and 1 or -1 elseif av then s.facing=av>s.x and 1 or -1 end
-    s.lift=s.dl+((m=="cheer" or m=="alert") and math.abs(math.sin(t*0.35))*5 or 0)
-    s.squash=1+math.sin(t*0.25)*(m=="alert" and 0.16 or 0.08); s.lean=math.sin(t*0.18)*0.35
-    s.head=m=="alert" and 3.5 or (m=="sleep" or m=="calm") and -1 or math.sin(t*0.2)*1.5
-    s.arm_l=m=="cheer" and math.sin(t*0.4) or m=="alert" and 0.9 or math.sin(t*0.22)*0.6
-    s.arm_r=m=="cheer" and math.cos(t*0.4) or m=="alert" and 0.9 or -math.sin(t*0.22)*0.6
-    s.extra=math.sin(t*0.3)*0.8
-    s.face=(m=="sleep" or m=="calm") and 4 or m=="cheer" and 1 or m=="alert" and 2 or m=="hurry" and 3 or m=="rain" and 5 or ((t%42>=40) and 7 or 0)
-    P=P or {}; for k,v in pairs(s) do P[k]=v end; return P end,
-  caption=function(fb) return _RS.pin or fb or _RS.cap end,
-  draw_prop=function() end,
-}
-hub={width=400,height=272,draw=_DR,rig=_RG,buttons=function() return {left=false,right=false} end,clock=function() return CLK end,
-  avatar={list=function() local o={} for i,n in ipairs(NAMES) do o[i]=n end return o end,
-    current=function() return ACT end,
-    load=function(n) local id=n or ACT; local s=SRC[id]; if not s then error("missing "..tostring(id)) end
-      local c,e=load(s,id,"t"); if not c then error(e) end return c() end}}
-APP,ERR,RES=nil,nil,nil
-LIVE_MATCH={score="Loading BL1...",sub="OpenLigaDB",state="idle"}
-LIVE_WX={temp="14C",label="CLOUDY",cols={{"AM FOG","6C"},{"NOON SUN","14C"},{"PM RN","11C"}}}
-LIVE_TRANSIT={}; TRANSIT_IDX=1; TRANSIT_FLT="ALL"; TRANSIT_STOP="DONNERSBERGERBR."
-CFG_FOCUS,CFG_HYDR,CFG_CITY,CFG_TZ=25,45,"Munich","CET"
-function SET_CFG(f,h,stop,city,tz) CFG_FOCUS=f or 25; CFG_HYDR=h or 45; TRANSIT_STOP=stop or "DONNERSBERGERBR."; CFG_CITY=city or "Munich"; CFG_TZ=tz or "CET" end
-function SET_WX(temp,label,a1,a2,b1,b2,c1,c2) LIVE_WX={temp=temp or "14C",label=label or "CLOUDY",cols={{a1 or "AM CLD",a2 or "9C"},{b1 or "NOON SUN",b2 or "15C"},{c1 or "PM RN",c2 or "11C"}}} end
-function SET_MATCH(sc,sub,st) LIVE_MATCH={score=sc,sub=sub,state=st} end
-function CLEAR_TRANSIT(flt) LIVE_TRANSIT={}; TRANSIT_IDX=1; TRANSIT_FLT=flt or "ALL" end
-function ADD_TRANSIT(kind,tag,dest,rt,mins,delay) LIVE_TRANSIT[#LIVE_TRANSIT+1]={kind=kind,tag=tag,dest=dest,rt=rt,mins=mins,delay=delay} end
-function REG(n,s) if not SRC[n] then NAMES[#NAMES+1]=n end SRC[n]=s end
-function SET_ACT(n) ACT=n end
-function SET_CLK(y,mo,d,h,mi,s,ts,ds) CLK={year=y,month=mo,day=d,hour=h,minute=mi,second=s,time=ts,date=ds} end
-function BOOT(s) ERR,APP,RES=nil,nil,nil; local c,e=load(s,"app","t"); if not c then ERR=tostring(e) return end
-  local ok,a=pcall(c); if not ok then ERR=tostring(a) return end; APP=a end
-function SET_MOOD(m) if APP and APP.set_mood then pcall(APP.set_mood,m) end end
-function TICK() RES=nil; if not APP then return end; local ok,v=pcall(APP.render,"tick"); if ok then RES=v else ERR=tostring(v) end end`;
+const COMP_GLUE=""/*__PREVIEW_SHIM__*/;
+const SCENE_CARDS={dashboard:['clock','weather','transit','matchday','pomodoro','hydration'],clock:['clock'],weather:['weather'],transit:['transit'],match:['matchday'],pomodoro:['pomodoro'],hydration:['hydration']};
+const cardCache=new Map();
+let dashboardSrc=null;
 
 function compMsg(t,err=false){$('comp-message').textContent=t;$('comp-message').classList.toggle('error',err);if($('studio-comp-msg')){$('studio-comp-msg').textContent=t;$('studio-comp-msg').classList.toggle('error',err)}}
 function stopPreview(){clearInterval(compTimer);compTimer=null}
@@ -943,7 +568,7 @@ return {name="My Companion",interval=100,step=step,draw=draw,draw_into=draw_into
   caption=function() return R.caption("Hello from hub.rig!") end,
   render=function(e) step(e); return {draw(),{text="MY COMPANION",x=8,y=2},{text=R.caption("Hello from hub.rig!"),x=120,y=2,width=hub.width-128,align="right"}} end}
 `;
-function updateCompBytes(){const n=new TextEncoder().encode($('comp-source').value).length;const el=$('comp-bytes');el.textContent=`${n.toLocaleString()} / 16,384 B`;el.classList.toggle('error',n>16384)}
+function updateCompBytes(){const n=new TextEncoder().encode($('comp-source').value).length;const el=$('comp-bytes');el.textContent=`${n.toLocaleString()} / 32,768 B`;el.classList.toggle('error',n>32768)}
 $('comp-source').addEventListener('input',()=>{compDirty=true;updateCompBytes()});
 $('comp-id').addEventListener('input',()=>{compDirty=true});
 $('comp-source').addEventListener('keydown',event=>{if(event.key==='Tab'){event.preventDefault();const i=event.target;i.setRangeText('  ',i.selectionStart,i.selectionEnd,'end');compDirty=true}});
@@ -966,48 +591,24 @@ function initCompLua(){if(compLua)return compLua;const {lua,lauxlib,lualib,to_lu
   compLua={call,tick,err};return compLua}
 
 let liveMatchCache=null, liveWxCache=null;
-async function fetchLiveWeather(){try{
+async function ensureCardModules(names){
+  if(!dashboardSrc)dashboardSrc=await api('/api/templates/companion_dashboard.lua');
+  for(const n of names){if(!cardCache.has(n))cardCache.set(n,await api(`/api/cards/${encodeURIComponent(n)}.lua`))}
+}
+async function fetchLiveWeatherRaw(){try{
   const lat=encodeURIComponent($('prof-lat').value.trim()||'48.137'),lon=encodeURIComponent($('prof-lon').value.trim()||'11.575');
   const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code&forecast_days=1&timezone=auto`);
-  const d=await r.json();const c=d.current;if(!c||c.temperature_2m==null)return liveWxCache;
-  const tag=cd=>{cd=Number(cd)||0;if((cd>=71&&cd<=77)||cd===85||cd===86)return'SN';if(cd>=95)return'STM';if((cd>=51&&cd<=67)||(cd>=80&&cd<=82))return'RN';if(cd===45||cd===48)return'FOG';return cd<=1?'SUN':'CLD'};
-  const lbl=c.is_day===0?'CLEAR':tag(c.weather_code)==='SN'?'SNOW':(tag(c.weather_code)==='RN'||tag(c.weather_code)==='STM')?'RAIN':tag(c.weather_code)==='SUN'?'SUNNY':'CLOUDY';
-  const ht=d.hourly?.temperature_2m||[],hc=d.hourly?.weather_code||[],cols=[];
-  for(const [i,name] of [[9,'AM'],[12,'NOON'],[17,'PM']])cols.push(`${name} ${tag(hc[i])}`,ht[i]!=null?`${Math.round(ht[i])}C`:'--');
-  liveWxCache={temp:`${Math.round(c.temperature_2m)}C`,label:lbl,cols};return liveWxCache}catch{return liveWxCache}}
-async function fetchLiveMatch(){const tid=Number($('prof-team').value)||87;try{const r1=await fetch('https://api.openligadb.de/getmatchdata/bl1');const d1=await r1.json();
-  let list=d1;if(d1?.[0]?.leagueSeason&&d1?.[0]?.group?.groupOrderID){const r2=await fetch(`https://api.openligadb.de/getmatchdata/bl1/${d1[0].leagueSeason}/${d1[0].group.groupOrderID}`);if(r2.ok)list=await r2.json()}
-  const norm=s=>String(s||'').replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/Ä/g,'Ae').replace(/Ö/g,'Oe').replace(/Ü/g,'Ue').replace(/ß/g,'ss');
-  const now=Date.now();
-  const isLive=m=>!m.matchIsFinished&&m.matchDateTimeUTC&&now>=Date.parse(m.matchDateTimeUTC)&&now-Date.parse(m.matchDateTimeUTC)<=150*60000;
-  const m=list.find(x=>x.team1?.teamId===tid||x.team2?.teamId===tid)||list.find(isLive)||list[0];
-  if(!m)return null;
-  const t1=norm(m.team1?.shortName||m.team1?.teamName),t2=norm(m.team2?.shortName||m.team2?.teamName);
-  const res=[...(m.matchResults||[])].sort((a,b)=>(b.resultOrderID||0)-(a.resultOrderID||0))[0];
-  const last=m.goals?.[m.goals.length-1];
-  const s1=(!m.matchIsFinished&&last?.scoreTeam1!=null)?last.scoreTeam1:res?.pointsTeam1;
-  const s2=(!m.matchIsFinished&&last?.scoreTeam2!=null)?last.scoreTeam2:res?.pointsTeam2;
-  const score=`${t1} ${s1??'-'}:${s2??'-'} ${t2}`;
-  const mins=m.matchDateTimeUTC?Math.floor((now-Date.parse(m.matchDateTimeUTC))/60000):null;
-  const live=isLive(m);
-  const dt=m.matchDateTimeUTC?new Date(m.matchDateTimeUTC):null;
-  const localKick=dt?`${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')} ${String(dt.getHours()).padStart(2,'0')}:${String(dt.getMinutes()).padStart(2,'0')} CET`:'UPCOMING';
-  const sub=m.matchIsFinished?'FINAL':live?(mins<45?`~${mins}' LIVE`:mins<60?'~HT LIVE':mins<105?`~${mins-15}' LIVE`:"~90+' LIVE"):localKick;
-  const fav=m.team1?.teamId===tid?s1:m.team2?.teamId===tid?s2:null,opp=m.team1?.teamId===tid?s2:m.team2?.teamId===tid?s1:null;
-  const state=m.matchIsFinished?(fav!=null&&opp!=null&&fav>opp?'fin_win':fav!=null&&opp!=null&&fav<opp?'fin_loss':'fin_draw'):live?(fav!=null&&opp!=null&&fav>opp?'win':fav!=null&&opp!=null&&fav<opp?'behind':'live'):'next';
-  liveMatchCache={score,sub,state};return liveMatchCache}catch{return liveMatchCache}}
-
-async function fetchLiveTransit(filter){const types=filter==='bus'?'BUS':filter==='sbahn'?'SBAHN':'BUS,SBAHN';try{
-  const r=await fetch(`https://www.mvg.de/api/bgw-pt/v3/departures?globalId=${encodeURIComponent(hubCfg.stop_id||'de:09162:8')}&limit=12&transportTypes=${types}`);
-  const list=await r.json();const now=Date.now();
-  const norm=s=>String(s||'').replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/Ä/g,'Ae').replace(/Ö/g,'Oe').replace(/Ü/g,'Ue').replace(/ß/g,'ss');
-  return list.filter(x=>!x.cancelled&&x.label&&x.destination).slice(0,8).map(x=>{
-    const kind=x.transportType==='SBAHN'?'SBAHN':'BUS';
-    const ms=(x.realtime&&x.realtimeDepartureTime)||x.plannedDepartureTime||now;
-    const mins=Math.max(0,Math.round((ms-now)/60000));
-    const delay=Number(x.delayInMinutes)||0;
-    const dest=norm(x.destination);
-    return [kind,norm(x.label),dest,x.realtime?'LIVE':'SCHED',mins,delay]})}catch{return []}}
+  if(r.ok)liveWxCache=await r.text();return liveWxCache}catch{return liveWxCache}}
+async function fetchLiveMatchRaw(){try{
+  const r1=await fetch('https://api.openligadb.de/getmatchdata/bl1');if(!r1.ok)return liveMatchCache;
+  const t1=await r1.text();let raw=t1;
+  try{const d1=JSON.parse(t1);if(d1?.[0]?.leagueSeason&&d1?.[0]?.group?.groupOrderID){
+    const r2=await fetch(`https://api.openligadb.de/getmatchdata/bl1/${d1[0].leagueSeason}/${d1[0].group.groupOrderID}`);
+    if(r2.ok)raw=await r2.text()}}catch{}
+  liveMatchCache=raw;return liveMatchCache}catch{return liveMatchCache}}
+async function fetchLiveTransitRaw(filter){const types=filter==='bus'?'BUS':filter==='sbahn'?'SBAHN':'BUS,SBAHN';try{
+  const r=await fetch(`https://www.mvg.de/api/bgw-pt/v3/departures?globalId=${encodeURIComponent(hubCfg.stop_id||'de:09162:8')}&limit=10&transportTypes=${types}`);
+  return r.ok?await r.text():null}catch{return null}}
 
 async function startPreview(overrideSrc){const id=++compLoadId;stopPreview();renderPresets();const name=$('comp-id').value.trim()||compState.active;
   if(!name){$('comp-preview-status').textContent='No companions installed in /data/avatars/.';return}
@@ -1018,21 +619,31 @@ async function startPreview(overrideSrc){const id=++compLoadId;stopPreview();ren
   $('comp-preview-status').textContent='Loading live preview…';
   if(!await ensureFengari()){if(id===compLoadId)$('comp-preview-status').textContent=`${fmtPet(name)} (${bytes} B) · Browser preview needs internet, device works offline.`;return}
   try{const vm=initCompLua();vm.call('REG',[name,src]);vm.call('SET_ACT',[name]);
-    vm.call('SET_CFG',[Number($('prof-focus').value)||25,Number($('prof-hydr').value)||45,$('prof-stop').value.trim()||hubCfg.stop_name,$('prof-city').value.trim()||'Munich',$('prof-tz').value||'CET']);
     const scene=$('comp-scene').value;
-    if(scene==='weather'||scene==='dashboard'){const lw=await fetchLiveWeather();if(id!==compLoadId)return;if(lw)vm.call('SET_WX',[lw.temp,lw.label,...lw.cols])}
-    if(scene==='match'||scene==='dashboard'){const lm=await fetchLiveMatch();if(id!==compLoadId)return;if(lm)vm.call('SET_MATCH',[lm.score,lm.sub,lm.state])}
-    if(scene==='transit'||scene==='dashboard'){const lt=await fetchLiveTransit(scene==='transit'?compPreset:'all');if(id!==compLoadId)return;const flt=scene==='transit'?(compPreset==='bus'?'BUS':compPreset==='sbahn'?'S-BAHN':'ALL'):'ALL';vm.call('CLEAR_TRANSIT',[flt]);for(const d of lt)vm.call('ADD_TRANSIT',d)}
-    vm.call('BOOT',[COMP_SCENES[scene]||src]);
+    const needed=SCENE_CARDS[scene];
+    let bootSrc=src, warmed=0;
+    if(needed){
+      await ensureCardModules(needed);if(id!==compLoadId)return;
+      for(const mod of needed)vm.call('REG_CARD',[mod,cardCache.get(mod)]);
+      vm.call('SET_CFG',[Number($('prof-focus').value)||25,Number($('prof-hydr').value)||45,$('prof-stop').value.trim()||hubCfg.stop_name||'DONNERSBERGERBR.',hubCfg.stop_id||'de:09162:8',$('prof-city').value.trim()||'Munich',$('prof-tz').value||'CET',Number($('prof-team').value)||87,needed.join(','),scene==='dashboard'?20:0]);
+      vm.call('CLEAR_FEEDS',[]);
+      if(needed.includes('weather')){const lw=await fetchLiveWeatherRaw();if(id!==compLoadId)return;if(lw){vm.call('SET_FEED',['open-meteo.com',lw]);warmed=Math.max(warmed,2)}}
+      if(needed.includes('matchday')){const lm=await fetchLiveMatchRaw();if(id!==compLoadId)return;if(lm){vm.call('SET_FEED',['openligadb.de',lm]);warmed=Math.max(warmed,4)}}
+      if(needed.includes('transit')){const lt=await fetchLiveTransitRaw(scene==='transit'?compPreset:'all');if(id!==compLoadId)return;if(lt){vm.call('SET_FEED',['mvg.de',lt]);warmed=Math.max(warmed,2)}}
+      bootSrc=dashboardSrc;
+    }
+    vm.call('BOOT',[bootSrc]);
     const e=vm.err();if(e){$('comp-preview-status').textContent='Lua error: '+e;return}
-    vm.call('SET_MOOD',[compState.calm?'calm':compPreset]);vm.tick();
+    vm.call('SET_MOOD',[compState.calm?'calm':compPreset]);
+    for(let k=0;k<warmed;k++)vm.tick();
+    vm.tick();
     if(!vm.err()){$('comp-preview-status').textContent=`Previewing ${fmtPet(name)} · 400×272 e-paper`;
       if(!compPaused)compTimer=setInterval(()=>vm.tick(),100)}}catch(e){if(id===compLoadId)$('comp-preview-status').textContent='Preview error: '+e.message}}
 
-async function openHub(){try{await loadConfig();compState=JSON.parse(await api('/api/avatars'));renderCompList();if(compState.active){$('comp-id').value=compState.active;await Promise.all([startPreview(),loadMemory(compState.active)])}}catch(e){compMsg(e.message,true)}}
-async function selectCompanion(name){if(compDirty&&!confirm('Discard unsaved companion edits in Studio?'))return;if(memDirty&&!confirm('Discard unsaved memory.md edits?'))return;try{compState=JSON.parse(await api('/api/avatars',{method:'PUT',body:`active=${encodeURIComponent(name)}`}));renderCompList();$('comp-id').value=name;compMsg(`Active companion set to ${fmtPet(name)}.`);await Promise.all([startPreview(),loadMemory(name)])}catch(e){compMsg(e.message,true)}}
+async function openHub(){try{await loadConfig();compState=JSON.parse(await api('/api/avatars'));renderCompList();if(compState.active){$('comp-id').value=compState.active;await loadMemory(compState.active);await startPreview()}}catch(e){compMsg(e.message,true)}}
+async function selectCompanion(name){if(compDirty&&!confirm('Discard unsaved companion edits in Studio?'))return;if(memDirty&&!confirm('Discard unsaved memory.md edits?'))return;try{compState=JSON.parse(await api('/api/avatars',{method:'PUT',body:`active=${encodeURIComponent(name)}`}));renderCompList();$('comp-id').value=name;compMsg(`Active companion set to ${fmtPet(name)}.`);await loadMemory(name);await startPreview()}catch(e){compMsg(e.message,true)}}
 async function saveCompanion(run=false){const id=$('comp-id').value.trim();if(!/^[A-Za-z0-9_-]{1,31}$/.test(id))return compMsg('Use a companion ID with 1–31 letters, digits, _ or -.',true);
-  const src=$('comp-source').value;const bytes=new TextEncoder().encode(src).length;if(bytes>16384)return compMsg(`Companion is ${bytes} bytes (max 16384).`,true);
+  const src=$('comp-source').value;const bytes=new TextEncoder().encode(src).length;if(bytes>32768)return compMsg(`Companion is ${bytes} bytes (max 32768).`,true);
   try{await api(`/api/avatars/${encodeURIComponent(id)}.lua`,{method:'PUT',body:src});compCache.set(id,src);compDirty=false;
     compState=JSON.parse(await api('/api/avatars',{method:'PUT',body:`active=${encodeURIComponent(id)}`}));renderCompList();
     if(run)await api('/api/run/home',{method:'POST'});

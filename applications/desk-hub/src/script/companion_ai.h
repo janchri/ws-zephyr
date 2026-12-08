@@ -9,30 +9,36 @@
 
 #include "companion_rig.h"
 
-#include <lua.h>
 #include <stdbool.h>
 #include <stddef.h>
+
+struct lua_State;
 
 /** @brief Parsed 2-beat companion AI choreography + optional skeletal keyframe clip. */
 struct companion_ai_beat {
 	char mood[12];
 	char act[16];
+	char choreo[16];
+	char target[12];
 	char move[12];
 	char emote[12];
 	int focus_x;
 	char caption[40];
 	char next_mood[12];
 	char next_act[16];
+	char next_choreo[16];
+	char next_target[12];
 	char next_move[12];
 	char next_emote[12];
 	int next_x;
 	char next_caption[40];
+	char ctx_tag[48];
 	struct rig_clip clip;
 };
 
 /** @brief Register the hub.ai Lua subtable (enabled, request, poll, event) on the table at stack
  * top. */
-void companion_ai_register_lua(lua_State *L);
+void companion_ai_register_lua(struct lua_State *L);
 
 #define COMPANION_MEMORY_MAX 2048
 

@@ -81,7 +81,10 @@ local function update(e)
       pet.set_mood(nMood)
     end
     lastHour = now.hour
-    pet.step("tick", {embedded = true, ambient = (petTimer == 0), focus_x = (night and not noc) and 64 or nil, avoid_x = 92})
+    pet.step("tick", {
+      embedded = true, no_sky = true, ambient = (petTimer == 0),
+      focus_x = (night and not noc) and 64 or nil, avoid_x = 92, look_x = night and 92 or nil,
+    })
   end
   app.interval = pet and pet.interval or 100
 end

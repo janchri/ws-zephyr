@@ -41,7 +41,9 @@ end
 local function fetch()
   if req or not (hub.http and hub.http.get) then return end
   local id, err = hub.http.get(URL)
-  if id then req = id; ageMs = 0 else status = err or "Offline" end
+  if id then req = id; ageMs = 0
+  elseif err and err:find("running", 1, true) then status = "Loading..."; ageMs = 299000
+  else status = err or "Offline" end
 end
 
 local function wxTag(code)
@@ -115,8 +117,11 @@ local function update(e)
     local fx = (k == "snow" or k == "night") and 70 or nil
     pet.step("tick", {
       embedded = true,
+      no_props = true,
+      no_sky = true,
       ambient = (petTimer == 0 and (k == "night" or k == "cloud" or k == "sun")),
       focus_x = fx,
+      look_x = 91,
     })
   end
   app.interval = pet and pet.interval or 100
@@ -212,11 +217,11 @@ local function view()
 
   if useD then
     if pet and pet.draw_rig then
-      pet.draw_rig({cols = cols, ground = ground, no_floor = true, no_sky = true})
+      pet.draw_rig({cols = cols, ground = ground, no_floor = true, no_sky = true, no_props = true})
       if hub.rig and hub.rig.draw_prop then hub.rig.draw_prop(ground) end
     end
   elseif pet and pet.draw_into then
-    pet.draw_into(g, {cols = cols, ground = ground, no_floor = true, no_sky = true})
+    pet.draw_into(g, {cols = cols, ground = ground, no_floor = true, no_sky = true, no_props = true})
   end
   if petTimer > 0 then
     local ax = (pet and pet.anchor and pet.anchor().x) or 50
