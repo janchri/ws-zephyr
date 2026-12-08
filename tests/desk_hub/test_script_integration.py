@@ -582,9 +582,22 @@ end }
         self.assertEqual(
             self.request('/api/lib/custom_mod.lua', 'PUT', 'return {}', trusted=False)[0], 403
         )
-        card_src = '-- Name: Custom\nreturn {id="custom", draw=function() end}\n'
+        card_src = (
+            '-- Name: Custom\n'
+            'return {id="custom", state=function() return {tag="c", mood="idle"} end,\n'
+            '  draw=function(ctx) ctx.add_text("CUSTOM", 10, 10, 2) end}\n'
+        )
         self.assertEqual(self.request('/api/library/custom_card.lua', 'PUT', card_src)[0], 200)
         self.assertEqual(self.request('/api/library/custom_card.lua'), (200, card_src))
+        # Any app or newly created card in /data/apps can be enabled in Living Home via config.
+        orig_cfg = json.loads(self.request('/api/config')[1])
+        self.assertEqual(
+            self.request('/api/config', 'PUT', 'cards=desk,custom_card,conway,missing_one')[0], 200
+        )
+        self.assertEqual(self.request('/api/run/home', 'POST', '')[0], 202)
+        time.sleep(0.18)
+        self.assertEqual(self.request('/api/status'), (200, ''))
+        self.assertEqual(self.request('/api/config', 'PUT', f"cards={orig_cfg['cards']}")[0], 200)
         self.assertEqual(self.request('/api/library/custom_card.lua', 'DELETE', '')[0], 200)
         self.assertEqual(self.request('/api/library/custom_card.lua')[0], 404)
         mod_src = '-- Custom lib\nreturn {ok=true}\n'

@@ -1,7 +1,6 @@
--- Living Home dashboard: enabled cards plus the active companion.
--- Usage from a template: return hub.module.load("dashboard").app({cards = "desk"})
--- opts.cards overrides the configured list, e.g. "desk,transit" (first letter counts).
--- opts.solo = true runs the full-screen companion mode (Left/Right switches buddy, Select toggles Calm).
+-- Living Home dashboard: hosts any apps/cards from /data/apps/ plus the active companion.
+-- Usage: return hub.module.load("dashboard").app({cards = "desk,transit,conway"})
+-- Cards ({draw, state}) share the companion and header; standalone apps ({render}) run full-screen.
 -- With a single card, Left/Right switches the companion instead of the page.
 local dashboard = {}
 
@@ -23,9 +22,8 @@ function dashboard.app(opts)
   local GROUND = ROWS - 2
   local solo = opts.solo == true
 
-  local CARD_FILES = {
-    d = "desk", c = "desk", w = "desk", t = "transit", m = "matchday", p = "pomodoro", h = "hydration",
-  }
+  -- Legacy config aliases (old hub.cfg names -> current file IDs in /data/apps/).
+  local ALIASES = {clock = "desk", weather = "desk", match = "matchday"}
   local CUE_MAP = {idle = "open", calm = "quiet", chase = "night", sleep = "night"}
 
   local pet_names = H.avatar.list and H.avatar.list() or {}
@@ -47,20 +45,28 @@ function dashboard.app(opts)
   end
 
   local cards = {}
+  local function add_entry(name)
+    local mod = H.module.load(name, true)
+    if type(mod) == "table" and (type(mod.draw) == "function" or type(mod.render) == "function") then
+      mod._name = name
+      cards[#cards + 1] = mod
+    end
+  end
   if opts.card then
     cards = {opts.card}
   elseif not solo then
     local seen = {}
     for tok in (opts.cards or CFG.cards or ""):gmatch("[^,%s]+") do
-      local mod = CARD_FILES[tok:sub(1, 1)]
-      if mod and not seen[mod] then
-        seen[mod] = true
-        cards[#cards + 1] = H.module.load(mod)
+      local name = ALIASES[tok] or tok
+      if not seen[name] then
+        seen[name] = true
+        add_entry(name)
       end
     end
-    if #cards == 0 then
-      for _, mod in ipairs({"desk", "transit", "matchday", "pomodoro", "hydration"}) do
-        cards[#cards + 1] = H.module.load(mod)
+    if #cards == 0 and H.module.list then
+      for _, name in ipairs(H.module.list()) do
+        add_entry(name)
+        if #cards > 0 then break end
       end
     end
   end
@@ -112,6 +118,9 @@ function dashboard.app(opts)
 
   local function eval_state(want_ai)
     local card = cards[page_idx]
+    if not (card and card.state) then
+      return card and (card._name or "app") or "empty", "idle", nil, nil, nil, nil, 92, true
+    end
     local st = card.state(want_ai, make_ctx(page_idx))
     local tag = st.tag or card.id
     local mood = st.mood or "idle"
@@ -259,16 +268,18 @@ function dashboard.app(opts)
       return
     end
     for i, card in ipairs(cards) do
-      if card.id == m then
+      if card._name == m or card.id == m then
         page_idx, page_ticks, hold_ticks = i, 0, 200
         reset_ai(true)
         return
       end
     end
     local cur = cards[page_idx]
-    if cur.set_sim then
+    if cur and cur.set_sim then
       cur.set_sim(m, make_live_ctx(page_idx))
       reset_ai(true)
+    elseif cur and cur.render and (m == "select" or m == "left" or m == "right") then
+      cur.render(m)
     end
   end
 
@@ -312,11 +323,24 @@ function dashboard.app(opts)
     end
 
     local card = cards[page_idx]
+    if not card then
+      return {
+        {text = "NO APPS SELECTED", x = 16, y = 40, scale = 3},
+        {text = "Enable apps in Living Home\non the Desk Hub website.", x = 16, y = 100, scale = 2},
+      }
+    end
     if (e == "left" or e == "right") and #cards == 1 then
+      if card.render and not card.draw then
+        return card.render(e) or {}
+      end
       switch_pet(e == "left" and -1 or 1)
     elseif e == "left" or e == "right" then
       switch_page(e == "left" and -1 or 1, true)
     elseif e == "select" then
+      if card.render and not card.draw then
+        hold_ticks = 300
+        return card.render("select") or {}
+      end
       if card.on_select then card.on_select(make_live_ctx(page_idx)) end
       reset_ai(true)
     elseif e == "tick" then
@@ -342,7 +366,7 @@ function dashboard.app(opts)
 
       local focus_x, avoid_x, look_x, ambient = poll_services(ai_cool <= 0)
       card = cards[page_idx]
-      if pet.step then
+      if card.draw and pet.step then
         pet.step("tick", {
           embedded = true,
           no_props = card.no_props == true,
@@ -356,6 +380,11 @@ function dashboard.app(opts)
     end
 
     card = cards[page_idx]
+    if card.render and not card.draw then
+      app.interval = card.interval or 100
+      return card.render("tick") or {}
+    end
+    app.interval = 100
     D.begin(100, ROWS)
     D.span(GROUND, 1, 100)
     widgets = {{type = "grid", x = 0, y = 96, cols = 100, rows = ROWS, scale = 4}}
@@ -381,7 +410,7 @@ function dashboard.app(opts)
     if D.direct then widgets[1].draw_buf = true else widgets[1].cells = D.cells() end
 
     add_frame(338, 6, 54, 18, 1)
-    add_text(card.pill(), 338, 7, 1, 54, "center")
+    add_text((card.pill and card.pill()) or (card._name or "APP"):sub(1, 5):upper(), 338, 7, 1, 54, "center")
     if #cards > 1 then
       for j = 1, #cards do
         local active = (j == page_idx)

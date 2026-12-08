@@ -291,12 +291,23 @@ hub = {
     return {wifi_enabled = true, ap_mode = false, setup_hint = "Browser preview", preview = true}
   end,
   module = {
-    load = function(name)
+    load = function(name, optional)
       local s = CARDS[name]
-      if not s then error("missing card module: " .. tostring(name)) end
+      if not s then
+        if optional then return nil end
+        error("missing card module: " .. tostring(name))
+      end
       local ch, e = load(s, name, "t")
       if not ch then error(e) end
       return ch()
+    end,
+    list = function()
+      local out = {}
+      for k in pairs(CARDS) do
+        if k ~= "ai" and k ~= "dashboard" and k ~= "rig" then out[#out + 1] = k end
+      end
+      table.sort(out)
+      return out
     end,
   },
   avatar = {
@@ -359,7 +370,8 @@ function BOOT(s)
   APP = a
 end
 function SET_MOOD(m)
-  if APP and APP.set_mood then pcall(APP.set_mood, m) end
+  if APP and APP.set_mood then pcall(APP.set_mood, m)
+  elseif APP and APP.render and (m == "select" or m == "left" or m == "right") then pcall(APP.render, m) end
 end
 function TICK()
   RES = nil

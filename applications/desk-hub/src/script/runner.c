@@ -257,7 +257,12 @@ static int module_load_lua(lua_State *L)
 		return luaL_error(L, "nested module load is not allowed");
 	}
 	const char *name = luaL_checkstring(L, 1);
+	bool optional = lua_toboolean(L, 2);
 	if (!valid_module_name(name)) {
+		if (optional) {
+			lua_pushnil(L);
+			return 1;
+		}
 		return luaL_error(L, "invalid module name");
 	}
 	char path[96];
@@ -270,6 +275,10 @@ static int module_load_lua(lua_State *L)
 	}
 	if (ret || info.type != FS_DIR_ENTRY_FILE || info.size == 0 ||
 	    info.size > SCRIPT_SOURCE_MAX) {
+		if (optional) {
+			lua_pushnil(L);
+			return 1;
+		}
 		return luaL_error(L, "module '%s' unavailable (%d)", name, ret ? ret : -EINVAL);
 	}
 	struct fs_file_t f;
@@ -302,11 +311,41 @@ static int module_load_lua(lua_State *L)
 	return 1;
 }
 
+static int module_list_lua(lua_State *L)
+{
+	lua_newtable(L);
+	struct fs_dir_t dir;
+	struct fs_dirent entry;
+	fs_dir_t_init(&dir);
+	if (fs_opendir(&dir, "/data/apps") != 0) {
+		return 1;
+	}
+	lua_Integer idx = 1;
+	while (fs_readdir(&dir, &entry) == 0 && entry.name[0]) {
+		size_t n = strlen(entry.name);
+		if (entry.type != FS_DIR_ENTRY_FILE || n <= 4 || n - 4 >= 32 ||
+		    strcmp(entry.name + n - 4, ".lua") != 0) {
+			continue;
+		}
+		char id[32];
+		memcpy(id, entry.name, n - 4);
+		id[n - 4] = '\0';
+		if (!valid_module_name(id)) {
+			continue;
+		}
+		lua_pushstring(L, id);
+		lua_rawseti(L, -2, idx++);
+	}
+	(void)fs_closedir(&dir);
+	return 1;
+}
+
 static void register_module_service(lua_State *L)
 {
 	lua_newtable(L);
 	static const luaL_Reg funcs[] = {
 		{"load", module_load_lua},
+		{"list", module_list_lua},
 		{NULL, NULL},
 	};
 	luaL_setfuncs(L, funcs, 0);

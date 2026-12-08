@@ -236,6 +236,75 @@ print("dashboard http arbitration ok")
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn('dashboard http arbitration ok', res.stdout)
 
+    def test_dashboard_hosts_custom_cards_and_standalone_apps(self):
+        script = r'''
+local root = arg[1]
+local function read(p) local f = assert(io.open(p)); local s = f:read("a"); f:close(); return s end
+assert(load(read(root .. "/web/preview_shim.lua"), "shim"))()
+SET_RIG(read(root .. "/lib/rig.lua"))
+for _, m in ipairs({"ai", "dashboard"}) do
+  REG_CARD(m, read(root .. "/lib/" .. m .. ".lua"))
+end
+for _, a in ipairs({"desk", "conway", "calendar"}) do
+  REG_CARD(a, read(root .. "/apps/" .. a .. ".lua"))
+end
+REG_CARD("my_custom", [[
+local n = 0
+return {
+  id = "my_custom",
+  state = function() return {tag = "c:" .. n, mood = "idle", caption = "Custom #" .. n} end,
+  on_select = function() n = n + 1 end,
+  draw = function(ctx) ctx.add_text("HELLO CUSTOM " .. n, 10, 10, 2) end,
+}
+]])
+REG("mochi", read(root .. "/avatars/mochi.lua"))
+SET_ACT("mochi")
+SET_CLK(2026, 12, 8, 14, 0, 0, "14:00:00", "2026-12-08")
+SET_CFG(25, 45, "STOP", "id", "Munich", "CET", 87, "my_custom,conway,calendar,missing_app", 0)
+
+local app = hub.module.load("dashboard").app()
+local function text_of(w)
+  local out = {}
+  for _, x in ipairs(w) do if x.text then out[#out + 1] = x.text end end
+  return table.concat(out, " ")
+end
+
+-- Page 1: custom card (missing_app was silently skipped)
+local w1 = app.render("tick")
+assert(text_of(w1):find("HELLO CUSTOM 0", 1, true), text_of(w1))
+assert(text_of(w1):find("MY_CU", 1, true), "expected fallback pill: " .. text_of(w1))
+w1 = app.render("select")
+assert(text_of(w1):find("HELLO CUSTOM 1", 1, true), text_of(w1))
+
+-- Page 2: standalone app (conway) runs full-screen and accepts select
+local w2 = app.render("right")
+assert(text_of(w2):find("GAME OF LIFE", 1, true), text_of(w2))
+assert(w2[2] and w2[2].type == "grid")
+w2 = app.render("select")
+assert(type(w2) == "table" and #w2 >= 1)
+w2 = app.render("tick")
+assert(type(w2) == "table" and #w2 >= 1)
+
+-- Page 3: standalone app (calendar)
+local w3 = app.render("right")
+assert(text_of(w3):find("December 2026", 1, true), text_of(w3))
+
+-- Legacy alias clock -> desk works too
+local legacy = hub.module.load("dashboard").app({cards = "clock,weather"})
+local wl = legacy.render("tick")
+assert(text_of(wl):find("DESK", 1, true), text_of(wl))
+print("dynamic dashboard apps ok")
+'''
+        res = subprocess.run(
+            [LUA, '-', str(ROOT / 'applications/desk-hub/data')],
+            input=script,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('dynamic dashboard apps ok', res.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

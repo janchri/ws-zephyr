@@ -33,14 +33,8 @@
         <p id="comp-message" class="notice" role="status" aria-live="polite"></p>
       </aside>
       <aside class="panel">
-        <h2>Living Home cards</h2>
-        <div class="card-checks" id="prof-cards">
-          <label class="card-chip"><input type="checkbox" value="desk" checked> Desk</label>
-          <label class="card-chip"><input type="checkbox" value="transit" checked> Transit</label>
-          <label class="card-chip"><input type="checkbox" value="match" checked> Matchday</label>
-          <label class="card-chip"><input type="checkbox" value="pomodoro" checked> Pomodoro</label>
-          <label class="card-chip"><input type="checkbox" value="hydration" checked> Hydration</label>
-        </div>
+        <h2>Living Home apps</h2>
+        <div class="card-checks" id="prof-cards"></div>
         <div class="field" style="margin-bottom:.6rem">
           <label for="prof-rotate">Auto-rotate cards</label>
           <select id="prof-rotate" style="width:100%">
@@ -62,12 +56,7 @@
           <div class="grow">
             <label for="comp-scene">Live preview</label>
             <select id="comp-scene" style="width:100%">
-              <option value="dashboard" selected>Living Home (All cards)</option>
-              <option value="desk">Desk</option>
-              <option value="transit">Transit (MVG)</option>
-              <option value="match">Matchday (Bundesliga)</option>
-              <option value="pomodoro">Pomodoro</option>
-              <option value="hydration">Hydration</option>
+              <option value="dashboard" selected>Living Home (Enabled apps)</option>
               <option value="standalone">Solo Companion</option>
             </select>
           </div>
@@ -262,6 +251,7 @@ hub.width / hub.height → display dimensions</pre><p>Maximum 80 widgets, one gr
       <div class="toolbar">
         <div><label for="card-dir">Folder</label><select id="card-dir"><option value="library">apps/</option><option value="lib">lib/</option></select></div>
         <div class="grow"><label for="card-id">File ID (letters, digits, _ or -)</label><input id="card-id" maxlength="31" placeholder="desk"></div>
+        <button id="card-new" type="button">+ New card</button>
         <button id="card-preview-btn" type="button">Preview in My Hub</button>
       </div>
       <div class="toolbar" style="margin:.2rem 0 .3rem;align-items:baseline">
@@ -308,7 +298,7 @@ let templates=[];const emptyTemplate='-- Name: My App\nreturn {render=function()
 const $=id=>document.getElementById(id);
 let wifiAvailable=false, wifiState=null, wifiBusy=false, wifiConnecting=false, wifiTimer=null, wifiRefresh=null;
 let selected=0, apps=[], dirty=false, firmwareAvailable=false, firmwareBusy=false, firmwareState=null, firmwareRefresh=null;
-let hubCfg={city:'Munich',lat:'48.137',lon:'11.575',stop_id:'de:09162:8',stop_name:'DONNERSBERGERBR.',team_id:87,tz:'CET',cards:'desk,transit,match,pomodoro,hydration',focus_min:25,break_min:5,hydrate_min:45,auto_rotate:20,auto_home:true,ai_provider:'off',ai_url:'',ai_model:'',ai_has_key:false,ai_enabled:false};
+let hubCfg={city:'Munich',lat:'48.137',lon:'11.575',stop_id:'de:09162:8',stop_name:'DONNERSBERGERBR.',team_id:87,tz:'CET',cards:'desk,transit,matchday,pomodoro,hydration',focus_min:25,break_min:5,hydrate_min:45,auto_rotate:20,auto_home:true,ai_provider:'off',ai_url:'',ai_model:'',ai_has_key:false,ai_enabled:false};
 const AI_PRESETS={
   off:{url:'',model:'',needKey:false,help:'Built-in companion animations only. No AI calls are made.'},
   gemini:{url:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',model:'gemini-2.5-flash-lite',needKey:true,help:'Free tier via Google AI Studio (aistudio.google.com). Create a free API key; no server hosting needed.'},
@@ -371,7 +361,34 @@ async function save(run=false){try{const value=source();if(new TextEncoder().enc
 $('save').onclick=()=>save();$('run').onclick=()=>save(true);
 $('delete').onclick=async()=>{if(!confirm('Delete this saved app? Download a copy first if you want to keep it.'))return;try{await api(`/api/apps/${selected}`,{method:'DELETE'});dirty=false;await refresh();await select(selected);message('App deleted.')}catch(error){message(error.message,true)}};
 $('download').onclick=()=>{try{const url=URL.createObjectURL(new Blob([source()],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=`desk-hub-${selected+1}.lua`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(error){message(error.message,true)}};
-async function loadTemplates(){templates=JSON.parse(await api('/api/library'));templates.sort((a,b)=>a.name.localeCompare(b.name));$('example').replaceChildren(new Option('Choose an app or card',''));for(const template of templates){const option=document.createElement('option');option.value=template.file;option.textContent=template.name;$('example').append(option)}}
+const CARD_ALIAS={clock:'desk',weather:'desk',match:'matchday'};
+function enabledCardIds(){
+  const raw=String(hubCfg.cards||'').split(',').map(s=>CARD_ALIAS[s.trim()]||s.trim()).filter(Boolean);
+  return [...new Set(raw)];
+}
+function renderAppChoices(){
+  const enabled=new Set(enabledCardIds());
+  const box=$('prof-cards');box.replaceChildren();
+  for(const t of templates){
+    const id=t.file.replace(/\.lua$/i,'');
+    const lbl=document.createElement('label');lbl.className='card-chip';
+    const cb=document.createElement('input');cb.type='checkbox';cb.value=id;
+    cb.checked=enabled.size?enabled.has(id):true;
+    lbl.append(cb,' ',t.name);box.append(lbl);
+  }
+  const sel=$('comp-scene'), cur=sel.value||'dashboard';
+  sel.replaceChildren(new Option('Living Home (Enabled apps)','dashboard'));
+  for(const t of templates)sel.add(new Option(t.name,t.file.replace(/\.lua$/i,'')));
+  sel.add(new Option('Solo Companion','standalone'));
+  sel.value=[...sel.options].some(o=>o.value===cur)?cur:'dashboard';
+}
+async function loadTemplates(){
+  templates=JSON.parse(await api('/api/library'));
+  templates.sort((a,b)=>a.name.localeCompare(b.name));
+  $('example').replaceChildren(new Option('Choose an app or card',''));
+  for(const template of templates){const option=document.createElement('option');option.value=template.file;option.textContent=template.name;$('example').append(option)}
+  renderAppChoices();
+}
 $('example').onchange=async()=>{const file=$('example').value;if(!file)return;if(dirty&&!confirm('Replace your unsaved source?'))return;try{setSource(await api(`/api/library/${file}`));dirty=true;message('Loaded from library. Save it to install in this slot.')}catch(error){message(error.message,true)}$('example').value=''};
 
 function switchTab(tab){
@@ -404,9 +421,7 @@ function applyConfigToForm(c){
   $('prof-hydr').value=String(hubCfg.hydrate_min||45);
   $('prof-rotate').value=String(hubCfg.auto_rotate??20);
   $('prof-autohome').checked=hubCfg.auto_home!==false;
-  const set=new Set(String(hubCfg.cards||'').split(',').map(s=>s.trim()).filter(Boolean));
-  if(set.has('clock')||set.has('weather'))set.add('desk');
-  for(const cb of $('prof-cards').querySelectorAll('input[type=checkbox]'))cb.checked=set.size?set.has(cb.value):true;
+  renderAppChoices();
   syncAiForm(hubCfg.ai_provider||'off',false);
 }
 function syncAiForm(provider,applyPreset=false){
@@ -438,7 +453,7 @@ function readConfigFromForm(){
     stop_name:($('prof-stop').value.trim()||'DONNERSBERGERBR.').toUpperCase().slice(0,24),
     team_id:Number($('prof-team').value)||87,
     tz:$('prof-tz').value||'CET',
-    cards:cards.length?cards.join(','):'desk',
+    cards:cards.length?cards.join(','):(templates[0]?.file.replace(/\.lua$/i,'')||'desk'),
     focus_min:Math.max(1,Math.min(90,Number($('prof-focus').value)||25)),
     break_min:Math.max(1,Math.min(30,Number($('prof-break').value)||5)),
     hydrate_min:Math.max(5,Math.min(180,Number($('prof-hydr').value)||45)),
@@ -548,16 +563,31 @@ let previousError='';setInterval(async()=>{if(firmwareBusy)return;try{const erro
 // Live Fengari preview & Companion management
 let compState={active:'',calm:false,avatars:[]}, compCache=new Map(), compLua=null, compTimer=null, compPaused=false, compPreset='desk', compLoadId=0, fengariLoad=null, compDirty=false;
 const COMP_PRESETS={
-  dashboard:[['desk','Desk'],['transit','Transit'],['match','Matchday'],['pomodoro','Pomodoro'],['hydration','Hydration'],['pet','Tap to Pet ♥']],
   standalone:[['idle','Idle'],['cheer','Cheer'],['sad','Sad'],['worried','Worried'],['rain','Rain'],['hurry','Hurry'],['panic','Panic'],['alert','Alert'],['sleep','Sleep']],
   transit:[['all','Live ALL (MVG)'],['bus','BUS only'],['sbahn','S-Bahn only'],['soon','Approach 4m'],['run','RUN! 1m'],['now','Departing 0m'],['delay','Delay +8m'],['next','Next ->']],
   desk:[['sun','Sun 21C'],['rain','Rain 4C'],['snow','Snow -1C'],['night','Night 7C'],['chime','Hourly Chime!'],['pet','Tap to Pet ♥']],
-  match:[['live','Live (OpenLigaDB)'],['goal_home','Goal Home →'],['goal_away','← Goal Away'],['behind','Fav Behind'],['fin_win','Finished (Win)'],['fin_loss','Finished (Loss)'],['next_up','Next Match']],
+  matchday:[['live','Live (OpenLigaDB)'],['goal_home','Goal Home →'],['goal_away','← Goal Away'],['behind','Fav Behind'],['fin_win','Finished (Win)'],['fin_loss','Finished (Loss)'],['next_up','Next Match']],
   pomodoro:[['focus','Focus'],['break','BREAK TIME!!']],
   hydration:[['calm','Calm Wait'],['due','Time to Drink!'],['sip','Drink & Cheer ♥']],
 };
 const COMP_GLUE=""/*__PREVIEW_SHIM__*/;
-const SCENE_CARDS={dashboard:['desk','transit','matchday','pomodoro','hydration'],desk:['desk'],transit:['transit'],match:['matchday'],pomodoro:['pomodoro'],hydration:['hydration']};
+const CARD_STARTER=`-- Name: My Card
+-- Living Home card (also runs standalone in any App Slot).
+local D = hub.draw
+local count = 0
+return {
+  id = "my_card",
+  pill = function() return "CARD" end,
+  on_select = function(ctx) count = count + 1; ctx.trigger_pet() end,
+  state = function(want_ai)
+    return {tag = "mc:" .. count, mood = "idle", caption = "Taps: " .. count, ext = want_ai and ("taps=" .. count) or nil}
+  end,
+  draw = function(ctx)
+    ctx.add_text("MY CARD", 10, 10, 3)
+    ctx.add_text("Press Select: " .. count, 10, 50, 2)
+  end,
+}
+`;
 const cardCache=new Map();
 let rigSrc=null;
 
@@ -566,7 +596,16 @@ function stopPreview(){clearInterval(compTimer);compTimer=null}
 function ensureFengari(){if(window.fengari)return Promise.resolve(true);if(!fengariLoad)fengariLoad=new Promise(res=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/fengari-web@0.1.4/dist/fengari-web.js';s.onload=()=>res(!!window.fengari);s.onerror=()=>res(false);document.head.appendChild(s)});return fengariLoad}
 function fmtPet(id){return id.replace(/[_-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase())}
 function renderCompList(){const el=$('comp-list');el.replaceChildren();for(const name of compState.avatars){const b=document.createElement('button');b.classList.toggle('active',name===compState.active);b.textContent=fmtPet(name);const s=document.createElement('small');s.textContent=name===compState.active?'Active buddy':'Pick';b.append(s);b.onclick=()=>selectCompanion(name);el.append(b)}$('comp-calm').textContent=compState.calm?'Calm mode':'Lively mode';$('comp-calm').classList.toggle('primary',compState.calm)}
-function renderPresets(){const list=COMP_PRESETS[$('comp-scene').value]||COMP_PRESETS.standalone;if(!list.some(p=>p[0]===compPreset))compPreset=list[0][0];const el=$('comp-presets');el.replaceChildren();for(const [id,lbl] of list){const b=document.createElement('button');b.type='button';b.textContent=lbl;b.classList.toggle('active',id===compPreset);b.onclick=()=>{if($('comp-scene').value==='transit'&&(id==='all'||id==='bus'||id==='sbahn')){compPreset=id;renderPresets();startPreview($('comp-source').value||undefined);return}if(id!=='next'&&id!=='pet'&&id!=='sip')compPreset=id;renderPresets();if(compLua){compLua.call('SET_MOOD',[id]);compLua.tick()}};el.append(b)}}
+function presetsForScene(scene){
+  if(scene==='dashboard'){
+    const ids=enabledCardIds().filter(id=>templates.some(t=>t.file===id+'.lua'));
+    const list=ids.map(id=>[id,templates.find(t=>t.file===id+'.lua')?.name||fmtPet(id)]);
+    list.push(['pet','Tap to Pet ♥']);
+    return list;
+  }
+  return COMP_PRESETS[scene]||[['select','Select'],['pet','Tap to Pet ♥']];
+}
+function renderPresets(){const list=presetsForScene($('comp-scene').value);if(!list.some(p=>p[0]===compPreset))compPreset=list[0][0];const el=$('comp-presets');el.replaceChildren();for(const [id,lbl] of list){const b=document.createElement('button');b.type='button';b.textContent=lbl;b.classList.toggle('active',id===compPreset);b.onclick=()=>{if($('comp-scene').value==='transit'&&(id==='all'||id==='bus'||id==='sbahn')){compPreset=id;renderPresets();startPreview($('comp-source').value||undefined);return}if(id!=='next'&&id!=='pet'&&id!=='sip'&&id!=='select')compPreset=id;renderPresets();if(compLua){compLua.call('SET_MOOD',[id]);compLua.tick()}};el.append(b)}}
 const COMP_STARTER=`-- Name: My Companion
 -- Hybrid rig skin powered by firmware hub.rig + hub.draw.
 local D,R=hub.draw,hub.rig
@@ -651,9 +690,10 @@ async function startPreview(overrideSrc){const id=++compLoadId;stopPreview();ren
     vm.call('SET_RIG',[rigSrc]);
     vm.call('REG',[name,src]);vm.call('SET_ACT',[name]);
     const scene=$('comp-scene').value;
-    const needed=SCENE_CARDS[scene];
     let bootSrc=src, warmed=0;
-    if(needed){
+    if(scene!=='standalone'){
+      const needed=scene==='dashboard'?enabledCardIds().filter(k=>templates.some(t=>t.file===k+'.lua')):[scene];
+      if(!needed.length&&templates.length)needed.push(templates[0].file.replace(/\.lua$/i,''));
       await ensureCardModules(needed);if(id!==compLoadId)return;
       for(const mod of [...needed,'dashboard','ai'])vm.call('REG_CARD',[mod,cardCache.get(mod)]);
       vm.call('SET_CFG',[Number($('prof-focus').value)||25,Number($('prof-hydr').value)||45,$('prof-stop').value.trim()||hubCfg.stop_name||'DONNERSBERGERBR.',hubCfg.stop_id||'de:09162:8',$('prof-city').value.trim()||'Munich',$('prof-tz').value||'CET',Number($('prof-team').value)||87,needed.join(','),scene==='dashboard'?20:0]);
@@ -661,7 +701,7 @@ async function startPreview(overrideSrc){const id=++compLoadId;stopPreview();ren
       if(needed.includes('desk')){const lw=await fetchLiveWeatherRaw();if(id!==compLoadId)return;if(lw){vm.call('SET_FEED',['open-meteo.com',lw]);warmed=Math.max(warmed,2)}}
       if(needed.includes('matchday')){const lm=await fetchLiveMatchRaw();if(id!==compLoadId)return;if(lm){vm.call('SET_FEED',['openligadb.de',lm]);warmed=Math.max(warmed,4)}}
       if(needed.includes('transit')){const lt=await fetchLiveTransitRaw(scene==='transit'?compPreset:'all');if(id!==compLoadId)return;if(lt){vm.call('SET_FEED',['mvg.de',lt]);warmed=Math.max(warmed,2)}}
-      bootSrc='return hub.module.load("dashboard").app()';
+      bootSrc=scene==='dashboard'?'return hub.module.load("dashboard").app()':cardCache.get(scene);
     }
     vm.call('BOOT',[bootSrc]);
     const e=vm.err();if(e){$('comp-preview-status').textContent='Lua error: '+e;return}
@@ -725,6 +765,7 @@ async function saveCard(run=false){
     cardMsg(run?`Saved ${id}.lua and running Living Home.`:`Saved ${id}.lua on your hub.`);
   }catch(e){cardMsg(e.message,true)}
 }
+$('card-new').onclick=()=>{if(cardDirty&&!confirm('Discard unsaved script edits?'))return;$('card-dir').value='library';$('card-id').value='my_card';$('card-source').value=CARD_STARTER;cardDirty=true;updateCardBytes();cardMsg('New card starter ready. Edit, click Save script, then enable it in My Hub.')};
 $('card-save').onclick=()=>saveCard(false);
 $('card-save-run').onclick=()=>saveCard(true);
 $('card-preview-btn').onclick=()=>{
