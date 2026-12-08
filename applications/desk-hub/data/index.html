@@ -223,9 +223,10 @@
 
 <section id="studio" role="tabpanel" aria-labelledby="studio-tab" hidden>
   <h1>Make it yours.</h1>
-  <p>Advanced maker studio: edit custom Lua apps in your 8 slots or craft new desk companions.</p>
+  <p>Advanced maker studio: edit custom Lua apps in your 8 slots, Living Home cards &amp; modules, or desk companions.</p>
   <div class="subnav">
     <button id="studio-apps-btn" class="active" type="button">App Slots (1–8)</button>
+    <button id="studio-cards-btn" type="button">Cards &amp; Modules</button>
     <button id="studio-comp-btn" type="button">Companion Editor</button>
   </div>
 
@@ -251,9 +252,32 @@ Hold L+R always returns to the app menu.
 hub.clock()       → UTC time, date, year, month, day
 hub.config()      → shared desk profile (city, lat, lon, stop_id, team_id, tz, ai_enabled)
 hub.device()      → wifi_enabled, ap_mode, setup_hint
-hub.ai            → enabled(), request([name,] ctx), poll() (when AI provider enabled)
+hub.module.load("ai") → AI director &amp; life stats (when AI provider enabled)
 hub.avatar.load() → load active companion (draw_into, set_mood, step)
-hub.width / hub.height → display dimensions</pre><p>Maximum 80 widgets, one grid, 256 bytes per label, 256 KiB Lua heap. Failed apps show an error on the device; edit and run again to recover.</p></details>
+hub.width / hub.height → display dimensions</pre><p>Maximum 80 widgets, one grid, 256 bytes per label, 512 KiB Lua heap. Failed apps show an error on the device; edit and run again to recover.</p></details>
+    </div>
+  </div>
+
+  <div id="studio-cards" class="layout" hidden>
+    <aside class="panel"><h2>Cards &amp; modules</h2><div id="card-library" class="library"></div><footer>Stored in <code>/data/cards/</code><br>Shared by Living Home &amp; preview.</footer></aside>
+    <div class="panel">
+      <div class="toolbar">
+        <div class="grow"><label for="card-id">Module ID (letters, digits, _ or -)</label><input id="card-id" maxlength="31" placeholder="weather"></div>
+        <button id="card-preview-btn" type="button">Preview in My Hub</button>
+      </div>
+      <div class="toolbar" style="margin:.2rem 0 .3rem;align-items:baseline">
+        <label for="card-source" class="grow" style="margin:0">Card / module Lua source</label>
+        <small id="card-bytes" style="font-variant-numeric:tabular-nums">0 / 32,768 B</small>
+      </div>
+      <textarea id="card-source" wrap="off" spellcheck="false" style="min-height:360px"></textarea>
+      <div class="actions">
+        <button id="card-save" class="primary" type="button">Save module</button>
+        <button id="card-save-run" type="button">Save &amp; run Home</button>
+        <button id="card-download" type="button">Download</button>
+        <button id="card-delete" class="danger" type="button">Delete</button>
+      </div>
+      <p id="card-msg" class="notice" role="status" aria-live="polite"></p>
+      <footer>Changes take effect immediately in browser preview and on the next Living Home launch.</footer>
     </div>
   </div>
 
@@ -358,9 +382,14 @@ function switchTab(tab){
   else{stopPreview();clearTimeout(wifiTimer)}
 }
 for(const tab of ['hub','settings','studio'])$(tab+'-tab').onclick=()=>switchTab(tab);
-$('studio-apps-btn').onclick=()=>{$('studio-apps').hidden=false;$('studio-comp').hidden=true;$('studio-apps-btn').classList.add('active');$('studio-comp-btn').classList.remove('active')};
-$('studio-comp-btn').onclick=()=>{$('studio-apps').hidden=true;$('studio-comp').hidden=false;$('studio-comp-btn').classList.add('active');$('studio-apps-btn').classList.remove('active')};
-window.addEventListener('beforeunload',event=>{if(dirty||compDirty||memDirty){event.preventDefault();event.returnValue=''}});
+function switchStudio(sub){
+  for(const k of ['apps','cards','comp']){$('studio-'+k).hidden=k!==sub;$('studio-'+k+'-btn').classList.toggle('active',k===sub)}
+  if(sub==='cards')refreshCards();
+}
+$('studio-apps-btn').onclick=()=>switchStudio('apps');
+$('studio-cards-btn').onclick=()=>switchStudio('cards');
+$('studio-comp-btn').onclick=()=>switchStudio('comp');
+window.addEventListener('beforeunload',event=>{if(dirty||compDirty||memDirty||cardDirty){event.preventDefault();event.returnValue=''}});
 $('source').addEventListener('keydown',event=>{if(event.key==='Tab'){event.preventDefault();const input=event.target;input.setRangeText('  ',input.selectionStart,input.selectionEnd,'end');dirty=true}});
 
 function applyConfigToForm(c){
@@ -651,6 +680,62 @@ async function saveCompanion(run=false){const id=$('comp-id').value.trim();if(!/
     compState=JSON.parse(await api('/api/avatars',{method:'PUT',body:`active=${encodeURIComponent(id)}`}));renderCompList();
     if(run)await api('/api/run/home',{method:'POST'});
     compMsg(run?`Saved ${id}.lua and running Living Home.`:`Saved ${id}.lua on your hub.`);await startPreview(src)}catch(e){compMsg(e.message,true)}}
+let cardList=[], selectedCard='', cardDirty=false;
+function cardMsg(t,err=false){$('card-msg').textContent=t;$('card-msg').classList.toggle('error',err)}
+function updateCardBytes(){const n=new TextEncoder().encode($('card-source').value).length;const el=$('card-bytes');el.textContent=`${n.toLocaleString()} / 32,768 B`;el.classList.toggle('error',n>32768)}
+$('card-source').addEventListener('input',()=>{cardDirty=true;updateCardBytes()});
+$('card-id').addEventListener('input',()=>{cardDirty=true});
+$('card-source').addEventListener('keydown',e=>{if(e.key==='Tab'){e.preventDefault();const i=e.target;i.setRangeText('  ',i.selectionStart,i.selectionEnd,'end');cardDirty=true}});
+async function refreshCards(){
+  try{
+    cardList=JSON.parse(await api('/api/cards')).map(f=>f.replace(/\.lua$/i,'')).sort();
+    const lib=$('card-library');lib.replaceChildren();
+    for(const id of cardList){
+      const b=document.createElement('button');b.classList.toggle('active',id===selectedCard);b.textContent=fmtPet(id);
+      const s=document.createElement('small');s.textContent=id+'.lua';b.append(s);
+      b.onclick=()=>selectCard(id);lib.append(b);
+    }
+    if(!selectedCard&&cardList.length)await selectCard(cardList.includes('weather')?'weather':cardList[0]);
+  }catch(e){cardMsg(e.message,true)}
+}
+async function selectCard(id){
+  if(cardDirty&&!confirm('Discard unsaved card edits?'))return;
+  try{
+    const src=await api(`/api/cards/${encodeURIComponent(id)}.lua`);
+    selectedCard=id;$('card-id').value=id;$('card-source').value=src;cardCache.set(id,src);
+    if(id==='rig')rigSrc=src;
+    cardDirty=false;updateCardBytes();cardMsg(`Loaded ${id}.lua.`);
+    for(const b of $('card-library').children)b.classList.toggle('active',b.querySelector('small')?.textContent===id+'.lua');
+  }catch(e){cardMsg(e.message,true)}
+}
+async function saveCard(run=false){
+  const id=$('card-id').value.trim();if(!/^[A-Za-z0-9_-]{1,31}$/.test(id))return cardMsg('Use a module ID with 1–31 letters, digits, _ or -.',true);
+  const src=$('card-source').value;const bytes=new TextEncoder().encode(src).length;if(bytes>32768)return cardMsg(`Module is ${bytes} bytes (max 32768).`,true);
+  try{
+    await api(`/api/cards/${encodeURIComponent(id)}.lua`,{method:'PUT',body:src});
+    selectedCard=id;cardCache.set(id,src);if(id==='rig')rigSrc=src;cardDirty=false;
+    await refreshCards();
+    if(run)await api('/api/run/home',{method:'POST'});
+    cardMsg(run?`Saved ${id}.lua and running Living Home.`:`Saved ${id}.lua on your hub.`);
+  }catch(e){cardMsg(e.message,true)}
+}
+$('card-save').onclick=()=>saveCard(false);
+$('card-save-run').onclick=()=>saveCard(true);
+$('card-preview-btn').onclick=()=>{
+  const id=$('card-id').value.trim(), src=$('card-source').value;
+  if(id){cardCache.set(id,src);if(id==='rig')rigSrc=src}
+  switchTab('hub');
+};
+$('card-download').onclick=()=>{const id=$('card-id').value.trim()||'card';const url=URL.createObjectURL(new Blob([$('card-source').value],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=`${id}.lua`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+$('card-delete').onclick=async()=>{
+  const id=$('card-id').value.trim();if(!id||!confirm(`Delete ${id}.lua from /data/cards/?`))return;
+  try{
+    await api(`/api/cards/${encodeURIComponent(id)}.lua`,{method:'DELETE'});
+    cardCache.delete(id);if(id==='rig')rigSrc=null;selectedCard='';cardDirty=false;
+    await refreshCards();cardMsg(`Deleted ${id}.lua.`);
+  }catch(e){cardMsg(e.message,true)}
+};
+
 $('comp-new').onclick=()=>{if(compDirty&&!confirm('Discard unsaved companion edits?'))return;$('comp-id').value='my_pet';$('comp-source').value=COMP_STARTER;compDirty=true;updateCompBytes();compMsg('New companion template ready. Edit and click Save companion.')};
 $('comp-preview-btn').onclick=()=>{switchTab('hub');startPreview($('comp-source').value)};
 $('comp-save').onclick=()=>saveCompanion(false);

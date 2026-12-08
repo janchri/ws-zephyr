@@ -73,6 +73,44 @@ static int read_lua_file(const char *dir, const char *name, char *response, size
 	return ret ? ret : close_ret;
 }
 
+static int write_lua_file(const char *dir, const char *name, const char *body, size_t length)
+{
+	if (!template_filename(name) || length > SCRIPT_SOURCE_MAX ||
+	    (length && (!body || memchr(body, 0, length)))) {
+		return -EINVAL;
+	}
+	int ret = fs_mkdir(dir);
+	if (ret && ret != -EEXIST) {
+		return ret;
+	}
+	char path[96], tmp[104];
+	snprintk(path, sizeof(path), "%s/%.63s", dir, name);
+	snprintk(tmp, sizeof(tmp), "%s/%.63s.tmp", dir, name);
+	if (!length) {
+		struct fs_dirent info;
+		return fs_stat(path, &info) == 0 ? fs_unlink(path) : -ENOENT;
+	}
+	struct fs_file_t file;
+	fs_file_t_init(&file);
+	ret = fs_open(&file, tmp, FS_O_CREATE | FS_O_WRITE | FS_O_TRUNC);
+	if (!ret) {
+		ssize_t n = fs_write(&file, body, length);
+		ret = n < 0 ? (int)n : (size_t)n != length ? -EIO : fs_sync(&file);
+		int close_ret = fs_close(&file);
+		if (!ret) {
+			ret = close_ret;
+		}
+	}
+	if (!ret) {
+		(void)fs_unlink(path);
+		ret = fs_rename(tmp, path);
+	}
+	if (ret) {
+		(void)fs_unlink(tmp);
+	}
+	return ret;
+}
+
 static int read_template(const char *name, char *response, size_t capacity)
 {
 	return read_lua_file(TEMPLATE_DIR, name, response, capacity);
@@ -300,25 +338,40 @@ int web_request(const char *method, const char *path, const char *body, size_t l
 		}
 		return 200;
 	}
-	if (!strcmp(method, "GET") && !strncmp(path, "/api/cards", 10)) {
+	if (!strncmp(path, "/api/cards", 10)) {
 		if (!script_store_available()) {
 			snprintk(response, capacity, "App storage unavailable");
 			return 503;
 		}
-		int ret;
-		if (!strcmp(path, "/api/cards")) {
-			ret = list_cards(response, capacity);
+		if (!strcmp(method, "GET") && !strcmp(path, "/api/cards")) {
 			*content_type = "application/json";
-		} else if (path[10] == '/') {
-			ret = read_lua_file(CARDS_DIR, path + 11, response, capacity);
-		} else {
+			return list_cards(response, capacity) ? 500 : 200;
+		}
+		if (path[10] != '/') {
 			return 404;
 		}
-		if (ret) {
-			snprintk(response, capacity, "Card unavailable");
-			return ret == -ENOENT ? 404 : 400;
+		const char *name = path + 11;
+		if (!strcmp(method, "GET")) {
+			int ret = read_lua_file(CARDS_DIR, name, response, capacity);
+			if (ret) {
+				snprintk(response, capacity, "Card unavailable");
+				return ret == -ENOENT ? 404 : 400;
+			}
+			return 200;
 		}
-		return 200;
+		if (!strcmp(method, "PUT") || !strcmp(method, "DELETE")) {
+			size_t len = !strcmp(method, "DELETE") ? 0 : length;
+			int ret = write_lua_file(CARDS_DIR, name, body, len);
+			if (ret) {
+				snprintk(response, capacity,
+					 "Could not update card (invalid name, too large, or "
+					 "missing)");
+				return ret == -ENOENT ? 404 : 400;
+			}
+			snprintk(response, capacity, "%s", len ? "Saved" : "Deleted");
+			return 200;
+		}
+		return 405;
 	}
 	if (!strncmp(path, "/api/memories/", 14)) {
 		if (!script_store_available()) {
