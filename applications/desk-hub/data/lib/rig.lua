@@ -94,7 +94,7 @@ local CLIPS = {
     28,0,0,0,0.90,-0.10,0.4,-0.3,0.8,0.6,1, 44,0,0,0,0.96,0,0.2,0.2,0.2,0.4,1},
   _hurry = {"Zooming!",
     0,0,0,0,0.82,0.45,0.8,-0.6,0.7,0.8,3, 14,1,0,2.5,1.08,0.70,2.0,0.8,-0.6,1.0,2,
-    30,2,0,2.5,1.04,-0.65,1.5,-0.6,0.8,0.8,3, 42,0,0,0,0.95,0,0.6,0.2,0.2,0.4,0},
+    30,2,0,2.5,1.04,-0.65,1.5,-0.6,0.8,0.8,3, 42,1,0,0,0.95,0,0.6,0.2,0.2,0.4,0},
 }
 
 local REST_ACTS = {sleep = true, hang = true, snooze = true, perch = true, sulk = true, sad = true}
@@ -324,7 +324,7 @@ local function step(P, opts)
     if focus_x and not r.ai_active then
       tx = clamp(focus_x + (clip_x - kbuf[1][2]) * ((r.calm or ambient) and 0.28 or 0.78), 18, 76)
     elseif ambient and not r.ai_active then
-      tx = clamp(kbuf[1][2] + (clip_x - kbuf[1][2]) * 0.45, 18, 76)
+      tx = clamp(kbuf[1][2] + (clip_x - kbuf[1][2]) * 0.75, 18, 76)
     end
     if avoid_x then
       local lo, hi = avoid_x - 24, avoid_x + 24
@@ -355,7 +355,7 @@ local function step(P, opts)
 
     local dl = r.default_lift
     local ev_lift = a[3] + (b[3] - a[3]) * e
-    if ambient and not r.ai_active and ev_lift > dl then ev_lift = dl + (ev_lift - dl) * 0.55 end
+    if ambient and not r.ai_active and ev_lift > dl then ev_lift = dl + (ev_lift - dl) * 0.75 end
     local ev_sq, ev_lean = a[4] + (b[4] - a[4]) * e, a[5] + (b[5] - a[5]) * e
     local ev_head, ev_al = a[6] + (b[6] - a[6]) * e, a[7] + (b[7] - a[7]) * e
     local ev_ar, ev_ex = a[8] + (b[8] - a[8]) * e, a[9] + (b[9] - a[9]) * e
