@@ -68,7 +68,10 @@ local function update(e)
     end
   end
   if pet then
-    pet.step("tick", {embedded = true, ambient = (phase == "focus"), focus_x = (phase == "focus") and 68 or nil})
+    pet.step("tick", {
+      embedded = true, no_sky = true, ambient = (phase == "focus"),
+      focus_x = (phase == "focus") and 66 or nil, avoid_x = 92, look_x = 92,
+    })
   end
   app.interval = pet and pet.interval or 100
 end

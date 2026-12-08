@@ -6,6 +6,7 @@ import argparse
 from pathlib import Path
 
 from littlefs import LittleFS, UserContext
+from prepare_web import build_page
 
 BLOCK_SIZE = 4096
 STORAGE_SIZE = 0xB90000
@@ -15,7 +16,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('image', type=Path, help='output image; must not exist')
     args = parser.parse_args()
-    root = Path(__file__).resolve().parents[1] / 'data'
+    app_root = Path(__file__).resolve().parents[1]
+    root = app_root / 'data'
     context = UserContext(buffsize=STORAGE_SIZE)
     fs = LittleFS(
         context=context,
@@ -28,14 +30,22 @@ def main():
         block_cycles=512,
     )
     fs.mkdir('/templates')
+    fs.mkdir('/cards')
     fs.mkdir('/avatars')
     fs.mkdir('/memories')
+    cards_dir = root / 'cards'
     files = [
-        (root / 'index.html', '/index.html'),
         *((p, '/templates/' + p.name) for p in sorted((root / 'templates').glob('*.lua'))),
+        *(
+            ((p, '/cards/' + p.name) for p in sorted(cards_dir.glob('*.lua')))
+            if cards_dir.is_dir()
+            else ()
+        ),
         *((p, '/avatars/' + p.name) for p in sorted((root / 'avatars').glob('*.lua'))),
         *((p, '/memories/' + p.name) for p in sorted((root / 'memories').glob('*.md'))),
     ]
+    with fs.open('/index.html', 'wb') as output:
+        output.write(build_page(app_root).encode('utf-8'))
     for source, destination in files:
         with fs.open(destination, 'wb') as output:
             output.write(source.read_bytes())

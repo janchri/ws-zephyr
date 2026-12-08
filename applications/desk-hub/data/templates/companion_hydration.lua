@@ -24,7 +24,7 @@ local function syncMood()
   if sipTimer > 0 then
     pet.set_mood("cheer", "Hydrated! (" .. cups .. (cups == 1 and " cup)" or " cups)"))
   elseif remain <= 0 then
-    pet.set_mood("alert", "Drink water & stretch!")
+    pet.set_mood("panic", "Drink water & stretch!")
   else
     pet.set_mood("calm", "Stay hydrated...")
   end
@@ -72,9 +72,10 @@ local function update(e)
   local due = remain <= 0
   if pet then
     pet.step("tick", {
-      embedded = true,
+      embedded = true, no_sky = true,
       ambient = (not due and sipTimer == 0),
-      focus_x = (due or sipTimer > 0) and 72 or 66,
+      focus_x = (due or sipTimer > 0) and 68 or 64,
+      avoid_x = 92, look_x = 92,
     })
   end
   app.interval = pet and pet.interval or 100

@@ -242,7 +242,7 @@ end }
         self.process.wait(timeout=5)
         self.start()
         self.assertEqual(self.request('/api/apps/7'), (200, source))
-        large = '-- Name: Large\n' + 'x' * (16384 - len('-- Name: Large\n'))
+        large = '-- Name: Large\n' + 'x' * (32768 - len('-- Name: Large\n'))
         self.assertEqual(self.request('/api/apps/7', 'PUT', large)[0], 200)
         self.assertEqual(self.request('/api/apps/7'), (200, large))
         self.process.terminate()
@@ -250,7 +250,7 @@ end }
         self.start()
         self.assertEqual(self.request('/api/apps/7'), (200, large))
         self.assertTrue((Path(self.directory.name) / 'flash.bin').is_file())
-        self.assertEqual(self.request('/api/apps/7', 'PUT', 'x' * 16385)[0], 413)
+        self.assertEqual(self.request('/api/apps/7', 'PUT', 'x' * 32769)[0], 413)
         self.assertEqual(self.request('/api/apps/7'), (200, large))
         self.assertEqual(self.request('/api/apps/7', 'PUT', b'a\0b')[0], 400)
         self.assertEqual(self.request('/api/apps/7'), (200, large))
@@ -504,17 +504,17 @@ end }
         self.assertNotIn('tiny', json.loads(self.request('/api/avatars')[1])['avatars'])
 
     def test_avatars_size_and_memory_stability(self):
-        # Every built-in avatar must fit the 16 KiB storage limit.
+        # Every built-in avatar must fit the 32 KiB storage limit.
         avatar_dir = ROOT / 'applications/desk-hub/data/avatars'
         avatars = sorted(avatar_dir.glob('*.lua'))
         self.assertGreaterEqual(len(avatars), 9)
         for path in avatars:
-            self.assertLessEqual(path.stat().st_size, 16384, f'{path.name} exceeds 16384 B')
+            self.assertLessEqual(path.stat().st_size, 32768, f'{path.name} exceeds 32768 B')
 
         # Heavy avatar + large JSON decode + 100 full-grid frames must fit in 256 KiB.
         self.assertEqual(self.request('/api/avatars', 'PUT', 'active=brays&calm=0')[0], 200)
         tpl = ROOT / 'applications/desk-hub/data/templates/companion_matchday.lua'
-        self.assertLessEqual(len(tpl.read_bytes()), 16384)
+        self.assertLessEqual(len(tpl.read_bytes()), 32768)
         # Drive 100 fast 50 ms frames after a ~9 KB JSON decode to catch GC/heap regressions.
         harness = (
             'local pet = hub.avatar.load("brays")\n'
@@ -541,6 +541,92 @@ end }
         )
         self.launch(harness)
         self.wait_error('memory stability ok', timeout=20)
+
+    def test_cards_api_and_size_budgets(self):
+        # Every built-in card, template, and avatar must stay within the 32 KiB storage limit.
+        data_root = ROOT / 'applications/desk-hub/data'
+        for sub in ('cards', 'templates', 'avatars'):
+            files = sorted((data_root / sub).glob('*.lua'))
+            self.assertGreater(len(files), 0, f'no lua files in {sub}')
+            for path in files:
+                self.assertLessEqual(
+                    path.stat().st_size, 32768, f'{sub}/{path.name} exceeds 32768 B'
+                )
+
+        # /api/cards listing and individual card retrieval.
+        status, body = self.request('/api/cards')
+        self.assertEqual(status, 200)
+        cards = json.loads(body)
+        for name in ('clock', 'weather', 'transit', 'matchday', 'pomodoro', 'hydration'):
+            self.assertIn(f'{name}.lua', cards)
+            c_status, src = self.request(f'/api/cards/{name}.lua')
+            self.assertEqual(c_status, 200)
+            self.assertIn('draw =', src)
+
+        # Reject path traversal on /api/cards/.
+        self.assertIn(self.request('/api/cards/..%2Findex.html')[0], (400, 404))
+
+        # Built website must have __PREVIEW_SHIM__ injected.
+        status, html = self.request('/')
+        self.assertEqual(status, 200)
+        self.assertNotIn('__PREVIEW_SHIM__', html)
+        self.assertIn('REG_CARD', html)
+
+    def test_preview_shim_rig_pose_parity(self):
+        # Ensure browser preview shim exposes every pose field pushed by companion_rig.c.
+        rig_src = (ROOT / 'applications/desk-hub/src/script/companion_rig.c').read_text()
+        shim_src = (ROOT / 'applications/desk-hub/data/web/preview_shim.lua').read_text()
+        m = re.search(r'push_pose_into_table\([^)]*\)\s*\{(.*?)\n\}', rig_src, re.S)
+        self.assertIsNotNone(m, 'push_pose_into_table not found in companion_rig.c')
+        c_fields = set(re.findall(r'lua_setfield\(L,\s*tbl_idx,\s*"([^"]+)"\)', m.group(1)))
+        self.assertGreaterEqual(len(c_fields), 15)
+        for field in sorted(c_fields):
+            self.assertRegex(
+                shim_src,
+                rf'\bP\.{re.escape(field)}\b',
+                f'preview_shim.lua is missing pose field P.{field}',
+            )
+
+    def test_living_home_card_sweep(self):
+        # Run Living Home with every built-in avatar and sweep all cards via the PTY shell.
+        status, body = self.request('/api/avatars')
+        self.assertEqual(status, 200)
+        avatars = json.loads(body)['avatars']
+        self.assertGreaterEqual(len(avatars), 9)
+
+        self.log.seek(0)
+        log_text = self.log.read().decode(errors='replace')
+        pty_match = re.search(r'uart connected to pseudotty:\s*(\S+)', log_text)
+        self.assertIsNotNone(pty_match, 'native_sim pseudotty not found in simulator log')
+        pty_path = pty_match.group(1)
+
+        fd = os.open(pty_path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        try:
+            for av in avatars:
+                with self.subTest(avatar=av):
+                    self.assertEqual(
+                        self.request('/api/avatars', 'PUT', f'active={av}&calm=0')[0], 200
+                    )
+                    self.assertEqual(self.request('/api/run/home', 'POST', '')[0], 202)
+                    time.sleep(0.18)
+                    self.assertEqual(self.request('/api/status'), (200, ''))
+                    for cmd in (
+                        'hub nav right',
+                        'hub nav right',
+                        'hub nav right',
+                        'hub nav select',
+                        'hub nav right',
+                        'hub nav right',
+                        'hub nav left',
+                    ):
+                        os.write(fd, (cmd + '\n').encode())
+                        time.sleep(0.12)
+                        self.assertEqual(
+                            self.request('/api/status'), (200, ''), f'{av} failed after {cmd}'
+                        )
+        finally:
+            os.close(fd)
+        self.assertIsNone(self.process.poll())
 
 
 if __name__ == '__main__':

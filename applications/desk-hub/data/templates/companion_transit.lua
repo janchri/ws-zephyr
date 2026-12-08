@@ -1,12 +1,14 @@
 -- Name: Companion Transit
--- Live Munich MVG departures with 40px departure board & interactive companion commute.
+-- Live Munich MVG departures with smooth vehicle motion, urgent companion alerts & AI storytelling.
 local CFG = (hub.config and hub.config()) or {}
 local STOP_ID = CFG.stop_id or "de:09162:8"
 local STOP_NAME = CFG.stop_name or "DONNERSBERGERBR."
 local BASE = "https://www.mvg.de/api/bgw-pt/v3/departures?globalId=" .. STOP_ID .. "&limit=12&transportTypes="
 local FILTERS = {{"BUS,SBAHN", "ALL"}, {"BUS", "BUS"}, {"SBAHN", "S-BAHN"}}
 
-local function round(n) return math.floor(n + 0.5) end
+local M = math
+local sin, fl, mx, mn = M.sin, M.floor, M.max, M.min
+local D, RG, AI = hub.draw, hub.rig, hub.ai
 local function ascii(s)
   return (tostring(s or ""):gsub("ä", "ae"):gsub("ö", "oe"):gsub("ü", "ue")
     :gsub("Ä", "Ae"):gsub("Ö", "Oe"):gsub("Ü", "Ue"):gsub("ß", "ss"))
@@ -23,19 +25,41 @@ local pet = hub.avatar.load()
 local filterIdx, deps, idx = 1, {}, 1
 local req, status = nil, "Loading..."
 local ticks, ageMs, cycleMs, holdMs, fltTimer = 0, 0, 0, 0, 0
+local departX, aiCool, aiBeat, aiStep, lastTag = 70, 0, {t = 0}, 0, ""
 local app = {interval = pet and pet.interval or 100}
 
 local function depMinutes(d)
   local now = epochSec(hub.clock())
   local ms = (d.realtime and d.rtMs) or d.planMs or 0
-  return math.max(0, math.floor((ms // 1000 - now + 30) / 60))
+  return mx(0, fl((ms // 1000 - now + 30) / 60))
 end
 
 local function vehX(mins)
-  if mins == 0 then return 72 + (ticks * 2) % 28
-  elseif mins <= 2 then return 72 + (ticks % 2)
-  elseif mins <= 5 then return 14 + (5 - mins) * 10 + (ticks % 6)
-  else return 4 + (ticks // 3) % 14 end
+  if mins == 0 then
+    return departX
+  elseif mins <= 2 then
+    return 70
+  elseif mins <= 5 then
+    return 18 + (5 - mins) * 14 + sin(ticks * 0.25) * 1.2
+  else
+    return 12 + sin(ticks * 0.08) * 2.5
+  end
+end
+
+local function curTag(d)
+  if not d then return "t:none" end
+  local m = depMinutes(d)
+  local band = m == 0 and "0" or m <= 2 and "2" or m <= 5 and "5" or (d.delay >= 5 and "del" or "wait")
+  return "t:" .. d.label .. ":" .. band
+end
+
+local function aiCtx(d)
+  if not d then return "app=transit;tag=t:none;cue=open;stop=" .. STOP_NAME end
+  local m = depMinutes(d)
+  local cue = m <= 2 and "panic" or m <= 5 and "hurry" or (d.delay >= 5 and "worried" or "open")
+  return string.format(
+    "app=transit;tag=%s;cue=%s;stop=%s;line=%s;dest=%s;departs_in=%dm;delay=+%dm;stage=sign_92",
+    curTag(d), cue, STOP_NAME, d.label, d.dest, m, d.delay or 0)
 end
 
 local function syncMood(d)
@@ -43,17 +67,30 @@ local function syncMood(d)
   if fltTimer > 0 then pet.set_mood("cheer", "Checking " .. FILTERS[filterIdx][2] .. "!"); return end
   if not d then pet.set_mood("idle", "Checking MVG..."); return end
   local m = depMinutes(d)
-  if m == 0 then pet.set_mood("alert", d.label .. " departing!!")
-  elseif m <= 2 then pet.set_mood("alert", "RUN!! " .. d.label .. " in " .. m .. "m!!")
-  elseif m <= 5 then pet.set_mood("hurry", "Grab keys! " .. d.label .. " in " .. m .. "m!")
-  elseif d.delay and d.delay >= 5 then pet.set_mood("rain", "Classic MVG... +" .. d.delay .. "m!")
-  else pet.set_mood("idle", "Waiting for " .. d.label .. "...") end
+  if m == 0 then
+    pet.set_mood("panic", d.label .. " LEAVING NOW!!")
+  elseif m <= 2 then
+    pet.set_mood("panic", "RUN!! " .. d.label .. " in " .. m .. "m!!")
+  elseif m <= 5 then
+    pet.set_mood("hurry", "Grab keys! " .. d.label .. " in " .. m .. "m!")
+  elseif d.delay and d.delay >= 5 then
+    pet.set_mood("worried", "MVG delay +" .. d.delay .. "m on " .. d.label)
+  else
+    pet.set_mood("idle", "Waiting for " .. d.label .. " (" .. m .. "m)")
+  end
+  local tag = curTag(d)
+  if tag ~= lastTag then
+    lastTag = tag; aiBeat = {t = 0}; aiCool = mn(aiCool, 8)
+    if m <= 2 and AI and AI.event then AI.event("rush") end
+  end
 end
 
 local function fetch()
   if req or not (hub.http and hub.http.get) then return end
   local id, err = hub.http.get(BASE .. FILTERS[filterIdx][1])
-  if id then req = id; ageMs = 0 else status = err or "Offline" end
+  if id then req = id; ageMs = 0
+  elseif err and err:find("running", 1, true) then status = "Loading..."; ageMs = 44000
+  else status = err or "Offline" end
 end
 
 local function parse(body)
@@ -91,9 +128,50 @@ local function update(e)
 
   local dt = app.interval or 100
   ticks, ageMs, cycleMs = ticks + 1, ageMs + dt, cycleMs + dt
-  if holdMs > 0 then holdMs = math.max(0, holdMs - dt) end
-  if fltTimer > 0 then fltTimer = fltTimer - 1; if fltTimer == 0 then syncMood(deps[idx]) end end
-  if #deps > 1 and holdMs == 0 and cycleMs >= 5000 then
+  local d = deps[idx]
+  local mins = d and depMinutes(d) or 9
+  if mins == 0 then
+    departX = departX + 2.2
+    if departX > 106 then departX = -22 end
+  else
+    departX = 70
+  end
+
+  if aiCool > 0 then aiCool = aiCool - 1 end
+  if aiBeat.t > 0 then
+    aiBeat.t = aiBeat.t - 1
+    if aiBeat.t == 0 then
+      if aiStep == 1 and aiBeat.next_caption then
+        aiStep = 2; aiBeat.t = 48
+        if pet and pet.set_mood then
+          pet.set_mood(aiBeat.next_act or aiBeat.next_mood or "idle", aiBeat.next_caption)
+        end
+        if aiBeat.next_choreo and RG and RG.play_choreo then
+          RG.play_choreo(aiBeat.next_choreo, aiBeat.next_x or aiBeat.focus_x or 62, aiBeat.next_caption)
+        end
+      else
+        aiStep = 0; syncMood(d)
+      end
+    end
+  end
+  if AI and AI.enabled and AI.enabled() and ticks >= 20 then
+    local b = AI.poll()
+    if type(b) == "table" and b.caption then
+      if not b.tag or b.tag == curTag(d) then
+        if pet and pet.set_mood then pet.set_mood(b.act or b.mood, b.caption) end
+        if b.choreo and RG and RG.play_choreo then
+          RG.play_choreo(b.choreo, b.focus_x or 62, b.caption)
+        end
+        b.t = 46; aiBeat = b; aiStep = 1
+      end
+    elseif aiCool <= 0 and d and AI.request(aiCtx(d)) then
+      aiCool = 300
+    end
+  end
+
+  if holdMs > 0 then holdMs = mx(0, holdMs - dt) end
+  if fltTimer > 0 then fltTimer = fltTimer - 1; if fltTimer == 0 then syncMood(d) end end
+  if #deps > 1 and holdMs == 0 and cycleMs >= 6000 then
     cycleMs = 0; idx = idx % #deps + 1; syncMood(deps[idx])
   end
   if req then
@@ -105,51 +183,33 @@ local function update(e)
   elseif ageMs >= 30000 then
     fetch()
   end
-  local d = deps[idx]
-  local mins = d and depMinutes(d) or 9
+
   local delayed = d and d.delay and d.delay >= 5
   local vx = vehX(mins)
   if pet then
     local isBus = not (d and d.kind == "SBAHN")
-    local ax = isBus and (vx + 8) or nil
-    local fx = isBus and (mins <= 2 and 48 or 74)
-      or mins == 0 and math.min(68, vx - 8)
-      or mins <= 2 and 54
-      or delayed and 68 or nil
-    pet.step("tick", {embedded = true, no_props = true, ambient = (fltTimer == 0 and mins > 5 and not delayed), focus_x = fx, avoid_x = ax})
+    local ax = (isBus and vx >= -4 and vx <= 92) and (vx + 8) or nil
+    local fx = isBus and (mins <= 2 and 46 or 72)
+      or mins == 0 and mn(66, mx(34, vx - 6))
+      or mins <= 2 and 62
+      or delayed and 68 or 64
+    pet.step("tick", {
+      embedded = true, no_props = true, no_sky = true,
+      ambient = (fltTimer == 0 and mins > 5 and not delayed),
+      focus_x = fx, avoid_x = ax, look_x = 92,
+    })
   end
   app.interval = pet and pet.interval or 100
 end
 
 local function view()
   local cols, scale, W, H, GY = 100, 4, hub.width, hub.height, 96
-  local rows = math.min(52, (H - GY - 18) // scale)
+  local rows = mn(52, (H - GY - 18) // scale)
   local ground = rows - 2
-  local D = hub.draw
-  local useD = D and (not pet or pet.draw_rig ~= nil)
-  local g, span, rect, oval
-  if useD then
-    D.begin(cols, rows)
-    span, rect, oval = D.span, D.rect, D.oval
-  else
-    g = {}
-    for i = 1, rows do g[i] = string.rep("0", cols) end
-    span = function(y, a, b, ink)
-      y, a, b = round(y), math.max(1, round(a)), math.min(cols, round(b or a))
-      if g[y] and a <= b then
-        g[y] = g[y]:sub(1, a - 1) .. string.rep(ink or "1", b - a + 1) .. g[y]:sub(b + 1)
-      end
-    end
-    rect = function(x1, y1, x2, y2, ink) for y = round(y1), round(y2) do span(y, x1, x2, ink) end end
-    oval = function(cx, cy, rx, ry, ink)
-      for y = math.ceil(cy - ry), math.floor(cy + ry) do
-        local dx = rx * math.sqrt(math.max(0, 1 - ((y - cy) / ry) ^ 2)); span(y, cx - dx, cx + dx, ink)
-      end
-    end
-  end
+  D.begin(cols, rows)
+  local span, rect, oval = D.span, D.rect, D.oval
 
   span(ground, 1, cols)
-  -- Classic Munich 'H' bus-stop signpost on the right.
   rect(92, ground - 15, 93, ground - 1)
   oval(92.5, ground - 19, 4, 4); oval(92.5, ground - 19, 2.6, 2.6, "0")
   rect(91, ground - 21, 91, ground - 17); rect(94, ground - 21, 94, ground - 17); span(ground - 19, 91, 94)
@@ -174,21 +234,12 @@ local function view()
   if m <= 2 and ticks % 4 < 2 then span(vy, vx + vw, vx + vw + 1)
   elseif m == 0 then span(vy, vx - 3, vx - 2); span(vy - 1, vx - 5, vx - 4) end
 
-  if useD then
-    if pet and pet.draw_rig then
-      pet.draw_rig({cols = cols, ground = ground, no_floor = true, no_sky = true, no_props = true})
-      if hub.rig and hub.rig.draw_prop then hub.rig.draw_prop(ground) end
-    end
-  elseif pet and pet.draw_into then
-    pet.draw_into(g, {cols = cols, ground = ground, no_floor = true, no_sky = true, no_props = true})
+  if pet and pet.draw_rig then
+    pet.draw_rig({cols = cols, ground = ground, no_floor = true, no_sky = true, no_props = true})
   end
 
   local gridW = {type = "grid", x = 0, y = GY, cols = cols, rows = rows, scale = scale}
-  if useD then
-    if D.direct then gridW.draw_buf = true else gridW.cells = D.cells() end
-  else
-    gridW.cells = table.concat(g)
-  end
+  if D.direct then gridW.draw_buf = true else gridW.cells = D.cells() end
   local w = {
     gridW,
     {type = "rect", x = 8, y = 93, width = W - 16, height = 1},
@@ -209,7 +260,7 @@ local function view()
     w[#w + 1] = {text = (d.realtime and "LIVE" or "SCHED") .. del, x = 10, y = 50, scale = 2, width = 165}
     if #deps > 1 then
       local parts = {}
-      for k = 1, math.min(2, #deps - 1) do
+      for k = 1, mn(2, #deps - 1) do
         local nd = deps[(idx + k - 1) % #deps + 1]
         parts[#parts + 1] = nd.label .. " " .. depMinutes(nd) .. "m"
       end

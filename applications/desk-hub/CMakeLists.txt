@@ -26,9 +26,11 @@ target_sources(app PRIVATE
   src/apps/selector.c
   src/script/avatar_store.c
   src/script/companion_rig.c
+  src/script/draw_buf.c
   src/script/hub_config.c
   src/script/runner.c
   src/script/scene.c
+  src/script/script_util.c
   src/script/store.c
   src/web/web.c
 )
@@ -37,7 +39,7 @@ file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/generated)
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/index.html
   COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/prepare_web.py
     ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/generated/index.html
-  DEPENDS data/index.html tools/prepare_web.py)
+  DEPENDS data/index.html data/web/preview_shim.lua tools/prepare_web.py)
 add_custom_target(desk_hub_website DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/generated/index.html)
 add_dependencies(app desk_hub_website)
 if(CONFIG_BOARD_NATIVE_SIM)
@@ -48,6 +50,7 @@ if(CONFIG_BOARD_NATIVE_SIM)
   target_compile_definitions(app PRIVATE
     DESK_HUB_WEBSITE_PATH="${CMAKE_CURRENT_BINARY_DIR}/generated/index.html"
     DESK_HUB_TEMPLATES_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/templates"
+    DESK_HUB_CARDS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/cards"
     DESK_HUB_AVATARS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/avatars"
     DESK_HUB_MEMORIES_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/memories")
   target_compile_definitions(app PRIVATE DESK_HUB_WEB_PORT=8080 DESK_HUB_WEB_HOST=\"127.0.0.1\")
@@ -61,7 +64,7 @@ target_sources_ifdef(CONFIG_DESK_HUB_FIRMWARE_UPDATE app PRIVATE src/web/firmwar
 target_sources_ifdef(CONFIG_INPUT_SHELL app PRIVATE src/core/shell.c)
 
 target_sources_ifdef(CONFIG_HTTP_CLIENT app PRIVATE src/core/http_client.c src/script/http_service.c
-  src/script/companion_ai.c)
+  src/script/companion_memory.c src/script/companion_story.c src/script/companion_ai.c)
 target_sources_ifdef(CONFIG_HTTP_SERVER app PRIVATE src/web/http_server.c)
 
 if(CONFIG_SOC_ESP32S3)

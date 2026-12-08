@@ -21,6 +21,7 @@
 #include <zephyr/kernel.h>
 
 #define TEMPLATE_DIR "/data/templates"
+#define CARDS_DIR    "/data/cards"
 
 static bool template_filename(const char *name)
 {
@@ -38,13 +39,13 @@ static bool template_filename(const char *name)
 	return true;
 }
 
-static int read_template(const char *name, char *response, size_t capacity)
+static int read_lua_file(const char *dir, const char *name, char *response, size_t capacity)
 {
 	if (!template_filename(name)) {
 		return -EINVAL;
 	}
-	char path[sizeof(TEMPLATE_DIR) + 65];
-	snprintk(path, sizeof(path), TEMPLATE_DIR "/%.63s", name);
+	char path[96];
+	snprintk(path, sizeof(path), "%s/%.63s", dir, name);
 	struct fs_dirent info;
 	int ret = fs_stat(path, &info);
 	if (ret) {
@@ -70,6 +71,50 @@ static int read_template(const char *name, char *response, size_t capacity)
 	}
 	int close_ret = fs_close(&file);
 	return ret ? ret : close_ret;
+}
+
+static int read_template(const char *name, char *response, size_t capacity)
+{
+	return read_lua_file(TEMPLATE_DIR, name, response, capacity);
+}
+
+static int list_cards(char *response, size_t capacity)
+{
+	struct fs_dir_t dir;
+	struct fs_dirent entry;
+	fs_dir_t_init(&dir);
+	int ret = fs_opendir(&dir, CARDS_DIR);
+	if (ret == -ENOENT) {
+		snprintk(response, capacity, "[]");
+		return 0;
+	}
+	if (ret) {
+		return ret;
+	}
+	size_t pos = 0;
+	response[pos++] = '[';
+	while (!(ret = fs_readdir(&dir, &entry)) && entry.name[0]) {
+		if (entry.type != FS_DIR_ENTRY_FILE || !template_filename(entry.name) ||
+		    entry.size > SCRIPT_SOURCE_MAX) {
+			continue;
+		}
+		int written = snprintk(response + pos, capacity - pos, "%s\"%s\"",
+				       pos > 1 ? "," : "", entry.name);
+		if (written < 0 || (size_t)written >= capacity - pos - 1) {
+			ret = -ENOSPC;
+			break;
+		}
+		pos += written;
+	}
+	int close_ret = fs_closedir(&dir);
+	if (!ret) {
+		ret = close_ret;
+	}
+	if (!ret) {
+		response[pos++] = ']';
+		response[pos] = 0;
+	}
+	return ret;
 }
 
 static int list_templates(char *response, size_t capacity)
@@ -251,6 +296,26 @@ int web_request(const char *method, const char *path, const char *body, size_t l
 		}
 		if (ret) {
 			snprintk(response, capacity, "Template unavailable");
+			return ret == -ENOENT ? 404 : 400;
+		}
+		return 200;
+	}
+	if (!strcmp(method, "GET") && !strncmp(path, "/api/cards", 10)) {
+		if (!script_store_available()) {
+			snprintk(response, capacity, "App storage unavailable");
+			return 503;
+		}
+		int ret;
+		if (!strcmp(path, "/api/cards")) {
+			ret = list_cards(response, capacity);
+			*content_type = "application/json";
+		} else if (path[10] == '/') {
+			ret = read_lua_file(CARDS_DIR, path + 11, response, capacity);
+		} else {
+			return 404;
+		}
+		if (ret) {
+			snprintk(response, capacity, "Card unavailable");
 			return ret == -ENOENT ? 404 : 400;
 		}
 		return 200;

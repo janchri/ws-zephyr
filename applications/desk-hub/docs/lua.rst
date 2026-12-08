@@ -128,7 +128,7 @@ The system clock starts at firmware build time when unset. Lua clock values use 
 Limits and recovery
 -------------------
 
-Eight slots accept up to 16384 source bytes each in LittleFS. The Lua VM has a dedicated
+Eight slots accept up to 32768 source bytes each in LittleFS. The Lua VM has a dedicated
 256 KiB heap, a 100000-instruction budget per callback, and at most 80 widgets.
 Lua C-call/parser and string-pattern recursion limits are reduced to 32 for the
 embedded thread stack. LVGL has a separate 128 KiB widget heap.

@@ -9,7 +9,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #define SCRIPT_SLOTS      8
-#define SCRIPT_SOURCE_MAX 16384
+#define SCRIPT_SOURCE_MAX 32768
 #define SCRIPT_NAME_MAX   40
 
 /** @brief Menu metadata for one persistent slot. The array index is the slot ID. */

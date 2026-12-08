@@ -1,26 +1,48 @@
 -- Name: Clank
--- Hybrid skeletal/keyframe skin driven by firmware hub.rig + hub.draw.
+-- Retro CRT robot with crisp bezel, genuine CRT face expressions & safe wall-charger dock.
 local M, H = math, hub
 local sin, cos, abs, fl, mx, mn, sq = M.sin, M.cos, M.abs, M.floor, M.max, M.min, M.sqrt
 local D, R = H.draw, H.rig
-local P = {x = 50, vx = 0, lift = 0, squash = 1, lean = 0, head = 0, arm_l = 0, arm_r = 0, extra = 0, stride = 0, facing = 1, face = 0, frame = 0, ai = false, mood = "idle"}
+local P = {
+  x = 50, vx = 0, lift = 0, vy = 0, squash = 1, lean = 0, head = 0,
+  arm_l = 0, arm_r = 0, extra = 0, stride = 0, facing = 1, face = 0,
+  frame = 0, age = 0, dur = 48, ai = false, mood = "idle", choreo = "none",
+}
 local SLEEP_CTX = {focus_x = 20}
 local CAPS = {
-  idle = "Scanning desk...", calm = "Standby mode...", sleep = "Recharging... zzz", charge = "Recharging... zzz",
-  cheer = "Beep-boop beats!", rave = "Beep-boop rave!!", juggle = "Look, no hands!",
-  hurry = "Turbo mode!!", zoom = "Turbo mode!!", alert = "Alert!! Overload!!", overload = "Alert!! Overload!!",
-  rain = "Waterproof mode",
+  idle = "Scanning desk...", calm = "Standby diagnostics...", sleep = "Recharging... zzz",
+  snooze = "Recharging... zzz", charge = "Recharging... zzz", cheer = "Beep-boop beats!",
+  rave = "Beep-boop rave!!", juggle = "Look, no hands!", hurry = "Turbo mode!!",
+  panic = "CRITICAL!! MOVE IT!!", zoom = "Turbo mode!!", alert = "Alert!! Overload!!",
+  overload = "Alert!! Overload!!", rain = "Waterproof mode", boot = "Firmware nominal.",
+  radio = "Tuning signals...", peek = "Running desk scan...",
+  sad = "Error 404: Victory...", behind = "Morale low... :(", loss = "Diagnostics: oof...",
+  worried = "Ping spiking...",
 }
 
 R.reset(0)
-if R.set_acts then R.set_acts({"idle", "rave", "juggle", "zoom", "overload"}) end
+if R.set_acts then R.set_acts({
+  idle = {"idle", "rave", "juggle", "zoom", "overload"},
+  open = {"boot", "zoom", "radio", "juggle", "overload", "rave", "peek", "charge"},
+  cheer = {"rave", "juggle", "zoom", "radio"},
+  sad = {"boot", "peek"}, worried = {"boot", "peek"},
+  panic = {"overload", "zoom"}, hurry = {"overload", "zoom"},
+  quiet = {"boot", "peek", "charge"}, night = {"boot", "peek", "charge"},
+  rain = {"boot", "peek"},
+}) end
 
 local function rd(n) return fl(n + 0.5) end
+local function clamp(v, a, b) return v < a and a or v > b and b or v end
+local function is_sad()
+  return P.face == 8 or P.mood == "sad" or P.mood == "behind" or P.mood == "loss" or P.mood == "sulk"
+end
 
 local function step(e, ctx)
   if e ~= "tick" then return end
-  if P.mood == "sleep" or P.mood == "charge" then
+  local no_props = ctx and ctx.no_props or false
+  if not no_props and (P.mood == "sleep" or P.mood == "charge" or P.mood == "snooze") then
     SLEEP_CTX.avoid_x = ctx and ctx.avoid_x or nil
+    SLEEP_CTX.look_x = ctx and ctx.look_x or nil
     R.step(P, SLEEP_CTX)
   else
     R.step(P, ctx)
@@ -28,8 +50,8 @@ local function step(e, ctx)
 end
 
 local function draw_face(hx, hy, dir, face, fr)
-  local ex, ey = hx + dir * 0.9, hy - 0.5
-  local lx, rx = ex - 2.3, ex + 2.3
+  local ex, ey = rd(hx + dir * 0.9), rd(hy - 0.5)
+  local lx, rx = ex - 2, ex + 2
   if face == 1 then -- happy ^ ^
     D.span(ey - 1, lx, lx); D.span(ey, lx - 1, lx - 1); D.span(ey, lx + 1, lx + 1)
     D.span(ey - 1, rx, rx); D.span(ey, rx - 1, rx - 1); D.span(ey, rx + 1, rx + 1)
@@ -45,22 +67,23 @@ local function draw_face(hx, hy, dir, face, fr)
   elseif face == 4 then -- sleep - - + Z
     D.span(ey, lx - 1, lx + 1); D.span(ey, rx - 1, rx + 1)
     D.span(hy + 2, ex - 1, ex + 1)
-    local zy = hy - 9 - (fr // 4) % 4
-    D.bits(hx + 7, zy, 3, 3, 0x1D7)
+    D.bits(hx + 7, mx(2, hy - 9 - (fr // 4) % 4), 3, 3, 0x1D7)
   elseif face == 5 then -- dizzy X X
     D.line(lx - 1, ey - 1, lx + 1, ey + 1); D.line(lx - 1, ey + 1, lx + 1, ey - 1)
     D.line(rx - 1, ey - 1, rx + 1, ey + 1); D.line(rx - 1, ey + 1, rx + 1, ey - 1)
     D.span(hy + 2, ex - 2, ex - 1); D.span(hy + 1, ex, ex); D.span(hy + 2, ex + 1, ex + 2)
   elseif face == 6 then -- love hearts
-    D.bits(lx - 1, ey - 1, 3, 3, 0x17A)
-    D.bits(rx - 1, ey - 1, 3, 3, 0x17A)
+    D.bits(lx - 1, ey - 1, 3, 3, 0x17A); D.bits(rx - 1, ey - 1, 3, 3, 0x17A)
     D.span(hy + 2, ex - 2, ex + 2)
   elseif face == 7 then -- blink
     D.span(ey, lx - 1, lx + 1); D.span(ey, rx - 1, rx + 1)
     D.span(hy + 2, ex - 1, ex + 1)
-  else -- normal
-    D.rect(lx - 0.5, ey - 1, lx + 0.5, ey + 1)
-    D.rect(rx - 0.5, ey - 1, rx + 0.5, ey + 1)
+  elseif face == 8 then -- sad CRT :( eyes & frown
+    D.span(ey - 1, lx - 1, lx); D.span(ey, lx, lx + 1)
+    D.span(ey - 1, rx, rx + 1); D.span(ey, rx - 1, rx)
+    D.span(hy + 1, ex - 1, ex + 1); D.span(hy + 2, ex - 2, ex - 2); D.span(hy + 2, ex + 2, ex + 2)
+  else
+    D.rect(lx, ey - 1, lx + 1, ey + 1); D.rect(rx - 1, ey - 1, rx, ey + 1)
     D.span(hy + 2, ex - 1, ex + 1)
   end
 end
@@ -70,15 +93,15 @@ local function draw_rig(opts)
   local cols = opts.cols or 100
   local ground = opts.ground or 37
   local fr, cx, lift = P.frame, P.x, P.lift
-  local sqv = mx(0.65, mn(1.28, P.squash))
+  local sqv = clamp(P.squash, 0.65, 1.28)
   local dir = P.facing >= 0 and 1 or -1
+  local sad_droop = is_sad()
 
   if not opts.no_floor then
     D.span(ground, 1, cols)
     for x = 6, cols - 4, 14 do D.span(ground + 1, x, x + 1) end
   end
 
-  -- Shadow when airborne
   if lift > 1.2 then
     local sw = mx(2, rd(6 - lift * 0.35))
     D.span(ground - 1, cx - sw, cx + sw)
@@ -89,11 +112,10 @@ local function draw_rig(opts)
   local bw = 6.2 / sq(sqv)
   local lean_x = P.lean * 2.8
   local hip_y = foot_y - 4.2
-  local bx = cx + lean_x * 0.5
-  local by = hip_y - bh * 0.5
+  local bx = rd(cx + lean_x * 0.5)
+  local by = rd(hip_y - bh * 0.5)
 
-  -- Legs + boots (or rocket thrusters when jumping/flying)
-  local st = sin(P.stride) * (abs(P.vx) > 0.1 and 2.3 or 0.4)
+  local st = sad_droop and 0 or sin(P.stride) * (abs(P.vx) > 0.1 and 2.3 or 0.4)
   local lfx, rfx = cx - 3.0 + st, cx + 3.0 - st
   local lfy = foot_y - (st > 0 and st * 0.5 or 0)
   local rfy = foot_y - (st < 0 and -st * 0.5 or 0)
@@ -107,14 +129,14 @@ local function draw_rig(opts)
     D.tri(rfx - 1.2, rfy + 1, rfx + 1.2, rfy + 1, rfx, rfy + 1 + flm)
   end
 
-  local asleep = P.face == 4 or P.mood == "sleep" or P.mood == "charge"
-  local docked = asleep and not P.ai and bx <= 23
+  local asleep = P.face == 4 or P.mood == "sleep" or P.mood == "charge" or P.mood == "snooze"
+  local show_outlet = asleep and not opts.no_props
+  local docked = show_outlet and bx <= 24
 
-  -- Articulated arms + pincer claws (left arm plugs straight into wall outlet once docked!)
   local sy = by - bh * 0.25
   local function arm(side, val)
     local sx = bx + side * (bw + 0.5)
-    local ang = -0.55 + val * 1.35
+    local ang = sad_droop and -1.1 or (-0.55 + val * 1.35)
     local ex = sx + side * cos(ang) * 4.0
     local ey = sy - sin(ang) * 4.0
     local hx = ex + side * cos(ang + 0.35) * 3.4
@@ -127,65 +149,64 @@ local function draw_rig(opts)
   if not docked then arm(-1, P.arm_l) end
   arm(1, P.arm_r)
 
-  -- Rounded robot torso + animated chest battery/equalizer
-  D.rect(bx - bw, by - bh * 0.5, bx + bw, by + bh * 0.5)
-  D.span(by - bh * 0.5, bx - bw, bx - bw, "0"); D.span(by - bh * 0.5, bx + bw, bx + bw, "0")
-  D.rect(bx - bw + 2, by - bh * 0.3, bx + bw - 2, by + bh * 0.3, "0")
-  local bars = docked and ((fr // 6) % 3 + 1) or asleep and 1 or mx(1, mn(3, rd(2 + P.extra * 1.2 + sin(fr * 0.3) * 0.6)))
+  local tw = rd(bw)
+  local th2 = rd(bh * 0.5)
+  D.rect(bx - tw, by - th2, bx + tw, by + th2)
+  D.span(by - th2, bx - tw, bx - tw, "0"); D.span(by - th2, bx + tw, bx + tw, "0")
+  D.rect(bx - tw + 2, by - th2 + 2, bx + tw - 2, by + th2 - 2, "0")
+  local bars = docked and ((fr // 6) % 3 + 1) or (asleep or sad_droop) and 1 or mx(1, mn(3, rd(2 + P.extra * 1.2 + sin(fr * 0.3) * 0.6)))
   for i = 0, bars - 1 do
-    local x0 = rd(bx - 3 + i * 3)
+    local x0 = bx - 3 + i * 3
     D.rect(x0, by - 1, x0 + 1, by + 1)
   end
 
-  -- Left wall outlet: visible during offline sleep/charge; hidden while AI improvises its own recharge
-  if asleep and not P.ai then
+  if show_outlet then
     local oy = ground - 8
     D.rect(2, oy - 3, 6, oy + 3)
     D.rect(3, oy - 2, 5, oy + 2, "0")
     D.span(oy - 1, 4, 4); D.span(oy + 1, 4, 4)
     if docked then
       D.rect(6, oy - 1, 8, oy + 1)
-      local px, py = bx - bw, by + 1
+      local px, py = bx - tw, by + 1
       D.line(8, oy, (8 + px) * 0.5, oy + 2, 0.35)
       D.line((8 + px) * 0.5, oy + 2, px, py, 0.35)
       if fr % 8 < 4 then D.span(oy - 3, 7, 7) end
     end
   end
 
-  -- Stretchy coil spring neck
-  local neck_b = by - bh * 0.5
-  local head_h = 9.0
-  local neck_len = mx(1.2, 1.8 + P.head * 0.75)
-  local hx = bx + lean_x * 1.15
-  local hy = neck_b - neck_len - head_h * 0.5
+  local neck_b = by - th2
+  local head_h = 8
+  local neck_len = mx(1, rd(1.8 + P.head * 0.7))
+  local hx = rd(bx + lean_x * 1.15)
+  local hy = mx(opts.no_sky and 13 or 9, rd(neck_b - neck_len - head_h * 0.5))
   D.line(bx - 1, neck_b, hx + 1, neck_b - neck_len * 0.5, 0.3)
   D.line(hx + 1, neck_b - neck_len * 0.5, hx - 1, neck_b - neck_len, 0.3)
 
-  -- Retro CRT monitor head + ear bolts + expression
-  local hw = 7.2
-  D.rect(hx - hw, hy - 4.5, hx + hw, hy + 4.5)
-  D.span(hy - 4.5, hx - hw, hx - hw, "0"); D.span(hy - 4.5, hx + hw, hx + hw, "0")
-  D.span(hy + 4.5, hx - hw, hx - hw, "0"); D.span(hy + 4.5, hx + hw, hx + hw, "0")
-  D.rect(hx - hw - 1.5, hy - 1.5, hx - hw - 1, hy + 1.5)
-  D.rect(hx + hw + 1, hy - 1.5, hx + hw + 1.5, hy + 1.5)
+  -- Integer-snapped CRT monitor head for razor-sharp, flicker-free bezel
+  local hw = 7
+  D.rect(hx - hw, hy - 4, hx + hw, hy + 4)
+  D.span(hy - 4, hx - hw, hx - hw, "0"); D.span(hy - 4, hx + hw, hx + hw, "0")
+  D.span(hy + 4, hx - hw, hx - hw, "0"); D.span(hy + 4, hx + hw, hx + hw, "0")
+  D.rect(hx - hw - 2, hy - 1, hx - hw - 1, hy + 1)
+  D.rect(hx + hw + 1, hy - 1, hx + hw + 2, hy + 1)
   D.rect(hx - hw + 2, hy - 3, hx + hw - 2, hy + 3, "0")
-  draw_face(hx, hy, dir, (asleep and not docked) and 3 or P.face, fr)
+  draw_face(hx, hy, dir, sad_droop and 8 or ((asleep and not docked and not opts.no_props) and 4 or P.face), fr)
 
-  -- Antenna rod + reactive spark tip
-  local ab_y = hy - 4.5
-  local ax = hx + P.extra * 3.8 - P.vx * 0.7
-  local ay = ab_y - 3.2 - abs(P.extra) * 0.9
+  -- Antenna rod (droops sideways when sad!)
+  local ab_y = hy - 4
+  local ax = hx + (sad_droop and -dir * 4.5 or (P.extra * 3.6 - P.vx * 0.7))
+  local ay = mx(opts.no_sky and 9 or 2, ab_y - (sad_droop and 1.2 or (3.0 + abs(P.extra) * 0.8)))
   D.line(hx, ab_y, ax, ay, 0.3)
-  D.oval(ax, ay, 1.3, 1.3)
-  if (abs(P.extra) > 0.65 or P.ai or P.mood == "overload") and (fr % 4 < 2) then
-    D.span(ay - 2.5, ax, ax); D.span(ay, ax - 2.8, ax - 2.8); D.span(ay, ax + 2.8, ax + 2.8)
+  D.oval(ax, ay, 1.2, 1.2)
+  if (P.mood == "overload" or P.mood == "panic" or P.mood == "alert") and (fr % 4 < 2) then
+    D.span(mx(opts.no_sky and 8 or 1, ay - 2.5), ax, ax); D.span(ay, ax - 2.8, ax - 2.8); D.span(ay, ax + 2.8, ax + 2.8)
   end
-  -- Signature quirk: 3-ball pixel juggling arc above Clank's claws during "juggle" / "rave"!
+
   if P.mood == "juggle" or P.mood == "rave" then
     for i = 0, 2 do
       local a = fr * 0.32 + i * 2.094
       local jx = bx + cos(a) * 11.5
-      local jy = mx(3, hy - 2 - abs(sin(a)) * 8.5)
+      local jy = mx(opts.no_sky and 12 or 3, hy - 2 - abs(sin(a)) * 8.5)
       D.oval(jx, jy, 1.3, 1.3)
     end
   end
@@ -197,7 +218,7 @@ local function draw_into(grid, opts)
   local rows = #grid
   local ground = opts.ground or (rows - 6)
   D.load(grid)
-  draw_rig({cols = cols, ground = ground, no_floor = opts.no_floor, no_props = opts.no_props})
+  draw_rig({cols = cols, ground = ground, no_floor = opts.no_floor, no_sky = opts.no_sky, no_props = opts.no_props})
   R.draw_prop(ground)
   D.store(grid)
   return grid
@@ -209,7 +230,7 @@ local function draw(opts)
   local rows = opts.rows or mn(60, (H.height - y0 - 20) // scale)
   local ground = opts.ground or (rows - 6)
   D.begin(cols, rows)
-  draw_rig({cols = cols, ground = ground, no_floor = opts.no_floor, no_props = opts.no_props})
+  draw_rig({cols = cols, ground = ground, no_floor = opts.no_floor, no_sky = opts.no_sky, no_props = opts.no_props})
   if opts.direct and D.direct then
     return {type = "grid", x = x0, y = y0, cols = cols, rows = rows, scale = scale, draw_buf = true}
   end
