@@ -111,7 +111,7 @@ class ScriptIntegrationTests(unittest.TestCase):
             ('return ' + '{' * 100 + '1' + '}' * 100, 'C stack overflow'),
             ('while true do end', 'instruction budget'),
             ('return {render=function() while true do end end}', 'instruction budget'),
-            ('return {render=function() return {{text=string.rep("x",300000)}} end}', 'memory'),
+            ('return {render=function() return {{text=string.rep("x",600000)}} end}', 'memory'),
             ('return {render=function() return {{text=string.rep("x",257)}} end}', 'label text'),
             ('return {render=function() return {{type="unknown"}} end}', 'unknown widget'),
             (

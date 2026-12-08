@@ -129,7 +129,7 @@ Limits and recovery
 -------------------
 
 Eight slots accept up to 32768 source bytes each in LittleFS. The Lua VM has a dedicated
-288 KiB heap, a 100000-instruction budget per callback, and at most 80 widgets.
+512 KiB heap, a 100000-instruction budget per callback, and at most 80 widgets.
 Lua C-call/parser and string-pattern recursion limits are reduced to 32 for the
 embedded thread stack. LVGL has a separate 128 KiB widget heap.
 Base, table, string and math libraries are available. Filesystem, raw network,
