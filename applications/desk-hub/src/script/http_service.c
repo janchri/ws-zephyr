@@ -283,6 +283,9 @@ static int json_decode(lua_State *L)
 		}
 		return luaL_error(L, "JSON exceeds %d bytes", HTTP_BODY_MAX);
 	}
+	if (length > 2048) {
+		lua_gc(L, LUA_GCCOLLECT, 0);
+	}
 	struct json_parser parser = {.pos = source, .end = source + length};
 	int base = lua_gettop(L);
 	if (json_value(&parser, L)) {

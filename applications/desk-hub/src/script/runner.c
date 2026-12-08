@@ -34,7 +34,7 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(desk_hub_lua);
 
-static uint8_t lua_memory[288 * 1024] SCRIPT_RAM;
+static uint8_t lua_memory[512 * 1024] SCRIPT_RAM;
 static char source[SCRIPT_SOURCE_MAX + 1] SCRIPT_RAM;
 static struct sys_heap heap;
 static unsigned instructions;
@@ -535,7 +535,7 @@ static int run_frames(lua_State *L, int interval)
 			return ret;
 		}
 		lua_settop(L, 1);
-		if (lua_gc(L, LUA_GCCOUNT, 0) > 190) {
+		if (lua_gc(L, LUA_GCCOUNT, 0) > 320) {
 			lua_gc(L, LUA_GCCOLLECT, 0);
 		} else {
 			lua_gc(L, LUA_GCSTEP, 16);
