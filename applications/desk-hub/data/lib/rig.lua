@@ -290,7 +290,7 @@ local function step(P, opts)
   r.frame = r.frame + 1
   r.clip_age = r.clip_age + 1
   if r.clip_age > r.clip_dur then
-    if r.ai_active then r.ai_active, r.pin_text = false, nil end
+    if r.ai_active then r.ai_active = false end
     if r.calm then
       r.cur_act = "calm"
     elseif r.mood == "idle" and #r.acts > 0 then

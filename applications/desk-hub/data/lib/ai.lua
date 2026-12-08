@@ -226,17 +226,16 @@ local function build_request(model, cue, cue_acts, mem, ctx, life_str, hist_str)
   local sys = fmt(
     'You direct a living 1-bit pixel desk pet on stage x=18..76 (right props near x=92). '
     .. 'Follow memory.md strictly: %s Story rule: %s Reply ONLY compact JSON (no markdown): '
-    .. '{"mood":"%s","act":"%s","choreo":"%s","target":"center|left|right|prop|away_prop",'
-    .. '"emote":"none|heart|spark|music|question|alert|zzz|sweat","caption":"<=26 ASCII chars",'
-    .. '"next_mood":"%s","next_act":"%s","next_choreo":"%s",'
-    .. '"next_target":"center|left|right|prop|away_prop","next_emote":"...","next_caption":"<=26 ASCII chars"}. '
-    .. 'Beat 1 is the immediate genuine reaction to Desk; Beat 2 (next_*) is the natural follow-up ~4s later. '
-    .. 'Optional "kf":[{t,x,lift,squash,lean,head,arm_l,arm_r,extra,face}] for custom keyframes. '
+    .. '{"beats":[{"mood":"%s","act":"%s","choreo":"%s","target":"center|left|right|prop|away_prop",'
+    .. '"emote":"none|heart|spark|music|question|alert|zzz|sweat","caption":"<=26 ASCII chars"},...]}. '
+    .. 'Write 8 varied beats (~7.5s each, covering the next 60s) as an evolving mini-story reacting to Desk: '
+    .. 'vary acts, choreos, targets, and captions across beats. '
+    .. 'Optional "kf":[{t,x,lift,squash,lean,head,arm_l,arm_r,extra,face}] on a beat for custom keyframes. '
     .. 'Captions <=26 ASCII chars, no emojis, mention Desk details directly, never repeat Avoid.',
-    mem or "", r.rule, r.moods, acts, r.choreos, r.moods, acts, r.choreos)
+    mem or "", r.rule, r.moods, acts, r.choreos)
   local usr = fmt("Desk: %s. Life: %s. Avoid: %s", ctx or "", life_str or "", hist_str or "")
   return fmt(
-    '{"model":"%s",%s"temperature":0.9,"max_tokens":800,"messages":['
+    '{"model":"%s",%s"temperature":0.9,"max_tokens":1600,"messages":['
     .. '{"role":"system","content":"%s"},{"role":"user","content":"%s"}]}',
     json_esc(model or "gpt-4.1-nano"), extra, json_esc(sys), json_esc(usr))
 end
@@ -245,6 +244,29 @@ local function norm_choreo(raw, allowed)
   local canon = CHOREO_ALIAS[raw or ""]
   if canon and in_pipe(canon, allowed) then return canon end
   return first_pipe(allowed)
+end
+
+local function parse_beat(d, r, a_allow, all_acts, fallback_cap)
+  if type(d) ~= "table" then return nil end
+  local mood = in_pipe(d.mood, r.moods) and d.mood or first_pipe(r.moods)
+  local act = (all_acts and in_pipe(d.act, all_acts) and (a_allow == "" or in_pipe(d.act, a_allow)))
+              and d.act or (a_allow ~= "" and first_pipe(a_allow) or nil)
+  local choreo = norm_choreo(d.choreo, r.choreos)
+  local fx = tonumber(d.x) or tonumber(d.focus_x)
+  fx = (fx and fx >= 18 and fx <= 82) and math.floor(fx + 0.5) or TARGET_X[d.target] or nil
+  local cap = clean_ascii(d.caption, 28)
+  if cap == "" then cap = fallback_cap or "" end
+  if cap == "" then return nil end
+  local b = {
+    mood = mood, act = act, choreo = choreo, target = d.target,
+    emote = d.emote or "none", focus_x = fx, caption = cap,
+  }
+  if type(d.kf) == "table" and #d.kf >= 2 then
+    b.kf = d.kf
+    b.prop_mode = d.prop_mode
+    b.prop = d.prop
+  end
+  return b
 end
 
 local function parse_response(resp_json, ctx, cue_acts, all_acts)
@@ -265,48 +287,53 @@ local function parse_response(resp_json, ctx, cue_acts, all_acts)
   if type(d) ~= "table" then
     local cap = clean_ascii(content, 28)
     if cap == "" then return nil end
-    return {
+    local b1 = {
       mood = first_pipe(r.moods),
       act = a_allow ~= "" and first_pipe(a_allow) or nil,
       choreo = first_pipe(r.choreos),
       caption = cap,
-      tag = tag,
+    }
+    return {
+      mood = b1.mood, act = b1.act, choreo = b1.choreo, caption = b1.caption,
+      tag = tag, beats = {b1},
     }
   end
 
-  local mood = in_pipe(d.mood, r.moods) and d.mood or first_pipe(r.moods)
-  local act = (all_acts and in_pipe(d.act, all_acts) and (a_allow == "" or in_pipe(d.act, a_allow)))
-              and d.act or (a_allow ~= "" and first_pipe(a_allow) or nil)
-  local choreo = norm_choreo(d.choreo, r.choreos)
-  local fx = tonumber(d.x) or tonumber(d.focus_x)
-  fx = (fx and fx >= 18 and fx <= 82) and math.floor(fx + 0.5) or TARGET_X[d.target] or nil
-
-  local cap = clean_ascii(d.caption, 28)
-  local ncap = clean_ascii(d.next_caption, 28)
-  if cap == "" then
-    if ncap ~= "" then cap, ncap = ncap, ""
-    else cap = act or "Check this out!" end
+  local beats = {}
+  if type(d.beats) == "table" and #d.beats >= 1 then
+    for i = 1, math.min(10, #d.beats) do
+      local b = parse_beat(d.beats[i], r, a_allow, all_acts, i == 1 and "Check this out!" or nil)
+      if b then beats[#beats + 1] = b end
+    end
   end
+  if #beats == 0 then
+    local ncap = clean_ascii(d.next_caption, 28)
+    local b1 = parse_beat(d, r, a_allow, all_acts, ncap ~= "" and ncap or (d.act or "Check this out!"))
+    if b1 then
+      beats[1] = b1
+      if ncap ~= "" and clean_ascii(d.caption, 28) ~= "" then
+        local b2 = parse_beat({
+          mood = d.next_mood, act = d.next_act, choreo = d.next_choreo,
+          target = d.next_target, x = d.next_x, emote = d.next_emote, caption = d.next_caption,
+        }, r, a_allow, all_acts)
+        if b2 then beats[2] = b2 end
+      end
+    end
+  end
+  if #beats == 0 then return nil end
 
-  local beat = {
-    mood = mood, act = act, choreo = choreo, target = d.target,
-    emote = d.emote or "none", focus_x = fx, caption = cap, tag = tag,
+  local b1, b2 = beats[1], beats[2]
+  local res = {
+    mood = b1.mood, act = b1.act, choreo = b1.choreo, target = b1.target,
+    emote = b1.emote, focus_x = b1.focus_x, caption = b1.caption,
+    kf = b1.kf, prop_mode = b1.prop_mode, prop = b1.prop,
+    tag = tag, beats = beats,
   }
-  if ncap ~= "" then
-    beat.next_mood = in_pipe(d.next_mood, r.moods) and d.next_mood or first_pipe(r.moods)
-    beat.next_act = (all_acts and in_pipe(d.next_act, all_acts) and (a_allow == "" or in_pipe(d.next_act, a_allow)))
-                    and d.next_act or (a_allow ~= "" and first_pipe(a_allow) or nil)
-    beat.next_choreo = norm_choreo(d.next_choreo, r.choreos)
-    local nx = tonumber(d.next_x)
-    beat.next_x = (nx and nx >= 18 and nx <= 82) and math.floor(nx + 0.5) or TARGET_X[d.next_target] or nil
-    beat.next_caption = ncap
+  if b2 then
+    res.next_mood, res.next_act, res.next_choreo = b2.mood, b2.act, b2.choreo
+    res.next_x, res.next_caption = b2.focus_x, b2.caption
   end
-  if type(d.kf) == "table" and #d.kf >= 2 then
-    beat.kf = d.kf
-    beat.prop_mode = d.prop_mode
-    beat.prop = d.prop
-  end
-  return beat
+  return res
 end
 
 -- ---------- Async driver (shared by dashboard & solo companion) ----------
@@ -346,8 +373,10 @@ local function poll()
   if r.status and r.status >= 200 and r.status < 300 and type(r.body) == "string" then
     local beat = parse_response(r.body, p.ctx, p.cue_acts, p.all_acts)
     if beat then
-      hist_i = hist_i % 3 + 1
-      history[hist_i] = beat.caption
+      for i = 1, math.min(2, #(beat.beats or {})) do
+        hist_i = hist_i % 3 + 1
+        history[hist_i] = beat.beats[i].caption
+      end
       ensure_life()
       life.curiosity = clamp(life.curiosity - 8, 30, 95)
       return beat

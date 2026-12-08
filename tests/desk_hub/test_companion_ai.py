@@ -305,6 +305,82 @@ print("dynamic dashboard apps ok")
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn('dynamic dashboard apps ok', res.stdout)
 
+    def test_ai_multi_beat_sequence_and_one_minute_cadence(self):
+        script = r'''
+local root = arg[1]
+local function read(p) local f = assert(io.open(p)); local s = f:read("a"); f:close(); return s end
+assert(load(read(root .. "/web/preview_shim.lua"), "shim"))()
+SET_RIG(read(root .. "/lib/rig.lua"))
+for _, m in ipairs({"ai", "dashboard"}) do
+  REG_CARD(m, read(root .. "/lib/" .. m .. ".lua"))
+end
+REG_CARD("desk", read(root .. "/apps/desk.lua"))
+REG("mochi", read(root .. "/avatars/mochi.lua"))
+SET_ACT("mochi")
+SET_CLK(2026, 12, 8, 14, 0, 0, "14:00:00", "2026-12-08")
+SET_CFG(25, 45, "STOP", "id", "Munich", "CET", 87, "desk", 0)
+hub.config = function()
+  return {
+    city = "Munich", tz = "CET", cards = "desk", auto_rotate = 0,
+    ai_enabled = true, ai_provider = "groq", ai_model = "openai/gpt-oss-120b",
+  }
+end
+local ai_calls, seq, inflight = 0, 0, nil
+local items = {}
+for k = 1, 8 do
+  items[k] = string.format(
+    '{\\"mood\\":\\"idle\\",\\"act\\":\\"prowl\\",\\"choreo\\":\\"hover_swoop\\",'
+    .. '\\"caption\\":\\"Beat %d\\"}', k)
+end
+local eight_beats = '{"choices":[{"message":{"content":"{\\"beats\\":['
+  .. table.concat(items, ",") .. ']}"}}]}'
+hub.http.get = function()
+  seq = seq + 1
+  inflight = {id = seq, body = "{}"}
+  return seq
+end
+hub.http.post_ai = function(body)
+  assert(body:find("8 varied beats", 1, true), "prompt missing 8-beat instruction")
+  ai_calls = ai_calls + 1
+  seq = seq + 1
+  inflight = {id = seq, body = eight_beats}
+  return seq
+end
+hub.http.poll = function(id)
+  if inflight and inflight.id == id then
+    local r = {status = 200, body = inflight.body}
+    inflight = nil
+    return r
+  end
+end
+
+local app = hub.module.load("dashboard").app({cards = "desk"})
+local seen = {}
+for i = 1, 610 do
+  local w = app.render("tick")
+  for _, x in ipairs(w) do
+    if x.text and x.text:match("^Beat %d$") then seen[x.text] = true end
+  end
+end
+assert(ai_calls == 1, "expected 1 AI call in ~60s, got " .. ai_calls)
+for k = 1, 8 do
+  assert(seen["Beat " .. k], "missing Beat " .. k)
+end
+-- By tick 630 (> 60s after tick 20 call), the 2nd AI call should fire.
+for i = 1, 20 do app.render("tick") end
+assert(ai_calls == 2, "expected 2nd AI call after 60s, got " .. ai_calls)
+print("multi-beat 1-min ai ok")
+'''
+        res = subprocess.run(
+            [LUA, '-', str(ROOT / 'applications/desk-hub/data')],
+            input=script,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('multi-beat 1-min ai ok', res.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()
