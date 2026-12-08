@@ -219,20 +219,53 @@ local function record_event(kind)
 end
 
 -- ---------- Prompt building & response parsing ----------
+local function parse_hub_cues(ctx)
+  local cards_allow = type(ctx) == "string" and ctx:match("cards=([^;%s]+)") or nil
+  local card_cues = {}
+  if type(ctx) == "string" then
+    local hub_s = ctx:match("hub=%[(.-)%]")
+    if hub_s then
+      for cname, ccue in hub_s:gmatch("([%w_%-]+)%(([%a]+)%)") do
+        if CUE_RULES[ccue] then card_cues[cname] = ccue end
+      end
+    end
+  end
+  return cards_allow, card_cues
+end
+
 local function build_request(model, cue, cue_acts, mem, ctx, life_str, hist_str)
   local r = CUE_RULES[cue] or CUE_RULES.open
   local acts = (cue_acts and cue_acts ~= "") and cue_acts or "idle"
+  local cards_allow = parse_hub_cues(ctx)
+  local multi = cards_allow and cards_allow:find("|", 1, true) ~= nil
   local extra = (model and model:find("gpt-oss", 1, true)) and '"reasoning_effort":"low",' or ""
-  local sys = fmt(
-    'You direct a living 1-bit pixel desk pet on stage x=18..76 (right props near x=92). '
-    .. 'Follow memory.md strictly: %s Story rule: %s Reply ONLY compact JSON (no markdown): '
-    .. '{"beats":[{"mood":"%s","act":"%s","choreo":"%s","target":"center|left|right|prop|away_prop",'
-    .. '"emote":"none|heart|spark|music|question|alert|zzz|sweat","caption":"<=26 ASCII chars"},...]}. '
-    .. 'Write 10 varied beats (~5-6s each, covering the next 60s) as an evolving mini-story reacting to Desk: '
-    .. 'vary acts, choreos, targets, and captions across beats. '
-    .. 'Optional "kf":[{t,x,lift,squash,lean,head,arm_l,arm_r,extra,face}] on a beat for custom keyframes. '
-    .. 'Captions <=26 ASCII chars, no emojis, mention Desk details directly, never repeat Avoid.',
-    mem or "", r.rule, r.moods, acts, r.choreos)
+  local sys
+  if multi then
+    local all_acts = (H.rig and H.rig.get_cue_acts and H.rig.get_cue_acts("open")) or acts
+    if all_acts == "" then all_acts = acts end
+    sys = fmt(
+      'You direct a living 1-bit pixel desk pet and its Living Home cards on stage x=18..76 (right props near x=92). '
+      .. 'Follow memory.md strictly: %s Reply ONLY compact JSON (no markdown): '
+      .. '{"beats":[{"card":"%s","mood":"idle|calm|cheer|hurry|alert|sad|worried|rain|sleep|panic",'
+      .. '"act":"%s","choreo":"hop_cheer|hover_swoop|loop_twirl|peek_shy|show_off|pace_worry|droop_sigh|dash_panic|startle_jump|bask_calm",'
+      .. '"target":"center|left|right|prop|away_prop","caption":"<=26 ASCII chars"},...]}. '
+      .. 'Write 10 varied beats (~5-6s each, covering the next 60s) as one cohesive mini-story across the cards in hub=[...]: '
+      .. 'group 2-4 consecutive beats per card before switching; match each beat mood/act/choreo/caption to that card cue & live status. '
+      .. 'Optional "kf":[{t,x,lift,squash,lean,head,arm_l,arm_r,extra,face}] on a beat for custom keyframes. '
+      .. 'Captions <=26 ASCII chars, no emojis, mention card details directly, never repeat Avoid.',
+      mem or "", cards_allow, all_acts)
+  else
+    sys = fmt(
+      'You direct a living 1-bit pixel desk pet on stage x=18..76 (right props near x=92). '
+      .. 'Follow memory.md strictly: %s Story rule: %s Reply ONLY compact JSON (no markdown): '
+      .. '{"beats":[{"mood":"%s","act":"%s","choreo":"%s","target":"center|left|right|prop|away_prop",'
+      .. '"emote":"none|heart|spark|music|question|alert|zzz|sweat","caption":"<=26 ASCII chars"},...]}. '
+      .. 'Write 10 varied beats (~5-6s each, covering the next 60s) as an evolving mini-story reacting to Desk: '
+      .. 'vary acts, choreos, targets, and captions across beats. '
+      .. 'Optional "kf":[{t,x,lift,squash,lean,head,arm_l,arm_r,extra,face}] on a beat for custom keyframes. '
+      .. 'Captions <=26 ASCII chars, no emojis, mention Desk details directly, never repeat Avoid.',
+      mem or "", r.rule, r.moods, acts, r.choreos)
+  end
   local usr = fmt("Desk: %s. Life: %s. Avoid: %s", ctx or "", life_str or "", hist_str or "")
   return fmt(
     '{"model":"%s",%s"temperature":0.9,"max_tokens":1800,"messages":['
@@ -294,6 +327,9 @@ local function parse_response(resp_json, ctx, cue_acts, all_acts)
   local cue = classify_cue(ctx)
   local r = CUE_RULES[cue] or CUE_RULES.open
   local tag = type(ctx) == "string" and ctx:match("tag=([^;%s]+)") or nil
+  local app_id = type(ctx) == "string" and ctx:match("app=([^;%s]+)") or nil
+  local cards_allow, card_cues = parse_hub_cues(ctx)
+  local multi = cards_allow and cards_allow:find("|", 1, true) ~= nil
   local a_allow = (cue_acts and cue_acts ~= "") and cue_acts or ""
 
   local body = content:match("%b{}")
@@ -306,32 +342,51 @@ local function parse_response(resp_json, ctx, cue_acts, all_acts)
       act = a_allow ~= "" and first_pipe(a_allow) or nil,
       choreo = first_pipe(r.choreos),
       caption = cap,
+      card = multi and first_pipe(cards_allow) or app_id,
     }
     return {
       mood = b1.mood, act = b1.act, choreo = b1.choreo, caption = b1.caption,
-      tag = tag, beats = {b1},
+      tag = tag, app = app_id, multi = multi, beats = {b1},
     }
   end
 
   local beats = {}
   if type(d.beats) == "table" and #d.beats >= 1 then
+    local cur_card = multi and first_pipe(cards_allow) or app_id
     for i = 1, math.min(10, #d.beats) do
+      local item = d.beats[i]
       local prev = beats[#beats]
-      local b = parse_beat(d.beats[i], r, a_allow, all_acts, i == 1 and "Check this out!" or nil, prev and prev.choreo)
-      if b then beats[#beats + 1] = b end
+      local bc = cur_card
+      if multi and type(item) == "table" and type(item.card) == "string" and in_pipe(item.card, cards_allow) then
+        bc = item.card
+        cur_card = bc
+      end
+      local bcue = (multi and bc and card_cues[bc]) or cue
+      local br = CUE_RULES[bcue] or r
+      local ba = (multi and H.rig and H.rig.get_cue_acts and H.rig.get_cue_acts(bcue)) or a_allow
+      if ba == "" then ba = a_allow end
+      local b = parse_beat(item, br, ba, all_acts, i == 1 and "Check this out!" or nil, prev and prev.choreo)
+      if b then
+        b.card = bc
+        beats[#beats + 1] = b
+      end
     end
   end
   if #beats == 0 then
     local ncap = clean_ascii(d.next_caption, 28)
     local b1 = parse_beat(d, r, a_allow, all_acts, ncap ~= "" and ncap or (d.act or "Check this out!"))
     if b1 then
+      b1.card = multi and first_pipe(cards_allow) or app_id
       beats[1] = b1
       if ncap ~= "" and clean_ascii(d.caption, 28) ~= "" then
         local b2 = parse_beat({
           mood = d.next_mood, act = d.next_act, choreo = d.next_choreo,
           target = d.next_target, x = d.next_x, emote = d.next_emote, caption = d.next_caption,
         }, r, a_allow, all_acts)
-        if b2 then beats[2] = b2 end
+        if b2 then
+          b2.card = b1.card
+          beats[2] = b2
+        end
       end
     end
   end
@@ -342,7 +397,7 @@ local function parse_response(resp_json, ctx, cue_acts, all_acts)
     mood = b1.mood, act = b1.act, choreo = b1.choreo, target = b1.target,
     emote = b1.emote, focus_x = b1.focus_x, caption = b1.caption,
     kf = b1.kf, prop_mode = b1.prop_mode, prop = b1.prop,
-    tag = tag, beats = beats,
+    tag = tag, app = app_id, multi = multi, beats = beats,
   }
   if b2 then
     res.next_mood, res.next_act, res.next_choreo = b2.mood, b2.act, b2.choreo
