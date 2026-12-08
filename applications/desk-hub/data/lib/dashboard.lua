@@ -17,8 +17,13 @@ function dashboard.app(opts)
   local ONLINE = DEV.wifi_enabled ~= false and not DEV.ap_mode
   local HTTP_WAIT = DEV.preview and 1 or 8
   local SETUP_HINT = DEV.setup_hint or "Check Wi-Fi"
-  local ROTATE_TICKS = (tonumber(CFG.auto_rotate) or 20) * 10
-  local AI_INTERVAL = 600
+  local raw_rot = tonumber(CFG.auto_rotate)
+  if raw_rot == nil then raw_rot = 30 end
+  local ROTATE_SEC = raw_rot <= 0 and 0 or mx(30, raw_rot)
+  local ROTATE_TICKS = ROTATE_SEC * 10
+  local AI_WINDOW_SEC = (not solo and ROTATE_SEC > 0 and ROTATE_SEC < 60) and ROTATE_SEC or 60
+  local AI_INTERVAL = AI_WINDOW_SEC * 10
+  local AI_BEATS = mn(10, mx(4, fl(AI_WINDOW_SEC / 6 + 0.5)))
   local ROWS = mn(52, (H.height - 114) // 4)
   local GROUND = ROWS - 2
   local solo = opts.solo == true
@@ -80,7 +85,7 @@ function dashboard.app(opts)
   local calm = solo and H.avatar.calm and H.avatar.calm() or false
   local page_idx = 1
   local ticks, page_ticks, hold_ticks, pet_timer = 0, 0, 0, 0
-  local ai_cool, ai_beats, ai_idx, ai_t, ai_beat_dur, last_tag = 15, nil, 0, 0, 75, ""
+  local ai_cool, ai_guard, ai_beats, ai_idx, ai_t, ai_beat_dur, last_tag = 15, 0, nil, 0, 0, 50, ""
   local http_req, http_card, retry_url, retry_card = nil, nil, nil, nil
   local widgets = {}
 
@@ -139,42 +144,11 @@ function dashboard.app(opts)
     if want_ai then
       local cur_name = card._name or card.app_name or card.id
       detail = fmt("app=%s;tag=%s;cue=%s;%s", cur_name, tag, CUE_MAP[mood] or mood, st.ext or "")
-      local locked = hold_ticks > 0 or (card.hold_auto and card.hold_auto())
-      if not locked and #cards > 1 then
-        local names, parts = {}, {}
-        for i, c in ipairs(cards) do
-          if c.state and (i == page_idx or not c.want_auto or c.want_auto()) then
-            local cst = (i == page_idx) and st or c.state(true, make_ctx(i))
-            local cn = c._name or c.app_name or c.id
-            local cm = cst.mood or "idle"
-            names[#names + 1] = cn
-            parts[#parts + 1] = fmt("%s(%s):%s", cn, CUE_MAP[cm] or cm, cst.ext or "")
-          end
-        end
-        if #names > 1 then
-          detail = detail .. ";cards=" .. table.concat(names, "|") .. ";hub=[" .. table.concat(parts, " | ") .. "]"
-        end
-      end
     end
     return tag, mood, cap, detail, st.focus_x, st.avoid_x, st.look_x or 92, st.ambient == true
   end
 
-  local function find_card(name)
-    if not name then return nil end
-    for i, c in ipairs(cards) do
-      if c._name == name or c.app_name == name or c.id == name then return i end
-    end
-  end
-
   local function play_beat(bt)
-    local cur = cards[page_idx]
-    local locked = hold_ticks > 0 or (cur and cur.hold_auto and cur.hold_auto())
-    if not solo and not locked and bt.card then
-      local idx = find_card(bt.card)
-      if idx and idx ~= page_idx then
-        page_idx, page_ticks = idx, 0
-      end
-    end
     local mood, cap, choreo, focus_x = bt.act or bt.mood, bt.caption, bt.choreo, bt.focus_x
     if pet.set_mood then pet.set_mood(mood, cap) end
     if bt.kf and #bt.kf >= 2 and RG and RG.play_clip then
@@ -196,8 +170,9 @@ function dashboard.app(opts)
     end
   end
 
-  local function reset_ai()
+  local function reset_ai(reask)
     ai_beats, ai_idx, ai_t = nil, 0, 0
+    if reask then ai_cool = mx(ai_guard, 8) end
     sync_mood()
   end
 
@@ -215,7 +190,7 @@ function dashboard.app(opts)
     end
     page_ticks = 0
     if manual then hold_ticks = 300 end
-    reset_ai()
+    reset_ai(true)
   end
 
   local function switch_pet(delta)
@@ -223,34 +198,36 @@ function dashboard.app(opts)
     pet_idx = (pet_idx - 1 + delta) % #pet_names + 1
     pet = H.avatar.load(pet_names[pet_idx]) or {}
     if solo and H.avatar.set_active then H.avatar.set_active(pet_names[pet_idx]) end
-    reset_ai()
+    reset_ai(true)
   end
 
   local function step_ai(cur_app, detail, http_busy)
     if not (AI.enabled and AI.enabled() and ticks >= 20) then return end
     local b = AI.poll()
     if b == "rate_limit" then
-      ai_cool = AI_INTERVAL * 2
+      ai_guard = 1200
+      ai_cool = 1200
       if H.log then H.log("ai rate limited (429), backing off 120s") end
     elseif type(b) == "table" and b.caption then
-      if solo or b.multi or not b.app or b.app == cur_app then
+      if solo or not b.app or b.app == cur_app then
         local list = (type(b.beats) == "table" and #b.beats >= 1) and b.beats or {b}
         ai_beats, ai_idx = list, 1
-        ai_beat_dur = #list <= 4 and mx(52, mn(80, fl(AI_INTERVAL / #list))) or 36
+        ai_beat_dur = #list <= 3 and mx(52, mn(80, fl(AI_INTERVAL / #list))) or 36
         ai_t = ai_beat_dur
         if H.log then
-          H.log(fmt("ai queued %d beats (%s):", #list, b.multi and "director" or tostring(b.tag or "solo")))
+          H.log(fmt("ai queued %d beats (card=%s):", #list, tostring(b.app or "solo")))
           for i, bt in ipairs(list) do
-            H.log(fmt("  beat %d/%d: card=%s mood=%s act=%s choreo=%s x=%s cap=%q%s",
-              i, #list, tostring(bt.card or "-"), tostring(bt.mood), tostring(bt.act or "-"),
+            H.log(fmt("  beat %d/%d: mood=%s act=%s choreo=%s x=%s cap=%q%s",
+              i, #list, tostring(bt.mood), tostring(bt.act or "-"),
               tostring(bt.choreo or "-"), tostring(bt.focus_x or "-"),
               tostring(bt.caption or ""), bt.kf and (" kf=" .. #bt.kf) or ""))
           end
         end
         play_beat(list[1])
       end
-    elseif not http_req and not retry_url and not http_busy and ai_cool <= 0 and detail and AI.request(detail) then
+    elseif not http_req and not retry_url and not http_busy and ai_cool <= 0 and detail and AI.request(detail, AI_BEATS) then
       ai_cool = AI_INTERVAL
+      ai_guard = 100
     end
   end
 
@@ -358,9 +335,10 @@ function dashboard.app(opts)
       elseif e == "tick" then
         ticks = ticks + 1
         ai_cool = mx(0, ai_cool - 1)
+        ai_guard = mx(0, ai_guard - 1)
         if not calm then
           tick_ai_beat()
-          step_ai(nil, "app=solo;cue=open;mode=lively;stage=x18..76")
+          step_ai("solo", "app=solo;cue=open;mode=lively;stage=x18..76", false)
         end
       end
       app.interval = pet.interval or 100
@@ -393,6 +371,7 @@ function dashboard.app(opts)
       page_ticks = page_ticks + 1
       hold_ticks = mx(0, hold_ticks - 1)
       ai_cool = mx(0, ai_cool - 1)
+      ai_guard = mx(0, ai_guard - 1)
       tick_ai_beat()
 
       if pet_timer > 0 then
@@ -405,7 +384,7 @@ function dashboard.app(opts)
       end
 
       local hold_auto = card.hold_auto and card.hold_auto()
-      if ROTATE_TICKS > 0 and hold_ticks == 0 and not hold_auto and not ai_beats and page_ticks >= ROTATE_TICKS then
+      if ROTATE_TICKS > 0 and hold_ticks == 0 and not hold_auto and page_ticks >= ROTATE_TICKS then
         switch_page(1, false)
       end
 

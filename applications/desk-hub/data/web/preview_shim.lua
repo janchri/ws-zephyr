@@ -5,7 +5,7 @@ local CLK = {year = 2026, month = 1, day = 1, hour = 0, minute = 0, second = 0, 
 local CFG = {
   city = "Munich", lat = "48.137", lon = "11.575", tz = "CET",
   stop_id = "de:09162:8", stop_name = "DONNERSBERGERBR.", team_id = "87",
-  focus_min = 25, break_min = 5, hydrate_min = 45, auto_rotate = 20,
+  focus_min = 25, break_min = 5, hydrate_min = 45, auto_rotate = 30,
   cards = "desk,transit,bundesliga,pomodoro,hydration",
 }
 local SRC, NAMES, ACT = {}, {}, nil
@@ -352,7 +352,7 @@ function SET_CFG(focus, hydr, stop_name, stop_id, city, tz, team_id, cards, auto
   CFG.tz = tz or "CET"
   CFG.team_id = tostring(team_id or 87)
   CFG.cards = cards or "desk,transit,bundesliga,pomodoro,hydration"
-  CFG.auto_rotate = auto_rot or 20
+  CFG.auto_rotate = auto_rot ~= nil and auto_rot or 30
 end
 function CLEAR_FEEDS() FEEDS = {}; HTTP_Q = {} end
 function SET_FEED(prefix, body) FEEDS[prefix] = body end

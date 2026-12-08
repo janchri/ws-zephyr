@@ -597,10 +597,24 @@ end }
             ],
             200,
         )
+        # Non-zero auto_rotate is clamped to >= 30s; 0 stays manual.
+        self.assertEqual(
+            json.loads(self.request('/api/config', 'PUT', 'auto_rotate=15')[1])['auto_rotate'], 30
+        )
+        self.assertEqual(
+            json.loads(self.request('/api/config', 'PUT', 'auto_rotate=0')[1])['auto_rotate'], 0
+        )
         self.assertEqual(self.request('/api/run/home', 'POST', '')[0], 202)
         time.sleep(0.18)
         self.assertEqual(self.request('/api/status'), (200, ''))
-        self.assertEqual(self.request('/api/config', 'PUT', f"cards={orig_cfg['cards']}")[0], 200)
+        self.assertEqual(
+            self.request(
+                '/api/config',
+                'PUT',
+                f"cards={orig_cfg['cards']}&auto_rotate={orig_cfg['auto_rotate']}",
+            )[0],
+            200,
+        )
         self.assertEqual(self.request('/api/library/custom_card.lua', 'DELETE', '')[0], 200)
         self.assertEqual(self.request('/api/library/custom_card.lua')[0], 404)
         mod_src = '-- Custom lib\nreturn {ok=true}\n'

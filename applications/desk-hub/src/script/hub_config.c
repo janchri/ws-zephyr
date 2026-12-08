@@ -36,7 +36,7 @@ static void set_defaults(struct hub_config *c)
 	c->focus_min = 25;
 	c->break_min = 5;
 	c->hydrate_min = 45;
-	c->auto_rotate = 20;
+	c->auto_rotate = 30;
 	c->auto_home = true;
 	snprintf(c->ai_provider, sizeof(c->ai_provider), "off");
 }
@@ -126,7 +126,8 @@ static void apply_kv(struct hub_config *c, const char *key, const char *val)
 	} else if (!strcmp(key, "hydrate_min")) {
 		c->hydrate_min = CLAMP(atoi(val), 5, 180);
 	} else if (!strcmp(key, "auto_rotate")) {
-		c->auto_rotate = CLAMP(atoi(val), 0, 300);
+		int v = atoi(val);
+		c->auto_rotate = v <= 0 ? 0 : CLAMP(v, 30, 300);
 	} else if (!strcmp(key, "auto_home")) {
 		c->auto_home = !strcmp(val, "1") || !strcmp(val, "true");
 	} else if (!strcmp(key, "ai_provider") && val[0]) {

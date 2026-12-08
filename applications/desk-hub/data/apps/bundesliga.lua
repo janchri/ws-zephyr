@@ -178,7 +178,8 @@ return {
       focus_x = focus_x,
       look_x = look_x,
       ambient = amb,
-      ext = want_ai and ("fav=" .. fname .. " " .. outcome .. " (" .. score_line(v) .. " " .. sub .. ")") or nil,
+      ext = want_ai and ("fav=" .. fname .. " " .. outcome .. " (" .. score_line(v) .. " " .. sub .. ")"
+        .. (v.scorer and (" last_goal=" .. v.scorer) or "")) or nil,
     }
   end,
 
