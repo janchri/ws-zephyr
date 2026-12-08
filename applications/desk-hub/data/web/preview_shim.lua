@@ -423,6 +423,8 @@ hub = {
       return o
     end,
     current = function() return ACT end,
+    set_active = function(n) ACT = n; return true end,
+    calm = function(v) if v ~= nil then _CALM = v and true or false end; return _CALM == true end,
     load = function(n)
       local id = n or ACT
       local s = SRC[id]

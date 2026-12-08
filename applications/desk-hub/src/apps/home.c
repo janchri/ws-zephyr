@@ -22,4 +22,14 @@ static int home_run(void)
 	return ret;
 }
 
+static int companions_run(void)
+{
+	int ret = script_run_template("companion_solo.lua");
+	if (ret != 0) {
+		LOG_WRN("Solo Companion template unavailable (%d)", ret);
+	}
+	return ret;
+}
+
 DESK_HUB_APP_REGISTER(app_a_home, "HOME", home_run);
+DESK_HUB_APP_REGISTER(app_c_companions, "COMPANIONS", companions_run);
