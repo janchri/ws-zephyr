@@ -53,7 +53,7 @@ return {
       avoid_x = 92,
       look_x = 92,
       ambient = is_focus,
-      ext = want_ai and ((is_focus and "focus " or "break ") .. (remain // 60) .. "m") or nil,
+      ext = want_ai and ((is_focus and "focus " or "break ") .. mmss(remain) .. (running and " running" or " paused")) or nil,
     }
   end,
 

@@ -7,7 +7,7 @@ local CFG = (hub.config and hub.config()) or {}
 local STOP_ID = CFG.stop_id or "de:09162:8"
 local STOP_NAME = CFG.stop_name or "DONNERSBERGERBR."
 local BASE = "https://www.mvg.de/api/bgw-pt/v3/departures?globalId=" .. STOP_ID .. "&limit=10&transportTypes="
-local FILTERS = {{"BUS,SBAHN", "ALL"}, {"BUS", "BUS"}, {"SBAHN", "S-BAHN"}}
+local FILTERS = {{"BUS,SBAHN,UBAHN,TRAM", "ALL"}, {"BUS", "BUS"}, {"SBAHN,UBAHN", "RAIL"}}
 
 local deps, dep_idx, flt_idx = {}, 1, 1
 local age, flt_timer, depart_x = 450, 0, 70
@@ -67,8 +67,10 @@ return {
     local out = {}
     for _, item in ipairs(list) do
       if not item.cancelled and item.label and item.destination then
+        local ttype = item.transportType or "BUS"
         out[#out + 1] = {
-          sbahn = item.transportType == "SBAHN",
+          kind = ttype,
+          sbahn = ttype == "SBAHN" or ttype == "UBAHN" or ttype == "TRAM",
           label = TX.ascii(item.label),
           dest = TX.ascii(item.destination),
           rt = item.realtime == true,
@@ -116,6 +118,16 @@ return {
       or m <= 5 and (s .. " " .. m .. "m!")
       or l >= 5 and (s .. " +" .. l .. "m")
       or (s .. " " .. m .. "m")
+    local ext = nil
+    if want_ai then
+      local rows = {}
+      for _, dep in ipairs(deps) do
+        local dm = dep_mins(dep)
+        local dl = dep.delay > 0 and (" +" .. dep.delay .. "m") or ""
+        rows[#rows + 1] = (dep.kind or (dep.sbahn and "SBAHN" or "BUS")) .. " " .. dep.label .. "->" .. dep.dest .. " " .. dm .. "m" .. dl
+      end
+      ext = STOP_NAME .. " (" .. FILTERS[flt_idx][2] .. "): " .. table.concat(rows, ", ")
+    end
     return {
       tag = "t:" .. s .. ":" .. band,
       mood = mood,
@@ -124,7 +136,7 @@ return {
       avoid_x = (is_bus and vx >= -4 and vx <= 92) and (vx + 8) or nil,
       look_x = 92,
       ambient = (m > 5 and l < 5),
-      ext = want_ai and (s .. " " .. d.dest .. " " .. m .. "m +" .. l .. "m") or nil,
+      ext = ext,
     }
   end,
 

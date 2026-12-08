@@ -109,6 +109,17 @@ return {
       or k == "snow" and "cheer"
       or k == "night" and n_mood
       or "idle"
+    local ext = nil
+    if want_ai then
+      if w then
+        local fc = {}
+        for _, col in ipairs(w.fc or {}) do fc[#fc + 1] = col[1] .. " " .. col[2] end
+        ext = now.hhmm .. " " .. now.date .. " " .. CITY .. " " .. w.t .. "C " .. w.l
+          .. (#fc > 0 and (" [" .. table.concat(fc, ", ") .. "]") or "")
+      else
+        ext = now.hhmm .. " " .. now.date .. " " .. CITY
+      end
+    end
     return {
       tag = "w:" .. k,
       mood = mood,
@@ -116,7 +127,7 @@ return {
       avoid_x = 92,
       look_x = 91,
       ambient = (k ~= "rain" and k ~= "snow"),
-      ext = want_ai and (now.hhmm .. " " .. (w and (w.t .. "C " .. w.l) or CITY)) or nil,
+      ext = ext,
     }
   end,
 

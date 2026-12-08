@@ -39,10 +39,11 @@
           <label for="prof-rotate">Auto-rotate cards</label>
           <select id="prof-rotate" style="width:100%">
             <option value="0">Manual only (L / R buttons)</option>
-            <option value="15">Every 15 seconds</option>
-            <option value="20" selected>Every 20 seconds</option>
-            <option value="30">Every 30 seconds</option>
+            <option value="30" selected>Every 30 seconds</option>
             <option value="60">Every 60 seconds</option>
+            <option value="120">Every 2 minutes</option>
+            <option value="180">Every 3 minutes</option>
+            <option value="300">Every 5 minutes</option>
           </select>
         </div>
         <label class="toggle-row"><input id="prof-autohome" type="checkbox" checked> Boot straight into Living Home</label>
@@ -298,7 +299,7 @@ let templates=[];const emptyTemplate='-- Name: My App\nreturn {render=function()
 const $=id=>document.getElementById(id);
 let wifiAvailable=false, wifiState=null, wifiBusy=false, wifiConnecting=false, wifiTimer=null, wifiRefresh=null;
 let selected=0, apps=[], dirty=false, firmwareAvailable=false, firmwareBusy=false, firmwareState=null, firmwareRefresh=null;
-let hubCfg={city:'Munich',lat:'48.137',lon:'11.575',stop_id:'de:09162:8',stop_name:'DONNERSBERGERBR.',team_id:87,tz:'CET',cards:'desk,transit,bundesliga,pomodoro,hydration',focus_min:25,break_min:5,hydrate_min:45,auto_rotate:20,auto_home:true,ai_provider:'off',ai_url:'',ai_model:'',ai_has_key:false,ai_enabled:false};
+let hubCfg={city:'Munich',lat:'48.137',lon:'11.575',stop_id:'de:09162:8',stop_name:'DONNERSBERGERBR.',team_id:87,tz:'CET',cards:'desk,transit,bundesliga,pomodoro,hydration',focus_min:25,break_min:5,hydrate_min:45,auto_rotate:30,auto_home:true,ai_provider:'off',ai_url:'',ai_model:'',ai_has_key:false,ai_enabled:false};
 const AI_PRESETS={
   off:{url:'',model:'',needKey:false,help:'Built-in companion animations only. No AI calls are made.'},
   gemini:{url:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',model:'gemini-2.5-flash-lite',needKey:true,help:'Free tier via Google AI Studio (aistudio.google.com). Create a free API key; no server hosting needed.'},
@@ -419,7 +420,8 @@ function applyConfigToForm(c){
   $('prof-focus').value=String(hubCfg.focus_min||25);
   $('prof-break').value=String(hubCfg.break_min||5);
   $('prof-hydr').value=String(hubCfg.hydrate_min||45);
-  $('prof-rotate').value=String(hubCfg.auto_rotate??20);
+  const rot=Number(hubCfg.auto_rotate??30);
+  $('prof-rotate').value=String(rot>0&&rot<30?30:rot);
   $('prof-autohome').checked=hubCfg.auto_home!==false;
   renderAppChoices();
   syncAiForm(hubCfg.ai_provider||'off',false);
@@ -457,7 +459,7 @@ function readConfigFromForm(){
     focus_min:Math.max(1,Math.min(90,Number($('prof-focus').value)||25)),
     break_min:Math.max(1,Math.min(30,Number($('prof-break').value)||5)),
     hydrate_min:Math.max(5,Math.min(180,Number($('prof-hydr').value)||45)),
-    auto_rotate:Math.max(0,Math.min(300,Number($('prof-rotate').value)||0)),
+    auto_rotate:(()=>{const v=Number($('prof-rotate').value)||0;return v<=0?0:Math.max(30,Math.min(300,v))})(),
     auto_home:$('prof-autohome').checked?1:0,
   };
 }
@@ -668,7 +670,7 @@ async function fetchLiveMatchRaw(){try{
     if(r2.ok)raw=await r2.text()}}catch{}
   liveMatchCache=raw;return liveMatchCache}catch{return liveMatchCache}}
 async function fetchLiveTransitRaw(){try{
-  const r=await fetch(`https://www.mvg.de/api/bgw-pt/v3/departures?globalId=${encodeURIComponent(hubCfg.stop_id||'de:09162:8')}&limit=10&transportTypes=BUS,SBAHN`);
+  const r=await fetch(`https://www.mvg.de/api/bgw-pt/v3/departures?globalId=${encodeURIComponent(hubCfg.stop_id||'de:09162:8')}&limit=10&transportTypes=BUS,SBAHN,UBAHN,TRAM`);
   return r.ok?await r.text():null}catch{return null}}
 
 async function startPreview(overrideSrc){const id=++compLoadId;stopPreview();renderPresets();const name=$('comp-id').value.trim()||compState.active;
@@ -690,7 +692,7 @@ async function startPreview(overrideSrc){const id=++compLoadId;stopPreview();ren
       if(!needed.length&&templates.length)needed.push(templates[0].file.replace(/\.lua$/i,''));
       await ensureCardModules(needed);if(id!==compLoadId)return;
       for(const mod of [...needed,'dashboard','ai'])vm.call('REG_CARD',[mod,cardCache.get(mod)]);
-      vm.call('SET_CFG',[Number($('prof-focus').value)||25,Number($('prof-hydr').value)||45,$('prof-stop').value.trim()||hubCfg.stop_name||'DONNERSBERGERBR.',hubCfg.stop_id||'de:09162:8',$('prof-city').value.trim()||'Munich',$('prof-tz').value||'CET',Number($('prof-team').value)||87,needed.join(','),scene==='dashboard'?20:0]);
+      vm.call('SET_CFG',[Number($('prof-focus').value)||25,Number($('prof-hydr').value)||45,$('prof-stop').value.trim()||hubCfg.stop_name||'DONNERSBERGERBR.',hubCfg.stop_id||'de:09162:8',$('prof-city').value.trim()||'Munich',$('prof-tz').value||'CET',Number($('prof-team').value)||87,needed.join(','),scene==='dashboard'?30:0]);
       vm.call('CLEAR_FEEDS',[]);
       if(needed.includes('desk')){const lw=await fetchLiveWeatherRaw();if(id!==compLoadId)return;if(lw){vm.call('SET_FEED',['open-meteo.com',lw]);warmed+=2}}
       if(needed.includes('bundesliga')){const lm=await fetchLiveMatchRaw();if(id!==compLoadId)return;if(lm){vm.call('SET_FEED',['openligadb.de',lm]);warmed+=2}}

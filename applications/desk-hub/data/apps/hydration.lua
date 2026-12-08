@@ -56,7 +56,7 @@ return {
       avoid_x = 92,
       look_x = 92,
       ambient = not due,
-      ext = want_ai and (cups .. "c " .. (due and "due" or "ok")) or nil,
+      ext = want_ai and (cups .. " cups, " .. (due and "drink due now" or ("next sip in " .. (remain // 60) .. "m"))) or nil,
     }
   end,
 

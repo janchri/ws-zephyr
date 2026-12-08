@@ -397,7 +397,7 @@ print("multi-beat 1-min ai ok")
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn('multi-beat 1-min ai ok', res.stdout)
 
-    def test_ai_director_drives_cards_and_beats_together(self):
+    def test_rotation_scales_beat_count_and_sends_rich_transit_data(self):
         script = r'''
 local root = arg[1]
 local function read(p) local f = assert(io.open(p)); local s = f:read("a"); f:close(); return s end
@@ -406,48 +406,53 @@ SET_RIG(read(root .. "/lib/rig.lua"))
 for _, m in ipairs({"ai", "dashboard"}) do
   REG_CARD(m, read(root .. "/lib/" .. m .. ".lua"))
 end
-for _, a in ipairs({"desk", "transit", "hydration"}) do
+for _, a in ipairs({"desk", "transit"}) do
   REG_CARD(a, read(root .. "/apps/" .. a .. ".lua"))
 end
 REG("mochi", read(root .. "/avatars/mochi.lua"))
 SET_ACT("mochi")
 SET_CLK(2026, 12, 8, 14, 0, 0, "14:00:00", "2026-12-08")
-SET_CFG(25, 45, "STOP", "id", "Munich", "CET", 87, "desk,transit,hydration", 20)
+-- Even if config has legacy auto_rotate=15, dashboard clamps minimum rotation to 30s (5 beats).
+SET_CFG(25, 45, "MARIENPLATZ", "de:09162:2", "Munich", "CET", 87, "desk,transit", 15)
 hub.config = function()
   return {
-    city = "Munich", tz = "CET", stop_id = "id", stop_name = "STOP",
-    cards = "desk,transit,hydration", auto_rotate = 20,
+    city = "Munich", tz = "CET", stop_id = "de:09162:2", stop_name = "MARIENPLATZ",
+    cards = "desk,transit", auto_rotate = 15,
     ai_enabled = true, ai_provider = "groq", ai_model = "openai/gpt-oss-120b",
   }
 end
-local ai_calls, seq, inflight, last_body = 0, 0, nil, ""
-local plan = {
-  {"desk", "idle", "prowl", "hover_swoop", "Desk beat 1"},
-  {"desk", "idle", "loaf", "bask_calm", "Desk beat 2"},
-  {"transit", "hurry", "zoomies", "dash_panic", "Catch the S8!"},
-  {"transit", "hurry", "prowl", "hover_swoop", "Move it now!"},
-  {"hydration", "calm", "loaf", "bask_calm", "Drink water!"},
-  {"desk", "idle", "tail", "show_off", "Back at desk"},
-}
-local items = {}
-for i, p in ipairs(plan) do
-  items[i] = string.format(
-    '{\\"card\\":\\"%s\\",\\"mood\\":\\"%s\\",\\"act\\":\\"%s\\",'
-    .. '\\"choreo\\":\\"%s\\",\\"caption\\":\\"%s\\"}',
-    p[1], p[2], p[3], p[4], p[5])
+local mvg_json = '['
+  .. '{"plannedDepartureTime":1796739000000,"realtime":true,"realtimeDepartureTime":1796739000000,'
+  .. '"transportType":"SBAHN","label":"S8","destination":"Flughafen","delayInMinutes":0},'
+  .. '{"plannedDepartureTime":1796739120000,"realtime":true,"realtimeDepartureTime":1796739120000,'
+  .. '"transportType":"UBAHN","label":"U3","destination":"Moosach","delayInMinutes":2},'
+  .. '{"plannedDepartureTime":1796739240000,"realtime":true,"realtimeDepartureTime":1796739240000,'
+  .. '"transportType":"BUS","label":"52","destination":"Tierpark","delayInMinutes":0}]'
+local wx_json = '{"current":{"temperature_2m":9.2,"weather_code":61,"is_day":1},'
+  .. '"hourly":{"temperature_2m":[5,6,7,8,8,8,9,9,9,8,9,10,11,10,9,8,7,7,6],'
+  .. '"weather_code":[61,61,61,61,61,61,61,61,61,61,61,61,3,3,3,3,3,3,3]}}'
+local posts, seq, inflight = {}, 0, nil
+local function make_beats(prefix, n)
+  local items = {}
+  for k = 1, n do
+    items[k] = string.format(
+      '{\\"mood\\":\\"idle\\",\\"act\\":\\"prowl\\",\\"choreo\\":\\"hover_swoop\\",'
+      .. '\\"caption\\":\\"%s %d\\"}', prefix, k)
+  end
+  return '{"choices":[{"message":{"content":"{\\"beats\\":['
+    .. table.concat(items, ",") .. ']}"}}]}'
 end
-local director_json = '{"choices":[{"message":{"content":"{\\"beats\\":['
-  .. table.concat(items, ",") .. ']}"}}]}'
-hub.http.get = function()
+hub.http.get = function(url)
   seq = seq + 1
-  inflight = {id = seq, body = "{}"}
+  local body = url:find("mvg.de", 1, true) and mvg_json or wx_json
+  inflight = {id = seq, body = body}
   return seq
 end
 hub.http.post_ai = function(body)
-  last_body = body
-  ai_calls = ai_calls + 1
+  posts[#posts + 1] = body
   seq = seq + 1
-  inflight = {id = seq, body = director_json}
+  local prefix = body:find("app=transit", 1, true) and "Tr" or "Dk"
+  inflight = {id = seq, body = make_beats(prefix, 5)}
   return seq
 end
 hub.http.poll = function(id)
@@ -459,23 +464,18 @@ hub.http.poll = function(id)
 end
 
 local app = hub.module.load("dashboard").app()
-local saw_desk, saw_transit, saw_sip = false, false, false
-for i = 1, 500 do
-  local w = app.render("tick")
-  local txt = {}
-  for _, x in ipairs(w) do if x.text then txt[#txt + 1] = x.text end end
-  local s = table.concat(txt, " ")
-  if s:find("DESK", 1, true) and s:find("Desk beat 1", 1, true) then saw_desk = true end
-  if s:find("ALL", 1, true) and s:find("Catch the S8!", 1, true) then saw_transit = true end
-  if s:find("SIP", 1, true) and s:find("Drink water!", 1, true) then saw_sip = true end
-end
-assert(ai_calls == 1, "expected 1 director call, got " .. ai_calls)
-assert(last_body:find("cards=desk|transit|hydration", 1, true), "missing cards list: " .. last_body)
-assert(last_body:find("hub=[", 1, true), "missing hub snapshot: " .. last_body)
-assert(saw_desk and saw_transit and saw_sip,
-  string.format("aligned cards missing: desk=%s transit=%s sip=%s",
-    tostring(saw_desk), tostring(saw_transit), tostring(saw_sip)))
-print("ai director ok")
+for i = 1, 340 do app.render("tick") end
+-- Call 1 on Desk (~tick 20), Call 2 right after 30s rotation to Transit (~tick 308).
+assert(#posts == 2, "expected 2 calls across 34s, got " .. #posts)
+assert(posts[1]:find("Write 5 varied beats", 1, true), "30s rotation should request 5 beats")
+assert(posts[1]:find("app=desk", 1, true) and posts[1]:find("9C RAIN", 1, true), posts[1])
+assert(posts[1]:find("NOON CLD 11C", 1, true), "desk forecast missing: " .. posts[1])
+assert(posts[2]:find("Write 5 varied beats", 1, true), "transit should request 5 beats")
+assert(posts[2]:find("app=transit", 1, true), posts[2])
+assert(posts[2]:find("SBAHN S8->Flughafen", 1, true), "missing S-Bahn: " .. posts[2])
+assert(posts[2]:find("UBAHN U3->Moosach", 1, true), "missing U-Bahn: " .. posts[2])
+assert(posts[2]:find("BUS 52->Tierpark", 1, true), "missing Bus: " .. posts[2])
+print("rotation beat scaling ok")
 '''
         res = subprocess.run(
             [LUA, '-', str(ROOT / 'applications/desk-hub/data')],
@@ -485,7 +485,7 @@ print("ai director ok")
             check=False,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertIn('ai director ok', res.stdout)
+        self.assertIn('rotation beat scaling ok', res.stdout)
 
 
 if __name__ == '__main__':
