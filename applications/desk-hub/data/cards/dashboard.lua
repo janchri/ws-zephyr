@@ -1,6 +1,7 @@
 -- Living Home dashboard: enabled cards plus the active companion.
 -- Usage from a template: return hub.module.load("dashboard").app({cards = "weather"})
 -- opts.cards overrides the configured list, e.g. "clock,weather" (first letter counts).
+-- opts.solo = true runs the full-screen companion mode (Left/Right switches buddy, Select toggles Calm).
 -- With a single card, Left/Right switches the companion instead of the page.
 local dashboard = {}
 
@@ -19,31 +20,48 @@ function dashboard.app(opts)
   local ROTATE_TICKS = (tonumber(CFG.auto_rotate) or 20) * 10
   local ROWS = mn(52, (H.height - 114) // 4)
   local GROUND = ROWS - 2
+  local solo = opts.solo == true
 
   local CARD_FILES = {
     c = "clock", w = "weather", t = "transit", m = "matchday", p = "pomodoro", h = "hydration",
   }
   local CUE_MAP = {idle = "open", calm = "quiet", chase = "night", sleep = "night"}
 
-  local cards = {}
-  for tok in (opts.cards or CFG.cards or ""):gmatch("[^,%s]+") do
-    local mod = CARD_FILES[tok:sub(1, 1)]
-    if mod then
-      cards[#cards + 1] = H.module.load(mod)
-    end
-  end
-  if #cards == 0 then
-    for _, mod in ipairs({"clock", "weather", "transit", "matchday", "pomodoro", "hydration"}) do
-      cards[#cards + 1] = H.module.load(mod)
-    end
-  end
-
-  local pet = H.avatar.load() or {}
   local pet_names = H.avatar.list and H.avatar.list() or {}
   local pet_idx = 1
   for i, n in ipairs(pet_names) do
     if n == (H.avatar.current and H.avatar.current()) then pet_idx = i end
   end
+  if solo and #pet_names == 0 then
+    return {
+      interval = 1000,
+      render = function()
+        return {
+          {text = "NO COMPANIONS FOUND", x = 16, y = 40, scale = 3},
+          {text = "Provision /data/avatars/\nwith companion Lua files.", x = 16, y = 100, scale = 2},
+          {text = "Hold Left+Right to return", x = 16, y = 220, scale = 1},
+        }
+      end,
+    }
+  end
+
+  local cards = {}
+  if not solo then
+    for tok in (opts.cards or CFG.cards or ""):gmatch("[^,%s]+") do
+      local mod = CARD_FILES[tok:sub(1, 1)]
+      if mod then
+        cards[#cards + 1] = H.module.load(mod)
+      end
+    end
+    if #cards == 0 then
+      for _, mod in ipairs({"clock", "weather", "transit", "matchday", "pomodoro", "hydration"}) do
+        cards[#cards + 1] = H.module.load(mod)
+      end
+    end
+  end
+
+  local pet = H.avatar.load() or {}
+  local calm = solo and H.avatar.calm and H.avatar.calm() or false
   local page_idx = 1
   local ticks, page_ticks, hold_ticks, pet_timer = 0, 0, 0, 0
   local ai_cool, ai_beat, ai_step, last_tag = 15, {t = 0}, 0, ""
@@ -105,13 +123,21 @@ function dashboard.app(opts)
     return tag, mood, cap, detail, st.focus_x, st.avoid_x, st.look_x or 92, st.ambient == true
   end
 
-  local function play_beat(mood, cap, choreo, focus_x)
+  local function play_beat(mood, cap, choreo, focus_x, clip)
     if pet.set_mood then pet.set_mood(mood, cap) end
-    if choreo and RG and RG.play_choreo then RG.play_choreo(choreo, focus_x or 50, cap) end
+    if clip and clip.kf and #clip.kf >= 2 and RG and RG.play_clip then
+      RG.play_clip(clip)
+    elseif choreo and RG and RG.play_choreo then
+      RG.play_choreo(choreo, focus_x or 50, cap)
+    end
   end
 
   local function sync_mood()
     if not pet.set_mood then return end
+    if solo then
+      pet.set_mood(calm and "calm" or "lively")
+      return
+    end
     if ai_beat.t == 0 or card_urgent(cards[page_idx]) then
       local _, mood, cap = eval_state(false)
       pet.set_mood(mood, cap)
@@ -145,7 +171,22 @@ function dashboard.app(opts)
     if #pet_names < 2 then return end
     pet_idx = (pet_idx - 1 + delta) % #pet_names + 1
     pet = H.avatar.load(pet_names[pet_idx]) or {}
+    if solo and H.avatar.set_active then H.avatar.set_active(pet_names[pet_idx]) end
     reset_ai(true)
+  end
+
+  local function step_ai(tag, detail)
+    if not (AI.enabled and AI.enabled() and ticks >= 20) then return end
+    local b = AI.poll()
+    if type(b) == "table" and b.caption then
+      if not tag or not b.tag or b.tag == tag then
+        play_beat(b.act or b.mood, b.caption, b.choreo, b.focus_x, b)
+        b.t = 46
+        ai_beat, ai_step = b, 1
+      end
+    elseif ai_cool <= 0 and detail and AI.request(detail) then
+      ai_cool = solo and 320 or 360
+    end
   end
 
   local function poll_services(want_ai)
@@ -155,18 +196,7 @@ function dashboard.app(opts)
       ai_cool = mn(ai_cool, 12)
     end
 
-    if AI.enabled and AI.enabled() and ticks >= 20 then
-      local b = AI.poll()
-      if type(b) == "table" and b.caption then
-        if not b.tag or b.tag == tag then
-          play_beat(b.act or b.mood, b.caption, b.choreo, b.focus_x)
-          b.t = 46
-          ai_beat, ai_step = b, 1
-        end
-      elseif ai_cool <= 0 and detail and AI.request(detail) then
-        ai_cool = 360
-      end
-    end
+    step_ai(tag, detail)
 
     local http = ONLINE and ticks >= HTTP_WAIT and H.http
     if http and http.get then
@@ -227,7 +257,45 @@ function dashboard.app(opts)
     end
   end
 
+  local function tick_ai_beat()
+    if ai_beat.t <= 0 then return end
+    ai_beat.t = ai_beat.t - 1
+    if ai_beat.t == 0 then
+      if ai_step == 1 and ai_beat.next_caption then
+        ai_step, ai_beat.t = 2, 48
+        play_beat(ai_beat.next_act or ai_beat.next_mood, ai_beat.next_caption,
+          ai_beat.next_choreo, ai_beat.next_x or ai_beat.focus_x)
+      else
+        reset_ai(false)
+      end
+    end
+  end
+
   app.render = function(e)
+    if solo then
+      if e == "left" or e == "right" then
+        switch_pet(e == "left" and -1 or 1)
+      elseif e == "select" then
+        calm = not calm
+        if H.avatar.calm then H.avatar.calm(calm) end
+        ai_beat.t, ai_step = 0, 0
+        if pet.set_mood then pet.set_mood(calm and "calm" or "lively", calm and "Calm mode" or "Lively mode") end
+        if not calm then
+          if AI.event then AI.event("pet") end
+          ai_cool = 15
+        end
+      elseif e == "tick" then
+        ticks = ticks + 1
+        ai_cool = mx(0, ai_cool - 1)
+        if not calm then
+          tick_ai_beat()
+          step_ai(nil, "app=solo;cue=open;mode=lively;stage=x18..76")
+        end
+      end
+      app.interval = pet.interval or 100
+      return pet.render and pet.render(e == "tick" and "tick" or "redraw") or {}
+    end
+
     local card = cards[page_idx]
     if (e == "left" or e == "right") and #cards == 1 then
       switch_pet(e == "left" and -1 or 1)
@@ -241,19 +309,7 @@ function dashboard.app(opts)
       page_ticks = page_ticks + 1
       hold_ticks = mx(0, hold_ticks - 1)
       ai_cool = mx(0, ai_cool - 1)
-
-      if ai_beat.t > 0 then
-        ai_beat.t = ai_beat.t - 1
-        if ai_beat.t == 0 then
-          if ai_step == 1 and ai_beat.next_caption then
-            ai_step, ai_beat.t = 2, 48
-            play_beat(ai_beat.next_act or ai_beat.next_mood, ai_beat.next_caption,
-              ai_beat.next_choreo, ai_beat.next_x or ai_beat.focus_x)
-          else
-            reset_ai(false)
-          end
-        end
-      end
+      tick_ai_beat()
 
       if pet_timer > 0 then
         pet_timer = pet_timer - 1

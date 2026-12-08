@@ -21,7 +21,6 @@ target_sources(app PRIVATE
   src/core/event.c
   src/platform/clock.c
   src/platform/display_backend.c
-  src/apps/companions.c
   src/apps/home.c
   src/apps/selector.c
   src/script/avatar_store.c

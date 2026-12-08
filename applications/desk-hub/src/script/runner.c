@@ -205,12 +205,30 @@ static int avatar_load_lua(lua_State *L)
 	return 1;
 }
 
+static int avatar_set_active_lua(lua_State *L)
+{
+	const char *name = luaL_checkstring(L, 1);
+	lua_pushboolean(L, avatar_store_set_active(name) == 0);
+	return 1;
+}
+
+static int avatar_calm_lua(lua_State *L)
+{
+	if (!lua_isnoneornil(L, 1)) {
+		(void)avatar_store_set_calm(lua_toboolean(L, 1));
+	}
+	lua_pushboolean(L, avatar_store_get_calm());
+	return 1;
+}
+
 static void register_avatar_service(lua_State *L)
 {
 	lua_newtable(L);
 	const luaL_Reg funcs[] = {
 		{"list", avatar_list_lua},
 		{"current", avatar_current_lua},
+		{"set_active", avatar_set_active_lua},
+		{"calm", avatar_calm_lua},
 		{"load", avatar_load_lua},
 		{NULL, NULL},
 	};
@@ -537,200 +555,4 @@ int script_run_template(const char *filename)
 	}
 	source[info.size] = '\0';
 	return run_loaded_source(filename);
-}
-
-static int apply_avatar_mood(lua_State *L, const char *mood, const char *label)
-{
-	lua_settop(L, 1);
-	lua_pushliteral(L, "set_mood");
-	lua_rawget(L, 1);
-	if (!lua_isfunction(L, -1)) {
-		lua_pop(L, 1);
-		return 0;
-	}
-	lua_pushstring(L, mood);
-	if (label) {
-		lua_pushstring(L, label);
-	} else {
-		lua_pushnil(L);
-	}
-	instructions = 0;
-	return lua_pcall(L, 2, 0, 0);
-}
-
-static int apply_avatar_pacing(lua_State *L, bool calm, const char *label)
-{
-	return apply_avatar_mood(L, calm ? "calm" : "lively", label);
-}
-
-static int run_avatar_frames(lua_State *L, const char *name, int interval, bool *calm_mode,
-			     enum desk_hub_event *exit_event)
-{
-	int ret = 0;
-	if (calm_mode && *calm_mode) {
-		ret = apply_avatar_pacing(L, true, NULL);
-		if (ret) {
-			return ret;
-		}
-	}
-	app_ui_clear(true);
-	int64_t next = 0;
-#ifdef CONFIG_HTTP_CLIENT
-	int64_t next_ai = k_uptime_get() + 2500;
-	struct companion_ai_beat ai_cur = {0};
-	int64_t ai_beat2_at = 0;
-	int64_t ai_end_at = 0;
-#endif
-	*exit_event = DESK_HUB_EVENT_BACK;
-	while (true) {
-		enum desk_hub_event event;
-		bool received = app_runtime_next_event(&event) == 0;
-		if (received &&
-		    (event == DESK_HUB_EVENT_BACK || event == DESK_HUB_EVENT_SHORT_LEFT ||
-		     event == DESK_HUB_EVENT_SHORT_RIGHT)) {
-			*exit_event = event;
-			break;
-		}
-		if (received && event == DESK_HUB_EVENT_SELECT && calm_mode) {
-			*calm_mode = !*calm_mode;
-			(void)avatar_store_set_calm(*calm_mode);
-			ret = apply_avatar_pacing(L, *calm_mode,
-						  *calm_mode ? "Calm mode" : "Lively mode");
-			if (ret) {
-				return ret;
-			}
-#ifdef CONFIG_HTTP_CLIENT
-			if (!*calm_mode) {
-				companion_ai_record_event("pet");
-				next_ai = k_uptime_get() + 1500;
-			}
-			ai_beat2_at = 0;
-			ai_end_at = 0;
-#endif
-			next = 0;
-		}
-		if (!received && k_uptime_get() < next) {
-			continue;
-		}
-		int64_t frame_start = k_uptime_get();
-#ifdef CONFIG_HTTP_CLIENT
-		int64_t now_ms = k_uptime_get();
-		if (!(calm_mode && *calm_mode) && companion_ai_is_enabled()) {
-			if (companion_ai_take_beat(&ai_cur)) {
-				const char *m1 = ai_cur.act[0] ? ai_cur.act : ai_cur.mood;
-				ret = apply_avatar_mood(L, m1, ai_cur.caption);
-				if (ret) {
-					return ret;
-				}
-				if (ai_cur.clip.kf_count >= 2) {
-					companion_rig_play_clip(&ai_cur.clip);
-				} else if (ai_cur.choreo[0]) {
-					uint8_t ch = companion_rig_parse_choreo(ai_cur.choreo);
-					if (ch != RIG_CHOREO_NONE) {
-						float tx = ai_cur.focus_x > 0
-								   ? (float)ai_cur.focus_x
-								   : 50.0f;
-						companion_rig_play_choreo(ch, tx, ai_cur.caption,
-									  0xFF);
-					}
-				}
-				ai_beat2_at = ai_cur.next_caption[0] ? now_ms + 4600 : 0;
-				ai_end_at = now_ms + (ai_cur.next_caption[0] ? 9400 : 5200);
-			} else if (ai_beat2_at && now_ms >= ai_beat2_at) {
-				ai_beat2_at = 0;
-				const char *m2 =
-					ai_cur.next_act[0]
-						? ai_cur.next_act
-						: (ai_cur.next_mood[0] ? ai_cur.next_mood : "idle");
-				ret = apply_avatar_mood(L, m2, ai_cur.next_caption);
-				if (ret) {
-					return ret;
-				}
-				if (ai_cur.next_choreo[0]) {
-					uint8_t ch = companion_rig_parse_choreo(ai_cur.next_choreo);
-					if (ch != RIG_CHOREO_NONE) {
-						float tx = ai_cur.next_x > 0 ? (float)ai_cur.next_x
-									     : 50.0f;
-						companion_rig_play_choreo(
-							ch, tx, ai_cur.next_caption, 0xFF);
-					}
-				}
-			} else if (ai_end_at && now_ms >= ai_end_at) {
-				ai_end_at = 0;
-				ret = apply_avatar_pacing(L, false, NULL);
-				if (ret) {
-					return ret;
-				}
-			} else if (now_ms >= next_ai) {
-				if (companion_ai_start(
-					    name, "app=solo;cue=open;mode=lively;stage=x18..76")) {
-					next_ai = now_ms + 32000;
-				}
-			}
-		}
-#endif
-		lua_settop(L, 1);
-		lua_pushliteral(L, "render");
-		lua_rawget(L, 1);
-		lua_pushliteral(L, "tick");
-		instructions = 0;
-		ret = lua_pcall(L, 1, 1, 0);
-		if (ret) {
-			return ret;
-		}
-		lua_pushcfunction(L, script_scene_draw);
-		lua_insert(L, -2);
-		instructions = 0;
-		ret = lua_pcall(L, 1, 0, 0);
-		if (ret) {
-			return ret;
-		}
-		lua_settop(L, 1);
-		if (lua_gc(L, LUA_GCCOUNT, 0) > 140) {
-			lua_gc(L, LUA_GCCOLLECT, 0);
-		} else {
-			lua_gc(L, LUA_GCSTEP, 16);
-		}
-		next = frame_start + interval;
-	}
-	return 0;
-}
-
-int script_run_avatar(const char *name, bool *calm_mode, enum desk_hub_event *exit_event)
-{
-	if (!name || !exit_event) {
-		return -EINVAL;
-	}
-	*exit_event = DESK_HUB_EVENT_BACK;
-	int ret = avatar_store_read(name, source, sizeof(source));
-	if (ret) {
-		return ret;
-	}
-	sys_heap_init(&heap, lua_memory, sizeof(lua_memory));
-	lua_State *L = lua_newstate(allocate, NULL, sys_rand32_get());
-	if (!L) {
-		return -ENOMEM;
-	}
-	loading_avatar = false;
-	loading_module = false;
-	script_scene_reset();
-	companion_rig_reset();
-	script_report_error("");
-	open_app_environment(L);
-	int interval;
-	ret = load_app(L, &interval);
-	if (!ret) {
-		ret = run_avatar_frames(L, name, interval, calm_mode, exit_event);
-	}
-	if (ret) {
-		const char *message = lua_tostring(L, -1);
-		script_report_error(message ? message : "Lua error");
-		LOG_ERR("app=companion name=%s error=%s", name, last_error);
-		ret = -EINVAL;
-	}
-	lua_close(L);
-	if (ret) {
-		show_app_error();
-	}
-	return ret;
 }
