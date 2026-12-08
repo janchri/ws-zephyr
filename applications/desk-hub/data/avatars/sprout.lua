@@ -10,6 +10,7 @@ local P = {
 }
 local pot_x, pot_t, no_props_ctx = 30, 0, false
 local POT_CTX = {focus_x = 30}
+local pollen, plants, pollen_burst = {}, {}, false
 local CAPS = {
   idle = "Freedom!!", calm = "Just a normal plant.", innocent = "Just a normal plant.",
   sleep = "Photosynthesizing... zzz", snooze = "Photosynthesizing... zzz",
@@ -58,6 +59,55 @@ local function step(e, ctx)
   end
   local target_in = want_pot and (no_props_ctx or abs(P.x - pot_x) < 5.0) and P.lift < 1.5
   pot_t = clamp(pot_t + ((target_in and 1 or 0) - pot_t) * 0.25, 0, 1)
+
+  -- Sneeze out drifting pollen motes that land and sprout mini-plants on the ground.
+  local age = P.age or 0
+  if P.mood ~= "pollen" or age < 16 then
+    pollen_burst = false
+  elseif not pollen_burst then
+    pollen_burst = true
+    local dir = P.facing >= 0 and 1 or -1
+    local sx, sh = P.x + dir * 2, 16 + P.lift
+    for i, sp in ipairs({{-1.3, 1.4}, {-0.6, 2.0}, {0.3, 2.3}, {1.0, 1.9}, {1.6, 1.4}}) do
+      if #pollen < 8 then
+        pollen[#pollen + 1] = {
+          x = sx, h = sh, vx = sp[1] * dir, vh = sp[2],
+          ph = P.frame * 0.3 + i * 1.4, flower = (i % 2 == 1),
+        }
+      end
+    end
+  end
+
+  local avoid_x = ctx and ctx.avoid_x
+  for i = #pollen, 1, -1 do
+    local m = pollen[i]
+    m.x = clamp(m.x + m.vx + sin(P.frame * 0.35 + m.ph) * 0.28, 7, 93)
+    m.vx = m.vx * 0.94
+    m.vh = mx(-0.62, m.vh - 0.14)
+    m.h = m.h + m.vh
+    if m.h <= 0 then
+      table.remove(pollen, i)
+      local clear = (no_props_ctx or abs(m.x - pot_x) >= 8) and (not avoid_x or abs(m.x - avoid_x) >= 10)
+      if clear then
+        for _, pl in ipairs(plants) do
+          if abs(pl.x - m.x) < 5 then clear = false; break end
+        end
+      end
+      if clear then
+        if #plants >= 6 then table.remove(plants, 1) end
+        plants[#plants + 1] = {
+          x = m.x, age = 0, max_h = 4 + (P.frame + i) % 3,
+          flower = m.flower, ph = m.ph,
+        }
+      end
+    end
+  end
+
+  for i = #plants, 1, -1 do
+    local pl = plants[i]
+    pl.age = pl.age + 1
+    if pl.age > 240 then table.remove(plants, i) end
+  end
 end
 
 local function draw_pot(px, ground, shake)
@@ -145,6 +195,39 @@ local function draw_face(cx, cy, dir, face, fr, invert)
   end
 end
 
+local function draw_garden(ground, fr)
+  for _, m in ipairs(pollen) do
+    local y = ground - 1 - m.h
+    D.span(y, m.x, m.x)
+    if m.vh > 0.3 and fr % 2 == 0 then D.span(y - 1, m.x + 1, m.x + 1) end
+  end
+  for _, pl in ipairs(plants) do
+    local g = pl.age < 16 and (pl.age / 16) or pl.age > 224 and ((240 - pl.age) / 16) or 1
+    local h = rd(pl.max_h * clamp(g, 0, 1))
+    local x = pl.x
+    if h <= 0 then
+      D.span(ground - 1, x, x)
+    else
+      local sw = h >= 3 and rd(sin(fr * 0.14 + pl.ph) * 0.7) or 0
+      local tx, ty = x + sw, ground - 1 - h
+      D.line(x, ground - 1, tx, ty, 0)
+      if h >= 2 then
+        D.span(ty + 1, tx - 2, tx - 1)
+        D.span(ty + 1, tx + 1, tx + 2)
+      end
+      if pl.flower and h >= 4 then
+        D.span(ty - 1, tx - 1, tx + 1)
+        D.span(ty - 2, tx, tx)
+        D.span(ty, tx, tx)
+        D.span(ty - 1, tx, tx, "0")
+      elseif h >= 3 then
+        D.span(ty, tx - 2, tx - 1)
+        D.span(ty, tx + 1, tx + 2)
+      end
+    end
+  end
+end
+
 local function draw_rig(opts)
   opts = opts or {}
   local cols = opts.cols or 100
@@ -158,6 +241,7 @@ local function draw_rig(opts)
   local bloom = (not sad_droop) and (P.mood == "bloom" or P.mood == "pollen" or P.face == 1 or P.face == 6)
 
   if not opts.no_floor then D.span(ground, 1, cols) end
+  draw_garden(ground, fr)
 
   -- Pot stays anchored at pot_x when visible; on prop-free cards Sprout tucks into a cozy pot at cx.
   local shake = (show_pot and not in_pot and abs(cx - pot_x) < 12) and sin(fr * 1.4) * 1.0 or 0
@@ -175,15 +259,6 @@ local function draw_rig(opts)
     D.span(pt - 0.5, pot_x - 3, pot_x + 3, "0")
     if P.mood == "drum" and fr % 6 < 3 then
       D.line(pot_x - 5, pt - 3, pot_x - 8, pt - 6); D.line(pot_x + 5, pt - 3, pot_x + 8, pt - 6)
-    end
-  end
-
-  local age = P.age or (fr % 48)
-  if P.mood == "pollen" and age >= 16 then
-    for i = 0, 5 do
-      local ang = i * 1.05 + fr * 0.15
-      local pr = 4 + (age - 16) * 0.45
-      D.span(ground - 16 + sin(ang) * pr * 0.6, cx + cos(ang) * pr, cx + cos(ang) * pr)
     end
   end
 
