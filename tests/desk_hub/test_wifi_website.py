@@ -28,8 +28,8 @@ window.fetch=async(path,options={})=>{
  calls.push({path,...options});
  let result='',status=200;
  if(path==='/api/device')result={wifi:SUPPORTED,firmware:false};
- else if(path==='/api/library')result=[{name:'Desk Clock',file:'clock.lua'}];
- else if(path==='/api/library/clock.lua')result='-- Name: Clock\nreturn {}';
+ else if(path==='/api/library')result=[{name:'Desk',file:'desk.lua'}];
+ else if(path==='/api/library/desk.lua')result='-- Name: Desk\nreturn {}';
  else if(path==='/api/wifi'){
    result={...state,scanning:scanningReads-->0};
  }else if(path==='/api/wifi/scan'){scanningReads=1;status=202;result='Scan started'}
