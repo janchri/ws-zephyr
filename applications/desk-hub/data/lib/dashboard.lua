@@ -274,12 +274,8 @@ function dashboard.app(opts)
         return
       end
     end
-    local cur = cards[page_idx]
-    if cur and cur.set_sim then
-      cur.set_sim(m, make_live_ctx(page_idx))
-      reset_ai(true)
-    elseif cur and cur.render and (m == "select" or m == "left" or m == "right") then
-      cur.render(m)
+    if m == "select" or m == "left" or m == "right" then
+      app.render(m)
     end
   end
 

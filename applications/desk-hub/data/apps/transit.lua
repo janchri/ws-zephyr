@@ -11,24 +11,9 @@ local FILTERS = {{"BUS,SBAHN", "ALL"}, {"BUS", "BUS"}, {"SBAHN", "S-BAHN"}}
 
 local deps, dep_idx, flt_idx = {}, 1, 1
 local age, flt_timer, depart_x = 450, 0, 70
-local sim_mode = nil -- browser preview override: "soon", "run", "now", "delay"
-
-local function cur_dep()
-  if sim_mode == "soon" then
-    return {sbahn = true, label = "S8", dest = "Flughafen", rt = true, delay = 0, fixed_m = 4}
-  elseif sim_mode == "run" then
-    return {sbahn = false, label = "53", dest = "Aidenbachstr.", rt = true, delay = 0, fixed_m = 1}
-  elseif sim_mode == "now" then
-    return {sbahn = true, label = "S8", dest = "Flughafen", rt = true, delay = 0, fixed_m = 0}
-  elseif sim_mode == "delay" then
-    return {sbahn = false, label = "153", dest = "Odeonsplatz", rt = true, delay = 8, fixed_m = 7}
-  end
-  return deps[dep_idx]
-end
 
 local function dep_mins(d)
   if not d then return 9 end
-  if d.fixed_m ~= nil then return d.fixed_m end
   local ms = (d.rt and d.rt_ms) or d.plan_ms or 0
   return mx(0, fl((ms // 1000 - TM.now_sec() + 30) / 60))
 end
@@ -47,23 +32,8 @@ return {
   needs_net = true,
   pill = function() return FILTERS[flt_idx][2] end,
 
-  set_sim = function(m)
-    if m == "soon" or m == "run" or m == "now" or m == "delay" then
-      sim_mode = m
-    elseif m == "all" or m == "bus" or m == "sbahn" then
-      sim_mode = nil
-      flt_idx = (m == "bus" and 2) or (m == "sbahn" and 3) or 1
-      age = 450
-    elseif m == "next" and #deps > 0 then
-      sim_mode = nil
-      dep_idx = dep_idx % #deps + 1
-    else
-      sim_mode = nil
-    end
-  end,
-
   urgent = function()
-    local d = cur_dep()
+    local d = deps[dep_idx]
     return flt_timer > 0 or (d ~= nil and dep_mins(d) <= 2)
   end,
 
@@ -73,11 +43,11 @@ return {
       flt_timer = flt_timer - 1
       if flt_timer == 0 and ctx.active then ctx.sync() end
     end
-    if ctx.active and not sim_mode and #deps > 1 and ctx.ticks % 60 == 0 then
+    if ctx.active and #deps > 1 and ctx.ticks % 60 == 0 then
       dep_idx = dep_idx % #deps + 1
       ctx.sync()
     end
-    local d = cur_dep()
+    local d = deps[dep_idx]
     if ctx.active and d and dep_mins(d) == 0 then
       depart_x = depart_x > 106 and -22 or (depart_x + 2.2)
     else
@@ -128,7 +98,7 @@ return {
     if flt_timer > 0 then
       return {tag = "t:flt:" .. flt_idx, mood = "cheer", caption = FILTERS[flt_idx][2], focus_x = 64, look_x = 92}
     end
-    local d = cur_dep()
+    local d = deps[dep_idx]
     if not d then
       return {
         tag = "t:0", mood = "idle", caption = "MVG...",
@@ -165,7 +135,7 @@ return {
     D.oval(92.5, b, 4, 4); D.oval(92.5, b, 2.6, 2.6, "0")
     D.rect(91, b - 2, 91, b + 2); D.rect(94, b - 2, 94, b + 2); D.span(b, 91, 94)
 
-    local d = cur_dep()
+    local d = deps[dep_idx]
     local m = dep_mins(d)
     local is_s = d and d.sbahn
     local x = veh_x(m, tk)
@@ -190,7 +160,7 @@ return {
       D.span(vy, x - 3, x - 2); D.span(vy - 1, x - 5, x - 4)
     end
 
-    if not ctx.online and not sim_mode then return end
+    if not ctx.online then return end
     if d then
       local dest = #d.dest > 13 and (d.dest:sub(1, 12) .. ".") or d.dest
       local small = m == 0 or m > 99
@@ -199,7 +169,7 @@ return {
       ctx.add_text(dest, 90, 14, 2, 142)
       ctx.add_text(m == 0 and "NOW" or (m .. "m"), 232, small and 13 or 4, small and 3 or 4, 100, "right")
       ctx.add_text((d.rt and "LIVE" or "SCHED") .. (d.delay > 0 and (" +" .. d.delay .. "m") or ""), 10, 50, 2)
-      if #deps > 1 and not sim_mode then
+      if #deps > 1 then
         local nd = deps[dep_idx % #deps + 1]
         ctx.add_text("Next:" .. nd.label .. " " .. dep_mins(nd) .. "m", 172, 52, 1, 220, "right")
       end

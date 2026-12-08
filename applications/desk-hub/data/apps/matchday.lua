@@ -14,33 +14,14 @@ local match = nil
 local is_matchday = false
 local prev_s1, prev_s2 = nil, nil
 local goal_timer, goal_frame, goal_dir, shot_x = 0, 0, 1, 50
-local sim_mode = nil -- browser preview override: "goal_home", "goal_away", "behind", "fin_win", "fin_loss", "next_up"
 
 local function rd(n) return fl(n + 0.5) end
 local function team_name(t)
   return TX.ascii((t.shortName and t.shortName ~= "") and t.shortName or t.teamName)
 end
 
-local function cur_match()
-  if sim_mode == "goal_home" then
-    return {fav = 1, t1 = "Gladbach", t2 = "Away", s1 = 2, s2 = 1, done = false, sim_phase = "live", sim_sub = "GOAL HOME! ~68'"}
-  elseif sim_mode == "goal_away" then
-    return {fav = 1, t1 = "Gladbach", t2 = "Away", s1 = 1, s2 = 2, done = false, sim_phase = "live", sim_sub = "GOAL AWAY! ~74'"}
-  elseif sim_mode == "behind" then
-    return {fav = 1, t1 = "Gladbach", t2 = "BVB", s1 = 0, s2 = 1, done = false, sim_phase = "live", sim_sub = "64' trailing..."}
-  elseif sim_mode == "fin_win" then
-    return {fav = 1, t1 = "Gladbach", t2 = "BVB", s1 = 3, s2 = 1, done = true, sim_phase = "finished", sim_sub = "FINAL"}
-  elseif sim_mode == "fin_loss" then
-    return {fav = 1, t1 = "Gladbach", t2 = "BVB", s1 = 0, s2 = 2, done = true, sim_phase = "finished", sim_sub = "FINAL"}
-  elseif sim_mode == "next_up" then
-    return {fav = 1, t1 = "Gladbach", t2 = "Bayern", s1 = nil, s2 = nil, done = false, sim_phase = "next", sim_sub = "12-06 15:30 CET"}
-  end
-  return match
-end
-
 local function match_phase(m, online)
   if not m then return online and "Loading" or "Offline", "next" end
-  if m.sim_phase then return m.sim_sub, m.sim_phase end
   if m.done then return "FINAL", "finished" end
   local d = m.kick and (TM.now_min() - m.kick) or nil
   if not d then return "SCHED", "next" end
@@ -71,23 +52,6 @@ return {
   pill = function() return "BL1" end,
   want_auto = function() return is_matchday end,
   urgent = function() return goal_timer > 0 end,
-
-  set_sim = function(m, ctx)
-    if m == "goal_home" or m == "goal_away" or m == "behind" or m == "fin_win" or m == "fin_loss" or m == "next_up" then
-      sim_mode = m
-      if m == "goal_home" or m == "goal_away" then
-        goal_dir = (m == "goal_home") and 1 or 0
-        goal_timer = 126
-        goal_frame = 0
-        shot_x = mx(32, mn(68, ctx and ctx.pet_x() or 50))
-      else
-        goal_timer = 0
-      end
-    else
-      sim_mode = nil
-      goal_timer = 0
-    end
-  end,
 
   tick = function()
     age = age + 1
@@ -167,7 +131,7 @@ return {
   end,
 
   state = function(want_ai, ctx)
-    local v = cur_match()
+    local v = match
     local sub, phase = match_phase(v, ctx.online)
     local focus_x = goal_timer > 0 and (goal_dir == 1 and 72 or 28) or 50
     local look_x = goal_timer > 0 and (goal_dir == 1 and 90 or 10)
@@ -229,7 +193,7 @@ return {
       for c = b + 1 + (j % 2), 10, 3 do D.span(j, c); D.span(j, 101 - c) end
     end
 
-    local v = cur_match()
+    local v = match
     local sub, phase = match_phase(v, ctx.online)
     local x, y = 50, G - 3.5
     if goal_timer > 0 then
@@ -247,7 +211,7 @@ return {
     end
     D.oval(x, y, 3.2, 3.2); D.oval(x, y, 2, 2, "0"); D.oval(x, y, 0.9, 0.9)
 
-    if ctx.online or sim_mode then
+    if ctx.online then
       ctx.add_text(score_line(v), 10, 10, 3, 318)
       ctx.add_text(sub, 10, 50, 2)
     end

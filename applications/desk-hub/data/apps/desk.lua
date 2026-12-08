@@ -15,7 +15,6 @@ local KINDS = {SN = "snow", RN = "rain", STM = "rain", SUN = "sun"}
 
 local wx = nil
 local age = 3000
-local sim_mode = nil -- browser preview override: "rain", "snow", "sun", "night", "chime"
 
 local function rd(n) return fl(n + 0.5) end
 local function wx_tag(code)
@@ -26,19 +25,6 @@ local function wx_tag(code)
   if code == 45 or code == 48 then return "FOG" end
   if code <= 1 then return "SUN" end
   return "CLD"
-end
-
-local function cur_wx()
-  if sim_mode == "rain" then
-    return {t = 4, k = "rain", l = "RAIN", fc = wx and wx.fc or {{"AM RN", "4C"}, {"NOON RN", "6C"}, {"PM CLD", "5C"}}}
-  elseif sim_mode == "snow" then
-    return {t = -1, k = "snow", l = "SNOW", fc = wx and wx.fc or {{"AM SN", "-2C"}, {"NOON SN", "-1C"}, {"PM CLD", "-3C"}}}
-  elseif sim_mode == "sun" or sim_mode == "chime" then
-    return {t = 21, k = "sun", l = "SUNNY", fc = wx and wx.fc or {{"AM SUN", "14C"}, {"NOON SUN", "21C"}, {"PM SUN", "18C"}}}
-  elseif sim_mode == "night" then
-    return {t = 7, k = "night", l = "CLEAR", fc = wx and wx.fc or {{"AM FOG", "6C"}, {"NOON SUN", "14C"}, {"PM CLD", "9C"}}}
-  end
-  return wx
 end
 
 local function draw_cloud(x, w)
@@ -75,9 +61,6 @@ return {
   no_props = true,
   needs_net = false,
   pill = function() return "DESK" end,
-  set_sim = function(m)
-    sim_mode = (m == "rain" or m == "snow" or m == "sun" or m == "night" or m == "chime") and m or nil
-  end,
 
   tick = function()
     age = age + 1
@@ -118,12 +101,11 @@ return {
 
   state = function(want_ai, ctx)
     local now = TM.local_time(TZ)
-    local w = cur_wx()
-    local night_clk = sim_mode == "night" or (not sim_mode and (now.hour >= 22 or now.hour < 6))
+    local w = wx
+    local night_clk = now.hour >= 22 or now.hour < 6
     local k = w and w.k or (night_clk and "night" or "sun")
     local n_mood = ctx.nocturnal and "chase" or "sleep"
-    local mood = sim_mode == "chime" and "cheer"
-      or k == "rain" and "rain"
+    local mood = k == "rain" and "rain"
       or k == "snow" and "cheer"
       or k == "night" and n_mood
       or "idle"
@@ -133,15 +115,15 @@ return {
       focus_x = (k == "snow" or (k == "night" and not ctx.nocturnal)) and 68 or nil,
       avoid_x = 92,
       look_x = 91,
-      ambient = (k ~= "rain" and k ~= "snow" and sim_mode ~= "chime"),
+      ambient = (k ~= "rain" and k ~= "snow"),
       ext = want_ai and (now.hhmm .. " " .. (w and (w.t .. "C " .. w.l) or CITY)) or nil,
     }
   end,
 
   draw = function(ctx)
     local now = TM.local_time(TZ)
-    local w, G, tk = cur_wx(), ctx.ground, ctx.ticks
-    local night_clk = sim_mode == "night" or (not sim_mode and (now.hour >= 22 or now.hour < 6))
+    local w, G, tk = wx, ctx.ground, ctx.ticks
+    local night_clk = now.hour >= 22 or now.hour < 6
     local k = w and w.k or (night_clk and "night" or "sun")
     if k == "rain" then
       draw_cloud(28, 4.5); draw_cloud(79, 5)
@@ -161,8 +143,7 @@ return {
       draw_lamp(G, false, tk)
     end
 
-    local hhmm = sim_mode == "night" and "23:15" or sim_mode == "chime" and "19:00" or now.hhmm
-    ctx.add_text(hhmm, 10, 4, 4)
+    ctx.add_text(now.hhmm, 10, 4, 4)
     if w then
       ctx.add_text(w.t .. "C " .. w.l, 148, 8, 3, 186)
       ctx.add_text(now.date .. " - " .. CITY, 148, 34, 1, 240)
