@@ -5,18 +5,23 @@
  */
 
 #include "http_service.h"
+#include "avatar_store.h"
 #include "http_client.h"
+#include "hub_config.h"
+#include "network.h"
 #include "script_memory.h"
 
 #include <errno.h>
 #include <ctype.h>
 #include <lauxlib.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <zephyr/kernel.h>
 
 #define HTTP_URL_MAX    512
 #define HTTP_BODY_MAX   (32 * 1024)
+#define HTTP_POST_MAX   4608
 #define HTTP_TIMEOUT_MS 15000
 
 enum request_state {
@@ -28,14 +33,17 @@ enum request_state {
 static K_MUTEX_DEFINE(request_lock);
 static enum request_state state;
 static uint32_t request_id;
+static bool request_is_post;
 static char request_host[HTTP_URL_MAX];
 static char request_path[HTTP_URL_MAX];
+static char request_bearer[160];
+static char request_body[HTTP_POST_MAX + 1] SCRIPT_RAM;
 static char response_body[HTTP_BODY_MAX + 1] SCRIPT_RAM;
 static char json_string_buffer[HTTP_BODY_MAX] SCRIPT_RAM;
 static size_t response_length;
 static int response_status;
 static int response_error;
-static K_THREAD_STACK_DEFINE(request_stack, 6144);
+static K_THREAD_STACK_DEFINE(request_stack, 10240);
 static struct k_thread request_thread;
 
 struct json_parser {
@@ -296,15 +304,94 @@ static void request_worker(void *a, void *b, void *c)
 	ARG_UNUSED(c);
 	int status = 0;
 	size_t length = 0;
-	int error =
-		desk_hub_http_client_get(request_host, request_path, HTTP_TIMEOUT_MS, response_body,
-					 sizeof(response_body), &length, &status);
+	int error = request_is_post
+			    ? desk_hub_http_client_post_json(
+				      request_host, request_bearer, request_body, HTTP_TIMEOUT_MS,
+				      response_body, sizeof(response_body), &length, &status)
+			    : desk_hub_http_client_get(request_host, request_path, HTTP_TIMEOUT_MS,
+						       response_body, sizeof(response_body),
+						       &length, &status);
 	k_mutex_lock(&request_lock, K_FOREVER);
 	response_error = error;
 	response_status = status;
 	response_length = length;
 	state = REQUEST_DONE;
 	k_mutex_unlock(&request_lock);
+}
+
+static int start_worker(lua_State *L)
+{
+	k_tid_t thread = k_thread_create(&request_thread, request_stack,
+					 K_THREAD_STACK_SIZEOF(request_stack), request_worker, NULL,
+					 NULL, NULL, CONFIG_MAIN_THREAD_PRIORITY, 0, K_NO_WAIT);
+	if (thread == NULL) {
+		k_mutex_lock(&request_lock, K_FOREVER);
+		state = REQUEST_IDLE;
+		k_mutex_unlock(&request_lock);
+		lua_pushnil(L);
+		lua_pushliteral(L, "could not start the HTTP worker");
+		return 2;
+	}
+	lua_pushinteger(L, request_id);
+	return 1;
+}
+
+static int start_post(lua_State *L, const char *url, const char *bearer, const char *body,
+		      size_t body_len)
+{
+	if (!url || (strncmp(url, "https://", 8) != 0 && strncmp(url, "http://", 7) != 0) ||
+	    strlen(url) >= HTTP_URL_MAX) {
+		lua_pushnil(L);
+		lua_pushliteral(L, "URL must be http:// or https://");
+		return 2;
+	}
+	if (body_len > HTTP_POST_MAX) {
+		lua_pushnil(L);
+		lua_pushliteral(L, "POST body too large");
+		return 2;
+	}
+	k_mutex_lock(&request_lock, K_FOREVER);
+	if (state == REQUEST_RUNNING) {
+		k_mutex_unlock(&request_lock);
+		lua_pushnil(L);
+		lua_pushliteral(L, "an HTTP request is already running");
+		return 2;
+	}
+	request_is_post = true;
+	snprintf(request_host, sizeof(request_host), "%s", url);
+	snprintf(request_bearer, sizeof(request_bearer), "%s", bearer ? bearer : "");
+	memcpy(request_body, body, body_len);
+	request_body[body_len] = '\0';
+	request_id++;
+	if (request_id == 0) {
+		request_id++;
+	}
+	state = REQUEST_RUNNING;
+	k_mutex_unlock(&request_lock);
+	return start_worker(L);
+}
+
+static int http_post(lua_State *L)
+{
+	const char *url = luaL_checkstring(L, 1);
+	size_t body_len = 0;
+	const char *body = luaL_checklstring(L, 2, &body_len);
+	const char *bearer = luaL_optstring(L, 3, "");
+	return start_post(L, url, bearer, body, body_len);
+}
+
+static int http_post_ai(lua_State *L)
+{
+	size_t body_len = 0;
+	const char *body = luaL_checklstring(L, 1, &body_len);
+	struct hub_config cfg;
+	hub_config_get(&cfg);
+	if (!hub_config_ai_ready(&cfg)) {
+		lua_pushnil(L);
+		lua_pushliteral(L, "AI provider not configured");
+		return 2;
+	}
+	return start_post(L, cfg.ai_url, cfg.ai_key, body, body_len);
 }
 
 static int http_get(lua_State *L)
@@ -348,6 +435,7 @@ static int http_get(lua_State *L)
 		lua_pushliteral(L, "an HTTP request is already running");
 		return 2;
 	}
+	request_is_post = false;
 	size_t host_length = slash - host;
 	memcpy(request_host, host, host_length);
 	request_host[host_length] = 0;
@@ -359,19 +447,7 @@ static int http_get(lua_State *L)
 	}
 	state = REQUEST_RUNNING;
 	k_mutex_unlock(&request_lock);
-	k_tid_t thread = k_thread_create(&request_thread, request_stack,
-					 K_THREAD_STACK_SIZEOF(request_stack), request_worker, NULL,
-					 NULL, NULL, CONFIG_MAIN_THREAD_PRIORITY, 0, K_NO_WAIT);
-	if (thread == NULL) {
-		k_mutex_lock(&request_lock, K_FOREVER);
-		state = REQUEST_IDLE;
-		k_mutex_unlock(&request_lock);
-		lua_pushnil(L);
-		lua_pushliteral(L, "could not start the HTTP worker");
-		return 2;
-	}
-	lua_pushinteger(L, request_id);
-	return 1;
+	return start_worker(L);
 }
 
 static int http_poll(lua_State *L)
@@ -412,9 +488,135 @@ void script_http_register(lua_State *L)
 	lua_newtable(L);
 	lua_pushcfunction(L, http_get);
 	lua_setfield(L, -2, "get");
+	lua_pushcfunction(L, http_post);
+	lua_setfield(L, -2, "post");
+	lua_pushcfunction(L, http_post_ai);
+	lua_setfield(L, -2, "post_ai");
 	lua_pushcfunction(L, http_poll);
 	lua_setfield(L, -2, "poll");
 	lua_pushcfunction(L, json_decode);
 	lua_setfield(L, -2, "json_decode");
 	lua_setfield(L, -2, "http");
+}
+
+static size_t esc_json_ascii(char *dst, size_t cap, const char *src)
+{
+	size_t n = 0;
+	for (; src && *src && n + 2 < cap; ++src) {
+		unsigned char c = (unsigned char)*src;
+		if (c == '"' || c == '\\') {
+			dst[n++] = '\\';
+			dst[n++] = (char)c;
+		} else if (c >= 32 && c < 127) {
+			dst[n++] = (char)c;
+		} else if (c == '\n' || c == '\r' || c == '\t') {
+			dst[n++] = ' ';
+		}
+	}
+	if (cap) {
+		dst[n] = '\0';
+	}
+	return n;
+}
+
+static bool extract_json_field(const char *json, const char *key, char *out, size_t cap)
+{
+	char pat[24];
+	snprintf(pat, sizeof(pat), "\"%s\"", key);
+	const char *p = strstr(json, pat);
+	if (!p) {
+		return false;
+	}
+	p += strlen(pat);
+	while (*p == ' ' || *p == '\t' || *p == ':') {
+		++p;
+	}
+	if (*p != '"') {
+		return false;
+	}
+	++p;
+	size_t n = 0;
+	while (*p && *p != '"' && n + 1 < cap) {
+		if (*p == '\\' && p[1]) {
+			++p;
+			char ch = (*p == 'n' || *p == 'r' || *p == 't') ? ' ' : *p;
+			if (ch >= 32 && ch < 127 && ch != '"' && ch != '\\') {
+				out[n++] = ch;
+			}
+		} else if ((unsigned char)*p >= 32 && (unsigned char)*p < 127) {
+			out[n++] = *p;
+		}
+		++p;
+	}
+	out[n] = '\0';
+	return n > 0;
+}
+
+static char ai_test_req[1536] SCRIPT_RAM;
+static char ai_test_resp[4096] SCRIPT_RAM;
+
+int script_http_ai_test_json(char *out, size_t capacity)
+{
+	struct hub_config cfg;
+	hub_config_get(&cfg);
+	if (!hub_config_ai_ready(&cfg)) {
+		snprintf(out, capacity,
+			 "{\"ok\":false,\"error\":\"Select a provider and save your API key "
+			 "first.\"}");
+		return 400;
+	}
+	if (!desk_hub_network_wifi_is_enabled() || desk_hub_network_ap_is_enabled()) {
+		snprintf(out, capacity,
+			 "{\"ok\":false,\"error\":\"Wi-Fi is offline. Connect Wi-Fi first.\"}");
+		return 503;
+	}
+	char name[AVATAR_NAME_MAX] = "mochi";
+	(void)avatar_store_get_active(name, sizeof(name));
+	char mem[512] = {0}, esc_mem[640] = {0};
+	(void)avatar_store_memory_read(name, mem, sizeof(mem));
+	esc_json_ascii(esc_mem, sizeof(esc_mem), mem);
+
+	const char *model = cfg.ai_model[0]
+				    ? cfg.ai_model
+				    : (!strcmp(cfg.ai_provider, "groq") ? "openai/gpt-oss-120b"
+									: "gpt-4.1-nano");
+	const char *extra = strstr(model, "gpt-oss") ? "\"reasoning_effort\":\"low\"," : "";
+	snprintf(ai_test_req, sizeof(ai_test_req),
+		 "{\"model\":\"%s\",%s\"temperature\":0.9,\"max_tokens\":120,\"messages\":["
+		 "{\"role\":\"system\",\"content\":\"You are %s: %s Reply with one short "
+		 "greeting <=26 ASCII chars, no quotes or emojis.\"},"
+		 "{\"role\":\"user\",\"content\":\"Say hi to your human.\"}]}",
+		 model, extra, name, esc_mem);
+
+	size_t resp_len = 0;
+	int status = 0;
+	int rc = desk_hub_http_client_post_json(cfg.ai_url, cfg.ai_key, ai_test_req, 12000,
+						ai_test_resp, sizeof(ai_test_resp), &resp_len,
+						&status);
+	if (rc != 0) {
+		snprintf(out, capacity, "{\"ok\":false,\"error\":\"Network error (%d)\"}", rc);
+		return 502;
+	}
+	if (status < 200 || status >= 300) {
+		char msg[64] = {0};
+		if (extract_json_field(ai_test_resp, "message", msg, sizeof(msg))) {
+			snprintf(out, capacity, "{\"ok\":false,\"error\":\"HTTP %d: %.50s\"}",
+				 status, msg);
+		} else {
+			snprintf(out, capacity,
+				 "{\"ok\":false,\"error\":\"HTTP %d from AI provider\"}", status);
+		}
+		return 502;
+	}
+	char cap[40] = {0};
+	const char *choices = strstr(ai_test_resp, "\"choices\"");
+	if (!extract_json_field(choices ? choices : ai_test_resp, "content", cap, sizeof(cap))) {
+		snprintf(out, capacity,
+			 "{\"ok\":false,\"error\":\"Unexpected AI response format\"}");
+		return 502;
+	}
+	snprintf(out, capacity,
+		 "{\"ok\":true,\"companion\":\"%s\",\"mood\":\"cheer\",\"caption\":\"%s\"}", name,
+		 cap);
+	return 200;
 }

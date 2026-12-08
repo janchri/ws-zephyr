@@ -7,7 +7,7 @@
 #include "web.h"
 #include "avatar_store.h"
 #ifdef CONFIG_HTTP_CLIENT
-#include "companion_ai.h"
+#include "http_service.h"
 #endif
 #include "hub_config.h"
 #include "script.h"
@@ -339,7 +339,7 @@ int web_request(const char *method, const char *path, const char *body, size_t l
 		memcpy(name, req, n);
 		name[n] = 0;
 		if (!strcmp(method, "GET")) {
-			int ret = companion_ai_memory_read(name, response, capacity);
+			int ret = avatar_store_memory_read(name, response, capacity);
 			if (ret) {
 				snprintk(response, capacity, "Memory unavailable");
 				return 400;
@@ -347,7 +347,7 @@ int web_request(const char *method, const char *path, const char *body, size_t l
 			return 200;
 		}
 		if (!strcmp(method, "PUT")) {
-			int ret = companion_ai_memory_write(name, body, length);
+			int ret = avatar_store_memory_write(name, body, length);
 			if (ret) {
 				snprintk(response, capacity,
 					 "Could not save memory (max 2048 bytes)");
@@ -357,7 +357,7 @@ int web_request(const char *method, const char *path, const char *body, size_t l
 			return 200;
 		}
 		if (!strcmp(method, "DELETE")) {
-			int ret = companion_ai_memory_reset(name, response, capacity);
+			int ret = avatar_store_memory_reset(name, response, capacity);
 			if (ret) {
 				snprintk(response, capacity, "Could not reset memory");
 				return 400;
@@ -455,7 +455,7 @@ int web_request(const char *method, const char *path, const char *body, size_t l
 #ifdef CONFIG_HTTP_CLIENT
 	if (!strcmp(method, "POST") && !strcmp(path, "/api/ai/test")) {
 		*content_type = "application/json";
-		return companion_ai_test_json(response, capacity);
+		return script_http_ai_test_json(response, capacity);
 	}
 #endif
 	if (!strcmp(method, "POST") && !strcmp(path, "/api/run/home")) {

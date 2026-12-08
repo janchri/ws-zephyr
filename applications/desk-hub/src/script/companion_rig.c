@@ -1233,6 +1233,14 @@ static int lua_rig_caption(lua_State *L)
 	return 1;
 }
 
+static int lua_rig_get_cue_acts(lua_State *L)
+{
+	char out[128] = {0};
+	companion_rig_get_cue_acts(luaL_optstring(L, 1, "open"), out, sizeof(out));
+	lua_pushstring(L, out);
+	return 1;
+}
+
 static int lua_rig_draw_prop(lua_State *L)
 {
 	/* Intentionally kept as a no-op: handcrafted skin quirks replace noisy AI 8x8 blobs. */
@@ -1246,15 +1254,11 @@ void companion_rig_register_lua(lua_State *L)
 
 	lua_newtable(L);
 	const luaL_Reg rig_funcs[] = {
-		{"reset", lua_rig_reset},
-		{"set_mood", lua_rig_set_mood},
-		{"set_acts", lua_rig_set_acts},
-		{"play_clip", lua_rig_play_clip},
-		{"play_choreo", lua_rig_play_choreo},
-		{"step", lua_rig_step},
-		{"caption", lua_rig_caption},
-		{"draw_prop", lua_rig_draw_prop},
-		{NULL, NULL},
+		{"reset", lua_rig_reset},         {"set_mood", lua_rig_set_mood},
+		{"set_acts", lua_rig_set_acts},   {"get_cue_acts", lua_rig_get_cue_acts},
+		{"play_clip", lua_rig_play_clip}, {"play_choreo", lua_rig_play_choreo},
+		{"step", lua_rig_step},           {"caption", lua_rig_caption},
+		{"draw_prop", lua_rig_draw_prop}, {NULL, NULL},
 	};
 	luaL_setfuncs(L, rig_funcs, 0);
 	lua_setfield(L, -2, "rig");

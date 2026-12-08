@@ -593,7 +593,7 @@ function initCompLua(){if(compLua)return compLua;const {lua,lauxlib,lualib,to_lu
 let liveMatchCache=null, liveWxCache=null;
 async function ensureCardModules(names){
   if(!dashboardSrc)dashboardSrc=await api('/api/templates/companion_dashboard.lua');
-  for(const n of [...names,'dashboard']){if(!cardCache.has(n))cardCache.set(n,await api(`/api/cards/${encodeURIComponent(n)}.lua`))}
+  for(const n of [...names,'dashboard','ai']){if(!cardCache.has(n))cardCache.set(n,await api(`/api/cards/${encodeURIComponent(n)}.lua`))}
 }
 async function fetchLiveWeatherRaw(){try{
   const lat=encodeURIComponent($('prof-lat').value.trim()||'48.137'),lon=encodeURIComponent($('prof-lon').value.trim()||'11.575');
@@ -624,7 +624,7 @@ async function startPreview(overrideSrc){const id=++compLoadId;stopPreview();ren
     let bootSrc=src, warmed=0;
     if(needed){
       await ensureCardModules(needed);if(id!==compLoadId)return;
-      for(const mod of [...needed,'dashboard'])vm.call('REG_CARD',[mod,cardCache.get(mod)]);
+      for(const mod of [...needed,'dashboard','ai'])vm.call('REG_CARD',[mod,cardCache.get(mod)]);
       vm.call('SET_CFG',[Number($('prof-focus').value)||25,Number($('prof-hydr').value)||45,$('prof-stop').value.trim()||hubCfg.stop_name||'DONNERSBERGERBR.',hubCfg.stop_id||'de:09162:8',$('prof-city').value.trim()||'Munich',$('prof-tz').value||'CET',Number($('prof-team').value)||87,needed.join(','),scene==='dashboard'?20:0]);
       vm.call('CLEAR_FEEDS',[]);
       if(needed.includes('weather')){const lw=await fetchLiveWeatherRaw();if(id!==compLoadId)return;if(lw){vm.call('SET_FEED',['open-meteo.com',lw]);warmed=Math.max(warmed,2)}}

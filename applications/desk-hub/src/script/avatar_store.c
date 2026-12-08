@@ -8,6 +8,7 @@
 #include "store.h"
 
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -15,6 +16,14 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/settings/settings.h>
+
+#define MEM_DIR   "/data/memories"
+#define LIFE_PATH "/data/pet_life.cfg"
+#define LIFE_TMP  "/data/pet_life.tmp"
+
+#ifdef CONFIG_BOARD_NATIVE_SIM
+int desk_hub_native_reset_memory(const char *name);
+#endif
 
 LOG_MODULE_REGISTER(desk_hub_avatar_store);
 
@@ -266,6 +275,133 @@ int avatar_store_set_calm(bool calm)
 	calm_mode = calm;
 	uint8_t val = calm ? 1 : 0;
 	int ret = settings_save_one("desk_avatar/calm", &val, sizeof(val));
+	k_mutex_unlock(&avatar_lock);
+	return ret;
+}
+
+static int atomic_write_locked(const char *path, const char *tmp, const char *text, size_t length)
+{
+	struct fs_file_t f;
+	fs_file_t_init(&f);
+	int ret = fs_open(&f, tmp, FS_O_CREATE | FS_O_WRITE | FS_O_TRUNC);
+	if (!ret) {
+		ssize_t n = length ? fs_write(&f, text, length) : 0;
+		ret = (n == (ssize_t)length) ? fs_sync(&f) : -EIO;
+		int cret = fs_close(&f);
+		if (!ret) {
+			ret = cret;
+		}
+	}
+	if (!ret) {
+		(void)fs_unlink(path);
+		ret = fs_rename(tmp, path);
+	}
+	if (ret) {
+		(void)fs_unlink(tmp);
+	}
+	return ret;
+}
+
+int avatar_store_memory_read(const char *name, char *out, size_t capacity)
+{
+	if (!valid_id(name) || !out || capacity < 32) {
+		return -EINVAL;
+	}
+	char path[96];
+	snprintk(path, sizeof(path), MEM_DIR "/%s.md", name);
+	k_mutex_lock(&avatar_lock, K_FOREVER);
+	struct fs_file_t f;
+	fs_file_t_init(&f);
+	if (fs_open(&f, path, FS_O_READ) == 0) {
+		size_t cap = MIN(capacity - 1, (size_t)COMPANION_MEMORY_MAX);
+		ssize_t n = fs_read(&f, out, cap);
+		(void)fs_close(&f);
+		k_mutex_unlock(&avatar_lock);
+		if (n > 0) {
+			out[n] = '\0';
+			return 0;
+		}
+	} else {
+		k_mutex_unlock(&avatar_lock);
+	}
+	snprintf(out, capacity,
+		 "# %s\n"
+		 "Role: A witty, expressive 1-bit pixel desk companion.\n\n"
+		 "## Behavior\n"
+		 "- Keep captions <= 28 ASCII characters, fresh and in character.\n\n"
+		 "## Habits & Rules\n"
+		 "- Calm during Pomodoro focus and late at night (22:00-06:00).\n"
+		 "- Energetic on breaks, wins, and urgent transit.\n"
+		 "- Empathetic and low-key when favorite teams trail or lose.\n\n"
+		 "## Notes About My Human\n"
+		 "- Add your name, inside jokes, or custom reminders here.\n",
+		 name);
+	return 0;
+}
+
+int avatar_store_memory_write(const char *name, const char *text, size_t length)
+{
+	if (!valid_id(name) || (!text && length > 0) || length > COMPANION_MEMORY_MAX) {
+		return -EINVAL;
+	}
+	char path[96], tmp[104];
+	snprintk(path, sizeof(path), MEM_DIR "/%s.md", name);
+	snprintk(tmp, sizeof(tmp), MEM_DIR "/%s.tmp", name);
+	k_mutex_lock(&avatar_lock, K_FOREVER);
+	int ret = fs_mkdir(MEM_DIR);
+	if (!ret || ret == -EEXIST) {
+		ret = atomic_write_locked(path, tmp, text, length);
+	}
+	k_mutex_unlock(&avatar_lock);
+	return ret;
+}
+
+int avatar_store_memory_reset(const char *name, char *out, size_t capacity)
+{
+	if (!valid_id(name) || !out || capacity < 32) {
+		return -EINVAL;
+	}
+	char path[96];
+	snprintk(path, sizeof(path), MEM_DIR "/%s.md", name);
+	k_mutex_lock(&avatar_lock, K_FOREVER);
+	(void)fs_unlink(path);
+#ifdef CONFIG_BOARD_NATIVE_SIM
+	(void)desk_hub_native_reset_memory(name);
+#endif
+	k_mutex_unlock(&avatar_lock);
+	return avatar_store_memory_read(name, out, capacity);
+}
+
+int avatar_store_life_read(char *out, size_t capacity)
+{
+	if (!out || capacity < 2 || !script_store_available()) {
+		return -EINVAL;
+	}
+	k_mutex_lock(&avatar_lock, K_FOREVER);
+	struct fs_file_t f;
+	fs_file_t_init(&f);
+	int ret = fs_open(&f, LIFE_PATH, FS_O_READ);
+	if (!ret) {
+		size_t cap = MIN(capacity - 1, (size_t)COMPANION_LIFE_MAX);
+		ssize_t n = fs_read(&f, out, cap);
+		(void)fs_close(&f);
+		if (n >= 0) {
+			out[n] = '\0';
+		} else {
+			ret = (int)n;
+		}
+	}
+	k_mutex_unlock(&avatar_lock);
+	return ret;
+}
+
+int avatar_store_life_write(const char *text, size_t length)
+{
+	if ((!text && length > 0) || length > COMPANION_LIFE_MAX || !script_store_available()) {
+		return -EINVAL;
+	}
+	k_mutex_lock(&avatar_lock, K_FOREVER);
+	int ret = atomic_write_locked(LIFE_PATH, LIFE_TMP, text, length);
 	k_mutex_unlock(&avatar_lock);
 	return ret;
 }
