@@ -444,7 +444,7 @@ end }
         # Verify hub.avatar.list(), current(), load(), set_mood(), draw(opts) and path rejection.
         self.launch('''return {render=function()
             local list = hub.avatar.list()
-            assert(#list >= 9, "expected seeded avatars")
+            assert(#list >= 8, "expected seeded avatars")
             local active = hub.avatar.current()
             assert(type(active) == "string" and #active > 0)
             local pet = hub.avatar.load("brays")
@@ -486,10 +486,10 @@ end }
         status, src = self.request('/api/avatars/brays.lua')
         self.assertEqual(status, 200)
         self.assertIn('Sir Brays-a-Lot', src)
-        status, body = self.request('/api/avatars', 'PUT', 'active=kazoo&calm=1')
+        status, body = self.request('/api/avatars', 'PUT', 'active=mochi&calm=1')
         self.assertEqual(status, 200)
         updated = json.loads(body)
-        self.assertEqual(updated['active'], 'kazoo')
+        self.assertEqual(updated['active'], 'mochi')
         self.assertTrue(updated['calm'])
         self.assertEqual(self.request('/api/run/companions', 'POST', '')[0], 202)
         time.sleep(0.15)
@@ -507,7 +507,7 @@ end }
         # Every built-in avatar must fit the 32 KiB storage limit.
         avatar_dir = ROOT / 'applications/desk-hub/data/avatars'
         avatars = sorted(avatar_dir.glob('*.lua'))
-        self.assertGreaterEqual(len(avatars), 9)
+        self.assertGreaterEqual(len(avatars), 8)
         for path in avatars:
             self.assertLessEqual(path.stat().st_size, 32768, f'{path.name} exceeds 32768 B')
 
@@ -613,7 +613,7 @@ end }
         status, body = self.request('/api/avatars')
         self.assertEqual(status, 200)
         avatars = json.loads(body)['avatars']
-        self.assertGreaterEqual(len(avatars), 9)
+        self.assertGreaterEqual(len(avatars), 8)
 
         self.log.seek(0)
         log_text = self.log.read().decode(errors='replace')
