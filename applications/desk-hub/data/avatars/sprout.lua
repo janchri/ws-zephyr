@@ -16,6 +16,7 @@ local CAPS = {
   cheer = "Look! I bloomed!", bloom = "Look! I bloomed!", pollen = "Achoo!! Pollen!",
   wave = "Hey! Hydrate!", hurry = "Desk zoomies!!", panic = "HURRY!! ROOT-RUN!!",
   zoomies = "Desk zoomies!!", drum = "Pot solo! *bonk*", alert = "Act natural!!",
+  sneak = "Tip-toeing away...",
   rain = "Free shower!", sad = "Wilting a little... *sigh*",
   behind = "Leaves drooping... come on!", loss = "Need sunshine...",
   worried = "Fidgeting leaves...",
@@ -23,8 +24,8 @@ local CAPS = {
 
 R.reset(0)
 if R.set_acts then R.set_acts({
-  idle = {"innocent", "zoomies", "drum", "bloom", "pollen"},
-  open = {"innocent", "zoomies", "pollen", "bloom", "drum", "rain", "wave", "snooze"},
+  idle = {"zoomies", "bloom", "sneak", "zoomies", "pollen", "drum", "innocent"},
+  open = {"zoomies", "bloom", "sneak", "pollen", "drum", "innocent", "rain", "wave", "snooze"},
   cheer = {"bloom", "drum", "wave", "pollen"},
   sad = {"innocent", "wave"}, worried = {"innocent", "wave"},
   panic = {"zoomies", "pollen"}, hurry = {"zoomies", "pollen"},
@@ -44,9 +45,10 @@ local function step(e, ctx)
   if ctx and ctx.avoid_x and abs(pot_x - ctx.avoid_x) < 24 then
     pot_x = (ctx.avoid_x < 46) and 72 or 26
   end
-  local want_pot = (not no_props_ctx) and (P.mood == "sleep" or P.mood == "snooze" or P.mood == "calm" or P.mood == "innocent")
-  if want_pot and not (ctx and ctx.focus_x) then
-    POT_CTX.focus_x = pot_x
+  local want_pot = (P.mood == "sleep" or P.mood == "snooze" or P.mood == "calm" or P.mood == "innocent")
+  local want_drum = (not no_props_ctx) and P.mood == "drum"
+  if (want_pot and not no_props_ctx and not P.ai) or (want_drum and not P.ai) then
+    POT_CTX.focus_x = want_drum and clamp(pot_x + 12, 20, 76) or pot_x
     POT_CTX.avoid_x = ctx and ctx.avoid_x or nil
     POT_CTX.look_x = ctx and ctx.look_x or nil
     POT_CTX.ambient = ctx and ctx.ambient or nil
@@ -54,7 +56,7 @@ local function step(e, ctx)
   else
     R.step(P, ctx)
   end
-  local target_in = want_pot and abs(P.x - pot_x) < 4.0 and P.lift < 1.5
+  local target_in = want_pot and (no_props_ctx or abs(P.x - pot_x) < 5.0) and P.lift < 1.5
   pot_t = clamp(pot_t + ((target_in and 1 or 0) - pot_t) * 0.25, 0, 1)
 end
 
@@ -152,17 +154,18 @@ local function draw_rig(opts)
   local dir = P.facing >= 0 and 1 or -1
   local sad_droop = is_sad()
   local show_pot = not opts.no_props
-  local in_pot = show_pot and pot_t > 0.55
+  local in_pot = pot_t > 0.55
   local bloom = (not sad_droop) and (P.mood == "bloom" or P.mood == "pollen" or P.face == 1 or P.face == 6)
 
   if not opts.no_floor then D.span(ground, 1, cols) end
 
-  -- Pot always anchored strictly at pot_x (never slides!)
+  -- Pot stays anchored at pot_x when visible; on prop-free cards Sprout tucks into a cozy pot at cx.
   local shake = (show_pot and not in_pot and abs(cx - pot_x) < 12) and sin(fr * 1.4) * 1.0 or 0
   if in_pot then
-    local pot_top = draw_pot(pot_x, ground, 0)
-    draw_face(pot_x, pot_top + 4.8, dir, sad_droop and 8 or P.face, fr, false)
-    draw_sprout_head(pot_x, pot_top, dir, P.face, fr, bloom, P.lean, P.head, P.extra, P.arm_l, P.arm_r, true, sad_droop, opts.no_sky)
+    local px = show_pot and pot_x or cx
+    local pot_top = draw_pot(px, ground, 0)
+    draw_face(px, pot_top + 4.8, dir, sad_droop and 8 or P.face, fr, false)
+    draw_sprout_head(px, pot_top, dir, P.face, fr, bloom, P.lean, P.head, P.extra, P.arm_l, P.arm_r, true, sad_droop, opts.no_sky)
     return
   end
 
@@ -188,11 +191,13 @@ local function draw_rig(opts)
     D.span(ground - 1, cx - mx(2, rd(5 - lift * 0.25)), cx + mx(2, rd(5 - lift * 0.25)))
   end
 
+  local bob = (not sad_droop and lift < 0.5 and abs(P.vx) <= 0.1) and abs(sin(fr * 0.24)) * 1.1 or 0
+  local sway = sad_droop and 0 or sin(fr * 0.24) * 0.22
   local foot_y = ground - 1 - lift
   local bw = 5.4 / sq(sqv)
   local bh = 5.6 * sqv
   local bx = cx + P.lean * 2.2
-  local by = foot_y - 3.6 - bh * 0.5
+  local by = foot_y - 3.6 - bh * 0.5 - bob
 
   local st = sad_droop and 0 or sin(P.stride * 1.3) * (abs(P.vx) > 0.1 and 3.0 or 0.5)
   D.line(bx - 1.8, by + bh * 0.45, bx - 2.4 + st, foot_y, 0.65)
@@ -202,7 +207,7 @@ local function draw_rig(opts)
   D.oval(bx, by, bw, bh)
   D.oval(bx, by, bw - 1.2, bh - 1.2, "0")
   draw_face(bx, by, dir, sad_droop and 8 or P.face, fr, false)
-  draw_sprout_head(bx, by - bh * 0.85, dir, P.face, fr, bloom, P.lean, P.head, P.extra, P.arm_l, P.arm_r, false, sad_droop, opts.no_sky)
+  draw_sprout_head(bx, by - bh * 0.85, dir, P.face, fr, bloom, P.lean + sway * 0.5, P.head, P.extra, P.arm_l + sway, P.arm_r - sway, false, sad_droop, opts.no_sky)
 end
 
 local function draw_into(grid, opts)
