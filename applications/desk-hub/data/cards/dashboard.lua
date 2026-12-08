@@ -1,0 +1,327 @@
+-- Living Home dashboard: enabled cards plus the active companion.
+-- Usage from a template: return hub.module.load("dashboard").app({cards = "weather"})
+-- opts.cards overrides the configured list, e.g. "clock,weather" (first letter counts).
+-- With a single card, Left/Right switches the companion instead of the page.
+local dashboard = {}
+
+function dashboard.app(opts)
+  opts = opts or {}
+  local M, H = math, hub
+  local sin, fl, mx, mn = M.sin, M.floor, M.max, M.min
+  local fmt = string.format
+  local D, RG, AI = H.draw, H.rig, H.ai or {}
+  local CFG = (H.config and H.config()) or {}
+  local DEV = (H.device and H.device()) or {}
+
+  local ONLINE = DEV.wifi_enabled ~= false and not DEV.ap_mode
+  local HTTP_WAIT = DEV.preview and 1 or 8
+  local SETUP_HINT = DEV.setup_hint or "Check Wi-Fi"
+  local ROTATE_TICKS = (tonumber(CFG.auto_rotate) or 20) * 10
+  local ROWS = mn(52, (H.height - 114) // 4)
+  local GROUND = ROWS - 2
+
+  local CARD_FILES = {
+    c = "clock", w = "weather", t = "transit", m = "matchday", p = "pomodoro", h = "hydration",
+  }
+  local CUE_MAP = {idle = "open", calm = "quiet", chase = "night", sleep = "night"}
+
+  local cards = {}
+  for tok in (opts.cards or CFG.cards or ""):gmatch("[^,%s]+") do
+    local mod = CARD_FILES[tok:sub(1, 1)]
+    if mod then
+      cards[#cards + 1] = H.module.load(mod)
+    end
+  end
+  if #cards == 0 then
+    for _, mod in ipairs({"clock", "weather", "transit", "matchday", "pomodoro", "hydration"}) do
+      cards[#cards + 1] = H.module.load(mod)
+    end
+  end
+
+  local pet = H.avatar.load() or {}
+  local pet_names = H.avatar.list and H.avatar.list() or {}
+  local pet_idx = 1
+  for i, n in ipairs(pet_names) do
+    if n == (H.avatar.current and H.avatar.current()) then pet_idx = i end
+  end
+  local page_idx = 1
+  local ticks, page_ticks, hold_ticks, pet_timer = 0, 0, 0, 0
+  local ai_cool, ai_beat, ai_step, last_tag = 15, {t = 0}, 0, ""
+  local http_req, http_card = nil, nil
+  local widgets = {}
+
+  local function rd(n) return fl(n + 0.5) end
+  local function add_text(text, x, y, scale, width, align)
+    widgets[#widgets + 1] = {text = text, x = x, y = y, scale = scale, width = width, align = align}
+  end
+  local function add_rect(x, y, w, h, inverse)
+    widgets[#widgets + 1] = {type = "rect", x = x, y = y, width = w, height = h, inverse = inverse}
+  end
+  local function add_frame(x, y, w, h, b)
+    add_rect(x, y, w, h)
+    add_rect(x + b, y + b, w - b * 2, h - b * 2, 1)
+  end
+
+  local function make_ctx(card_idx)
+    return {
+      ticks = ticks,
+      online = ONLINE,
+      setup_hint = SETUP_HINT,
+      ground = GROUND,
+      rows = ROWS,
+      active = (card_idx == page_idx),
+      nocturnal = pet.nocturnal == true,
+      pet_x = function() return (pet.anchor and pet.anchor().x) or 50 end,
+      ai_event = function(kind) if AI.event then AI.event(kind) end end,
+      trigger_pet = function() pet_timer = 18; if AI.event then AI.event("pet") end end,
+      hold = function(t) hold_ticks = t end,
+      cancel_http = function() http_req, http_card = nil, nil end,
+      sync = nil, -- bound below
+      add_text = add_text,
+      add_rect = add_rect,
+      add_frame = add_frame,
+    }
+  end
+
+  local function card_urgent(card)
+    return pet_timer > 0 or (card.urgent and card.urgent()) or false
+  end
+
+  local function eval_state(want_ai)
+    local card = cards[page_idx]
+    local st = card.state(want_ai, make_ctx(page_idx))
+    local tag = st.tag or card.id
+    local mood = st.mood or "idle"
+    local cap = st.caption
+    if pet_timer > 0 then
+      mood, cap = "cheer", "<3 Happy"
+    elseif not ONLINE and card.needs_net then
+      mood, cap = "idle", SETUP_HINT
+    end
+    local detail = nil
+    if want_ai then
+      detail = fmt("app=%s;tag=%s;cue=%s;%s", card.app_name or card.id, tag, CUE_MAP[mood] or mood, st.ext or "")
+    end
+    return tag, mood, cap, detail, st.focus_x, st.avoid_x, st.look_x or 92, st.ambient == true
+  end
+
+  local function play_beat(mood, cap, choreo, focus_x)
+    if pet.set_mood then pet.set_mood(mood, cap) end
+    if choreo and RG and RG.play_choreo then RG.play_choreo(choreo, focus_x or 50, cap) end
+  end
+
+  local function sync_mood()
+    if not pet.set_mood then return end
+    if ai_beat.t == 0 or card_urgent(cards[page_idx]) then
+      local _, mood, cap = eval_state(false)
+      pet.set_mood(mood, cap)
+    end
+  end
+
+  local function reset_ai(quick)
+    ai_beat.t, ai_step = 0, 0
+    if quick then ai_cool = mn(ai_cool, 12) end
+    sync_mood()
+  end
+
+  local function make_live_ctx(card_idx)
+    local c = make_ctx(card_idx)
+    c.sync = sync_mood
+    return c
+  end
+
+  local function switch_page(delta, manual)
+    for _ = 1, #cards do
+      page_idx = (page_idx - 1 + delta) % #cards + 1
+      local card = cards[page_idx]
+      if manual or not card.want_auto or card.want_auto() then break end
+    end
+    page_ticks = 0
+    if manual then hold_ticks = 300 end
+    if manual or card_urgent(cards[page_idx]) then reset_ai(true) else sync_mood() end
+  end
+
+  local function switch_pet(delta)
+    if #pet_names < 2 then return end
+    pet_idx = (pet_idx - 1 + delta) % #pet_names + 1
+    pet = H.avatar.load(pet_names[pet_idx]) or {}
+    reset_ai(true)
+  end
+
+  local function poll_services(want_ai)
+    local tag, _, _, detail, focus_x, avoid_x, look_x, ambient = eval_state(want_ai)
+    if tag ~= last_tag then
+      last_tag = tag
+      ai_cool = mn(ai_cool, 12)
+    end
+
+    if AI.enabled and AI.enabled() and ticks >= 20 then
+      local b = AI.poll()
+      if type(b) == "table" and b.caption then
+        if not b.tag or b.tag == tag then
+          play_beat(b.act or b.mood, b.caption, b.choreo, b.focus_x)
+          b.t = 46
+          ai_beat, ai_step = b, 1
+        end
+      elseif ai_cool <= 0 and detail and AI.request(detail) then
+        ai_cool = 360
+      end
+    end
+
+    local http = ONLINE and ticks >= HTTP_WAIT and H.http
+    if http and http.get then
+      if http_req then
+        local r = http.poll(http_req)
+        if r then
+          local target_idx = http_card
+          http_req, http_card = nil, nil
+          if r.status == 200 and r.body and target_idx and cards[target_idx] then
+            local decoded = http.json_decode(r.body, true)
+            if type(decoded) == "table" and cards[target_idx].on_http then
+              cards[target_idx].on_http(decoded, make_live_ctx(target_idx))
+            end
+          end
+        end
+      else
+        for i, card in ipairs(cards) do
+          if card.poll_http then
+            local url = card.poll_http()
+            if url then
+              local id = http.get(url)
+              if id then http_req, http_card = id, i end
+              break
+            end
+          end
+        end
+      end
+    end
+
+    return focus_x, avoid_x, look_x, ambient
+  end
+
+  sync_mood()
+
+  local app = {interval = 100}
+
+  app.set_mood = function(m, txt)
+    if m == "calm" or m == "lively" then
+      if pet.set_mood then pet.set_mood(m, txt) end
+      return
+    end
+    if m == "pet" then
+      pet_timer = 18
+      reset_ai(true)
+      return
+    end
+    for i, card in ipairs(cards) do
+      if card.id == m then
+        page_idx, page_ticks, hold_ticks = i, 0, 200
+        reset_ai(true)
+        return
+      end
+    end
+    local cur = cards[page_idx]
+    if cur.set_sim then
+      cur.set_sim(m, make_live_ctx(page_idx))
+      reset_ai(true)
+    end
+  end
+
+  app.render = function(e)
+    local card = cards[page_idx]
+    if (e == "left" or e == "right") and #cards == 1 then
+      switch_pet(e == "left" and -1 or 1)
+    elseif e == "left" or e == "right" then
+      switch_page(e == "left" and -1 or 1, true)
+    elseif e == "select" then
+      if card.on_select then card.on_select(make_live_ctx(page_idx)) end
+      reset_ai(true)
+    elseif e == "tick" then
+      ticks = ticks + 1
+      page_ticks = page_ticks + 1
+      hold_ticks = mx(0, hold_ticks - 1)
+      ai_cool = mx(0, ai_cool - 1)
+
+      if ai_beat.t > 0 then
+        ai_beat.t = ai_beat.t - 1
+        if ai_beat.t == 0 then
+          if ai_step == 1 and ai_beat.next_caption then
+            ai_step, ai_beat.t = 2, 48
+            play_beat(ai_beat.next_act or ai_beat.next_mood, ai_beat.next_caption,
+              ai_beat.next_choreo, ai_beat.next_x or ai_beat.focus_x)
+          else
+            reset_ai(false)
+          end
+        end
+      end
+
+      if pet_timer > 0 then
+        pet_timer = pet_timer - 1
+        if pet_timer == 0 then sync_mood() end
+      end
+
+      for i, c in ipairs(cards) do
+        if c.tick then c.tick(make_live_ctx(i)) end
+      end
+
+      local hold_auto = card.hold_auto and card.hold_auto()
+      if ROTATE_TICKS > 0 and hold_ticks == 0 and not hold_auto and page_ticks >= ROTATE_TICKS then
+        switch_page(1, false)
+      end
+
+      local focus_x, avoid_x, look_x, ambient = poll_services(ai_cool <= 0)
+      card = cards[page_idx]
+      if pet.step then
+        pet.step("tick", {
+          embedded = true,
+          no_props = card.no_props == true,
+          no_sky = true,
+          focus_x = focus_x,
+          avoid_x = avoid_x,
+          look_x = look_x,
+          ambient = ambient and pet_timer == 0,
+        })
+      end
+    end
+
+    card = cards[page_idx]
+    D.begin(100, ROWS)
+    D.span(GROUND, 1, 100)
+    widgets = {{type = "grid", x = 0, y = 96, cols = 100, rows = ROWS, scale = 4}}
+    add_rect(8, 93, 384, 1)
+
+    card.draw(make_live_ctx(page_idx))
+    if not ONLINE and card.needs_net then
+      add_text("SETUP WI-FI", 10, 10, 3)
+      add_text(SETUP_HINT, 10, 46, 2)
+    end
+
+    if pet_timer > 0 or (card.has_hearts and card.has_hearts()) then
+      local hx = (pet.anchor and pet.anchor().x) or 50
+      local hy = mx(2, rd(GROUND - 25 - sin(ticks * 0.35) * 2))
+      for j = 0, 24 do
+        if ((0xAFFDC4 >> (24 - j)) & 1) == 1 then D.span(hy + j // 5, hx - 2 + j % 5) end
+      end
+    end
+
+    if pet.draw_rig then
+      pet.draw_rig({cols = 100, ground = GROUND, no_floor = true, no_sky = true, no_props = card.no_props == true})
+    end
+    if D.direct then widgets[1].draw_buf = true else widgets[1].cells = D.cells() end
+
+    add_frame(338, 6, 54, 18, 1)
+    add_text(card.pill(), 338, 7, 1, 54, "center")
+    if #cards > 1 then
+      for j = 1, #cards do
+        local active = (j == page_idx)
+        add_rect(390 - (#cards - j) * 8, 28, active and 6 or 3, active and 4 or 3)
+      end
+    end
+    add_text((pet.caption and pet.caption()) or "", 8, H.height - 17, 1, 384, "center")
+    return widgets
+  end
+
+  return app
+end
+
+return dashboard
