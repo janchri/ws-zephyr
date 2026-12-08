@@ -100,7 +100,7 @@ class ScriptIntegrationTests(unittest.TestCase):
     def test_examples_run_and_faults_recover(self):
         examples = ROOT / 'applications/desk-hub/data/apps'
         # Calendar exercises persistent labels; Conway exercises the native grid/model.
-        for name in ['clock', 'calendar', 'conway']:
+        for name in ['desk', 'calendar', 'conway']:
             with self.subTest(example=name):
                 self.launch((examples / f'{name}.lua').read_text())
                 time.sleep(0.15)
@@ -129,7 +129,7 @@ class ScriptIntegrationTests(unittest.TestCase):
                 self.launch(source)
                 self.wait_error(message)
                 self.assertIsNone(self.process.poll())
-        self.launch((examples / 'clock.lua').read_text())
+        self.launch((examples / 'desk.lua').read_text())
         self.assertEqual(self.request('/api/status'), (200, ''))
 
     def test_clock_uses_host_time(self):
@@ -337,16 +337,16 @@ end }
         source = '-- Name: Flash Template\nreturn {render=function() return {} end}'
 
         def update(fs):
-            with fs.open('/apps/clock.lua', 'w') as f:
+            with fs.open('/apps/desk.lua', 'w') as f:
                 f.write(source)
             with fs.open('/index.html', 'w') as f:
                 f.write('<html>Flash website marker</html>')
 
         self._edit_storage(update)
         self.start()
-        self.assertEqual(self.request('/api/library/clock.lua'), (200, source))
+        self.assertEqual(self.request('/api/library/desk.lua'), (200, source))
         self.assertIn(
-            {'name': 'Flash Template', 'file': 'clock.lua'},
+            {'name': 'Flash Template', 'file': 'desk.lua'},
             json.loads(self.request('/api/library')[1]),
         )
         self.assertEqual(self.request('/'), (200, '<html>Flash website marker</html>'))
@@ -355,8 +355,8 @@ end }
         root = ROOT / 'applications/desk-hub/data'
 
         def restore(fs):
-            with fs.open('/apps/clock.lua', 'w') as f:
-                f.write((root / 'apps/clock.lua').read_text())
+            with fs.open('/apps/desk.lua', 'w') as f:
+                f.write((root / 'apps/desk.lua').read_text())
             with fs.open('/index.html', 'w') as f:
                 f.write((root / 'index.html').read_text())
 
@@ -401,7 +401,7 @@ end }
             flash.write_bytes(data)
             self.start()
             self.assertEqual(self.request('/'), (200, '<html>ESP storage image</html>'))
-            self.assertEqual(self.request('/api/library/clock.lua')[0], 200)
+            self.assertEqual(self.request('/api/library/desk.lua')[0], 200)
             self.assertEqual(self.request('/api/lib/dashboard.lua')[0], 200)
         finally:
             if self.process.poll() is None:
@@ -459,15 +459,14 @@ end }
         self.wait_error('avatar api ok')
         # Path traversal must be rejected.
         self.launch('''return {render=function()
-            hub.avatar.load("../apps/clock")
+            hub.avatar.load("../apps/desk")
             return {}
         end}''')
         self.wait_error('unavailable')
         # Cards run directly in an app slot via runner auto-wrapping with the active companion.
         for card in (
-            'clock.lua',
+            'desk.lua',
             'pomodoro.lua',
-            'weather.lua',
             'matchday.lua',
             'transit.lua',
             'hydration.lua',
@@ -560,7 +559,7 @@ end }
         status, body = self.request('/api/library')
         self.assertEqual(status, 200)
         lib_files = [x['file'] for x in json.loads(body)]
-        for name in ('clock', 'weather', 'transit', 'matchday', 'pomodoro', 'hydration'):
+        for name in ('desk', 'transit', 'matchday', 'pomodoro', 'hydration'):
             self.assertIn(f'{name}.lua', lib_files)
             c_status, src = self.request(f'/api/library/{name}.lua')
             self.assertEqual(c_status, 200)

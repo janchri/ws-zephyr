@@ -1,6 +1,6 @@
 -- Living Home dashboard: enabled cards plus the active companion.
--- Usage from a template: return hub.module.load("dashboard").app({cards = "weather"})
--- opts.cards overrides the configured list, e.g. "clock,weather" (first letter counts).
+-- Usage from a template: return hub.module.load("dashboard").app({cards = "desk"})
+-- opts.cards overrides the configured list, e.g. "desk,transit" (first letter counts).
 -- opts.solo = true runs the full-screen companion mode (Left/Right switches buddy, Select toggles Calm).
 -- With a single card, Left/Right switches the companion instead of the page.
 local dashboard = {}
@@ -24,7 +24,7 @@ function dashboard.app(opts)
   local solo = opts.solo == true
 
   local CARD_FILES = {
-    c = "clock", w = "weather", t = "transit", m = "matchday", p = "pomodoro", h = "hydration",
+    d = "desk", c = "desk", w = "desk", t = "transit", m = "matchday", p = "pomodoro", h = "hydration",
   }
   local CUE_MAP = {idle = "open", calm = "quiet", chase = "night", sleep = "night"}
 
@@ -50,14 +50,16 @@ function dashboard.app(opts)
   if opts.card then
     cards = {opts.card}
   elseif not solo then
+    local seen = {}
     for tok in (opts.cards or CFG.cards or ""):gmatch("[^,%s]+") do
       local mod = CARD_FILES[tok:sub(1, 1)]
-      if mod then
+      if mod and not seen[mod] then
+        seen[mod] = true
         cards[#cards + 1] = H.module.load(mod)
       end
     end
     if #cards == 0 then
-      for _, mod in ipairs({"clock", "weather", "transit", "matchday", "pomodoro", "hydration"}) do
+      for _, mod in ipairs({"desk", "transit", "matchday", "pomodoro", "hydration"}) do
         cards[#cards + 1] = H.module.load(mod)
       end
     end

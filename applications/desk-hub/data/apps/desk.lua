@@ -1,9 +1,10 @@
--- Name: Weather
--- Living Home card: Weather (Open-Meteo)
+-- Name: Desk
+-- Living Home card: Desk (local clock + Open-Meteo weather in one view).
 local M = math
 local sin, cos, pi, fl = M.sin, M.cos, M.pi, M.floor
-local D, tn = hub.draw, tonumber
+local D, TM, tn = hub.draw, hub.time, tonumber
 local CFG = (hub.config and hub.config()) or {}
+local TZ = CFG.tz or "CET"
 local CITY = (CFG.city or "Munich"):upper()
 local URL = "https://api.open-meteo.com/v1/forecast?latitude=" .. (CFG.lat or "48.137")
   .. "&longitude=" .. (CFG.lon or "11.575")
@@ -14,7 +15,7 @@ local KINDS = {SN = "snow", RN = "rain", STM = "rain", SUN = "sun"}
 
 local wx = nil
 local age = 3000
-local sim_mode = nil -- browser preview override: "rain", "snow", "sun", "night"
+local sim_mode = nil -- browser preview override: "rain", "snow", "sun", "night", "chime"
 
 local function rd(n) return fl(n + 0.5) end
 local function wx_tag(code)
@@ -32,7 +33,7 @@ local function cur_wx()
     return {t = 4, k = "rain", l = "RAIN", fc = wx and wx.fc or {{"AM RN", "4C"}, {"NOON RN", "6C"}, {"PM CLD", "5C"}}}
   elseif sim_mode == "snow" then
     return {t = -1, k = "snow", l = "SNOW", fc = wx and wx.fc or {{"AM SN", "-2C"}, {"NOON SN", "-1C"}, {"PM CLD", "-3C"}}}
-  elseif sim_mode == "sun" then
+  elseif sim_mode == "sun" or sim_mode == "chime" then
     return {t = 21, k = "sun", l = "SUNNY", fc = wx and wx.fc or {{"AM SUN", "14C"}, {"NOON SUN", "21C"}, {"PM SUN", "18C"}}}
   elseif sim_mode == "night" then
     return {t = 7, k = "night", l = "CLEAR", fc = wx and wx.fc or {{"AM FOG", "6C"}, {"NOON SUN", "14C"}, {"PM CLD", "9C"}}}
@@ -59,13 +60,24 @@ local function draw_sun_moon(night, tk)
   end
 end
 
+local function draw_lamp(G, night, tk)
+  D.span(G - 1, 90, 96)
+  D.rect(94, G - 11, 94, G - 2)
+  D.rect(88, G - 12, 92, G - 10)
+  if night then
+    for j = 1, 8, 2 do D.span(G - 10 + j + (tk % 2), 89 - j) end
+  end
+end
+
 return {
-  id = "weather",
-  app_name = "weather",
+  id = "desk",
+  app_name = "desk",
   no_props = true,
-  needs_net = true,
-  pill = function() return "WX" end,
-  set_sim = function(m) sim_mode = (m == "rain" or m == "snow" or m == "sun" or m == "night") and m or nil end,
+  needs_net = false,
+  pill = function() return "DESK" end,
+  set_sim = function(m)
+    sim_mode = (m == "rain" or m == "snow" or m == "sun" or m == "night" or m == "chime") and m or nil
+  end,
 
   tick = function()
     age = age + 1
@@ -105,10 +117,13 @@ return {
   end,
 
   state = function(want_ai, ctx)
+    local now = TM.local_time(TZ)
     local w = cur_wx()
-    local k = w and w.k or "cloud"
+    local night_clk = sim_mode == "night" or (not sim_mode and (now.hour >= 22 or now.hour < 6))
+    local k = w and w.k or (night_clk and "night" or "sun")
     local n_mood = ctx.nocturnal and "chase" or "sleep"
-    local mood = k == "rain" and "rain"
+    local mood = sim_mode == "chime" and "cheer"
+      or k == "rain" and "rain"
       or k == "snow" and "cheer"
       or k == "night" and n_mood
       or "idle"
@@ -118,14 +133,16 @@ return {
       focus_x = (k == "snow" or (k == "night" and not ctx.nocturnal)) and 68 or nil,
       avoid_x = 92,
       look_x = 91,
-      ambient = (k ~= "rain" and k ~= "snow"),
-      ext = want_ai and (w and (w.t .. "C " .. w.l) or CITY) or nil,
+      ambient = (k ~= "rain" and k ~= "snow" and sim_mode ~= "chime"),
+      ext = want_ai and (now.hhmm .. " " .. (w and (w.t .. "C " .. w.l) or CITY)) or nil,
     }
   end,
 
   draw = function(ctx)
+    local now = TM.local_time(TZ)
     local w, G, tk = cur_wx(), ctx.ground, ctx.ticks
-    local k = w and w.k or "cloud"
+    local night_clk = sim_mode == "night" or (not sim_mode and (now.hour >= 22 or now.hour < 6))
+    local k = w and w.k or (night_clk and "night" or "sun")
     if k == "rain" then
       draw_cloud(28, 4.5); draw_cloud(79, 5)
       for j = 1, 12 do D.span(12 + (tk * 2 + j * 7) % (G - 14), (j * 19 + tk * 2) % 92 + 4) end
@@ -138,25 +155,27 @@ return {
       D.span(G - 13, 88, 94)
     elseif k == "sun" or k == "night" then
       draw_sun_moon(k == "night", tk)
+      draw_lamp(G, k == "night", tk)
     else
       draw_cloud(74 + sin(tk * 0.03) * 4, 6)
+      draw_lamp(G, false, tk)
     end
 
-    if not ctx.online and not sim_mode then return end
+    local hhmm = sim_mode == "night" and "23:15" or sim_mode == "chime" and "19:00" or now.hhmm
+    ctx.add_text(hhmm, 10, 4, 4)
     if w then
-      ctx.add_text(w.t .. "C", 10, 4, 4)
-      ctx.add_text(w.l, 122, 6, 3)
-      ctx.add_text(CITY, 122, 32)
-      ctx.add_rect(10, 50, 380, 1)
+      ctx.add_text(w.t .. "C " .. w.l, 148, 8, 3, 186)
+      ctx.add_text(now.date .. " - " .. CITY, 148, 34, 1, 240)
+      ctx.add_rect(10, 52, 380, 1)
       for j, col in ipairs(w.fc or {}) do
         local x = 10 + (j - 1) * 130
-        if j > 1 then ctx.add_rect(x - 6, 55, 1, 32) end
-        ctx.add_text(col[1], x, 54)
-        ctx.add_text(col[2], x, 70, 2)
+        if j > 1 then ctx.add_rect(x - 6, 56, 1, 31) end
+        ctx.add_text(col[1], x, 55)
+        ctx.add_text(col[2], x, 71, 2)
       end
     else
-      ctx.add_text(CITY .. " WX", 10, 12, 3)
-      ctx.add_text("Loading", 10, 50, 2)
+      ctx.add_text(now.date, 148, 12, 2, 186)
+      ctx.add_text(ctx.online and (CITY .. " ...") or CITY, 148, 34, 1, 240)
     end
   end,
 }
