@@ -361,6 +361,8 @@ hub.http.poll = function(id)
   end
 end
 
+local logs = {}
+hub.log = function(m) logs[#logs + 1] = m end
 local app = hub.module.load("dashboard").app({cards = "desk"})
 local seen = {}
 for i = 1, 610 do
@@ -369,6 +371,7 @@ for i = 1, 610 do
     if x.text and x.text:match("^Beat %d$") then seen[x.text] = true end
   end
 end
+assert(#logs >= 9 and logs[1]:find("ai queued 8 beats", 1, true), "expected beat queue log")
 assert(ai_calls == 1, "expected 1 AI call in ~60s, got " .. ai_calls)
 for k = 1, 8 do
   assert(seen["Beat " .. k], "missing Beat " .. k)

@@ -198,12 +198,22 @@ function dashboard.app(opts)
     local b = AI.poll()
     if b == "rate_limit" then
       ai_cool = AI_INTERVAL * 2
+      if H.log then H.log("ai rate limited (429), backing off 120s") end
     elseif type(b) == "table" and b.caption then
       if not tag or not b.tag or b.tag == tag then
         local list = (type(b.beats) == "table" and #b.beats >= 1) and b.beats or {b}
         ai_beats, ai_idx = list, 1
         ai_beat_dur = #list <= 4 and mx(52, mn(80, fl(AI_INTERVAL / #list))) or 36
         ai_t = ai_beat_dur
+        if H.log then
+          H.log(fmt("ai queued %d beats (tag=%s):", #list, tostring(b.tag or "solo")))
+          for i, bt in ipairs(list) do
+            H.log(fmt("  beat %d/%d: mood=%s act=%s choreo=%s x=%s cap=%q%s",
+              i, #list, tostring(bt.mood), tostring(bt.act or "-"),
+              tostring(bt.choreo or "-"), tostring(bt.focus_x or "-"),
+              tostring(bt.caption or ""), bt.kf and (" kf=" .. #bt.kf) or ""))
+          end
+        end
         local b1 = list[1]
         play_beat(b1.act or b1.mood, b1.caption, b1.choreo, b1.focus_x, b1)
       end

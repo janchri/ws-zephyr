@@ -433,6 +433,14 @@ static int device_source(lua_State *L)
 	return 1;
 }
 
+static int log_source(lua_State *L)
+{
+	const char *msg = luaL_checkstring(L, 1);
+
+	LOG_INF("%s", msg);
+	return 0;
+}
+
 static void open_app_environment(lua_State *L)
 {
 	luaL_requiref(L, "_G", luaopen_base, 1);
@@ -450,11 +458,9 @@ static void open_app_environment(lua_State *L)
 		lua_setglobal(L, removed[i]);
 	}
 	lua_newtable(L);
-	const luaL_Reg functions[] = {{"clock", clock_source},
-				      {"buttons", buttons_source},
-				      {"config", config_source},
-				      {"device", device_source},
-				      {NULL, NULL}};
+	const luaL_Reg functions[] = {{"clock", clock_source},   {"buttons", buttons_source},
+				      {"config", config_source}, {"device", device_source},
+				      {"log", log_source},       {NULL, NULL}};
 	luaL_setfuncs(L, functions, 0);
 	register_avatar_service(L);
 	register_module_service(L);
