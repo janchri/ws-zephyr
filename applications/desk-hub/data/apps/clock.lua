@@ -1,3 +1,4 @@
+-- Name: Desk Clock
 -- Living Home card: Clock
 local M = math
 local sin, cos, pi = M.sin, M.cos, M.pi

@@ -20,8 +20,8 @@
 #include <zephyr/fs/fs.h>
 #include <zephyr/kernel.h>
 
-#define TEMPLATE_DIR "/data/templates"
-#define CARDS_DIR    "/data/cards"
+#define APPS_DIR "/data/apps"
+#define LIB_DIR  "/data/lib"
 
 static bool template_filename(const char *name)
 {
@@ -111,17 +111,12 @@ static int write_lua_file(const char *dir, const char *name, const char *body, s
 	return ret;
 }
 
-static int read_template(const char *name, char *response, size_t capacity)
-{
-	return read_lua_file(TEMPLATE_DIR, name, response, capacity);
-}
-
-static int list_cards(char *response, size_t capacity)
+static int list_lua_dir(const char *dir_path, bool with_names, char *response, size_t capacity)
 {
 	struct fs_dir_t dir;
 	struct fs_dirent entry;
 	fs_dir_t_init(&dir);
-	int ret = fs_opendir(&dir, CARDS_DIR);
+	int ret = fs_opendir(&dir, dir_path);
 	if (ret == -ENOENT) {
 		snprintk(response, capacity, "[]");
 		return 0;
@@ -136,8 +131,35 @@ static int list_cards(char *response, size_t capacity)
 		    entry.size > SCRIPT_SOURCE_MAX) {
 			continue;
 		}
-		int written = snprintk(response + pos, capacity - pos, "%s\"%s\"",
-				       pos > 1 ? "," : "", entry.name);
+		int written;
+		if (with_names) {
+			char path[96], header[49] = {0};
+			snprintk(path, sizeof(path), "%s/%.63s", dir_path, entry.name);
+			struct fs_file_t file;
+			fs_file_t_init(&file);
+			if (fs_open(&file, path, FS_O_READ)) {
+				continue;
+			}
+			ssize_t n = fs_read(&file, header, sizeof(header) - 1);
+			(void)fs_close(&file);
+			if (n < 0) {
+				continue;
+			}
+			char *title = !strncmp(header, "-- Name: ", 9) ? header + 9 : entry.name;
+			size_t length = MIN(strcspn(title, "\r\n"), SCRIPT_NAME_MAX - 1);
+			char label[SCRIPT_NAME_MAX];
+			for (size_t j = 0; j < length; ++j) {
+				unsigned char c = title[j];
+				label[j] = c >= 32 && c < 127 && c != '"' && c != '\\' ? c : '?';
+			}
+			label[length] = 0;
+			written = snprintk(response + pos, capacity - pos,
+					   "%s{\"name\":\"%s\",\"file\":\"%s\"}",
+					   pos > 1 ? "," : "", label, entry.name);
+		} else {
+			written = snprintk(response + pos, capacity - pos, "%s\"%s\"",
+					   pos > 1 ? "," : "", entry.name);
+		}
 		if (written < 0 || (size_t)written >= capacity - pos - 1) {
 			ret = -ENOSPC;
 			break;
@@ -155,64 +177,42 @@ static int list_cards(char *response, size_t capacity)
 	return ret;
 }
 
-static int list_templates(char *response, size_t capacity)
+static int handle_lua_dir(const char *method, const char *sub, const char *dir_path,
+			  bool with_names, const char *body, size_t length, char *response,
+			  size_t capacity, const char **content_type)
 {
-	struct fs_dir_t dir;
-	struct fs_dirent entry;
-	fs_dir_t_init(&dir);
-	int ret = fs_opendir(&dir, TEMPLATE_DIR);
-	if (ret == -ENOENT) {
-		snprintk(response, capacity, "[]");
-		return 0;
+	if (!script_store_available()) {
+		snprintk(response, capacity, "App storage unavailable");
+		return 503;
 	}
-	if (ret) {
-		return ret;
+	if (!strcmp(method, "GET") && !sub[0]) {
+		*content_type = "application/json";
+		return list_lua_dir(dir_path, with_names, response, capacity) ? 500 : 200;
 	}
-	size_t pos = 0;
-	response[pos++] = '[';
-	while (!(ret = fs_readdir(&dir, &entry)) && entry.name[0]) {
-		if (entry.type != FS_DIR_ENTRY_FILE || !template_filename(entry.name) ||
-		    entry.size > SCRIPT_SOURCE_MAX) {
-			continue;
-		}
-		char path[sizeof(TEMPLATE_DIR) + 65], header[49] = {0};
-		snprintk(path, sizeof(path), TEMPLATE_DIR "/%.63s", entry.name);
-		struct fs_file_t file;
-		fs_file_t_init(&file);
-		if (fs_open(&file, path, FS_O_READ)) {
-			continue;
-		}
-		ssize_t n = fs_read(&file, header, sizeof(header) - 1);
-		(void)fs_close(&file);
-		if (n < 0) {
-			continue;
-		}
-		char *title = !strncmp(header, "-- Name: ", 9) ? header + 9 : entry.name;
-		size_t length = MIN(strcspn(title, "\r\n"), SCRIPT_NAME_MAX - 1);
-		char label[SCRIPT_NAME_MAX];
-		for (size_t j = 0; j < length; ++j) {
-			unsigned char c = title[j];
-			label[j] = c >= 32 && c < 127 && c != '"' && c != '\\' ? c : '?';
-		}
-		label[length] = 0;
-		int written = snprintk(response + pos, capacity - pos,
-				       "%s{\"name\":\"%s\",\"file\":\"%s\"}", pos > 1 ? "," : "",
-				       label, entry.name);
-		if (written < 0 || (size_t)written >= capacity - pos - 1) {
-			ret = -ENOSPC;
-			break;
-		}
-		pos += written;
+	if (sub[0] != '/') {
+		return 404;
 	}
-	int close_ret = fs_closedir(&dir);
-	if (!ret) {
-		ret = close_ret;
+	const char *name = sub + 1;
+	if (!strcmp(method, "GET")) {
+		int ret = read_lua_file(dir_path, name, response, capacity);
+		if (ret) {
+			snprintk(response, capacity, "File unavailable");
+			return ret == -ENOENT ? 404 : 400;
+		}
+		return 200;
 	}
-	if (!ret) {
-		response[pos++] = ']';
-		response[pos] = 0;
+	if (!strcmp(method, "PUT") || !strcmp(method, "DELETE")) {
+		size_t len = !strcmp(method, "DELETE") ? 0 : length;
+		int ret = write_lua_file(dir_path, name, body, len);
+		if (ret) {
+			snprintk(response, capacity,
+				 "Could not update file (invalid name, too large, or missing)");
+			return ret == -ENOENT ? 404 : 400;
+		}
+		snprintk(response, capacity, "%s", len ? "Saved" : "Deleted");
+		return 200;
 	}
-	return ret;
+	return 405;
 }
 
 static int slot_path(const char *path, const char *prefix)
@@ -318,60 +318,13 @@ int web_request(const char *method, const char *path, const char *body, size_t l
 		script_get_error(response, capacity);
 		return 200;
 	}
-	if (!strcmp(method, "GET") && !strncmp(path, "/api/templates", 14)) {
-		if (!script_store_available()) {
-			snprintk(response, capacity, "App storage unavailable");
-			return 503;
-		}
-		int ret;
-		if (!strcmp(path, "/api/templates")) {
-			ret = list_templates(response, capacity);
-			*content_type = "application/json";
-		} else if (path[14] == '/') {
-			ret = read_template(path + 15, response, capacity);
-		} else {
-			return 404;
-		}
-		if (ret) {
-			snprintk(response, capacity, "Template unavailable");
-			return ret == -ENOENT ? 404 : 400;
-		}
-		return 200;
+	if (!strncmp(path, "/api/library", 12) && (path[12] == 0 || path[12] == '/')) {
+		return handle_lua_dir(method, path + 12, APPS_DIR, true, body, length, response,
+				      capacity, content_type);
 	}
-	if (!strncmp(path, "/api/cards", 10)) {
-		if (!script_store_available()) {
-			snprintk(response, capacity, "App storage unavailable");
-			return 503;
-		}
-		if (!strcmp(method, "GET") && !strcmp(path, "/api/cards")) {
-			*content_type = "application/json";
-			return list_cards(response, capacity) ? 500 : 200;
-		}
-		if (path[10] != '/') {
-			return 404;
-		}
-		const char *name = path + 11;
-		if (!strcmp(method, "GET")) {
-			int ret = read_lua_file(CARDS_DIR, name, response, capacity);
-			if (ret) {
-				snprintk(response, capacity, "Card unavailable");
-				return ret == -ENOENT ? 404 : 400;
-			}
-			return 200;
-		}
-		if (!strcmp(method, "PUT") || !strcmp(method, "DELETE")) {
-			size_t len = !strcmp(method, "DELETE") ? 0 : length;
-			int ret = write_lua_file(CARDS_DIR, name, body, len);
-			if (ret) {
-				snprintk(response, capacity,
-					 "Could not update card (invalid name, too large, or "
-					 "missing)");
-				return ret == -ENOENT ? 404 : 400;
-			}
-			snprintk(response, capacity, "%s", len ? "Saved" : "Deleted");
-			return 200;
-		}
-		return 405;
+	if (!strncmp(path, "/api/lib", 8) && (path[8] == 0 || path[8] == '/')) {
+		return handle_lua_dir(method, path + 8, LIB_DIR, false, body, length, response,
+				      capacity, content_type);
 	}
 	if (!strncmp(path, "/api/memories/", 14)) {
 		if (!script_store_available()) {

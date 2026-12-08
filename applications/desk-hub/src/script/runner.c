@@ -261,9 +261,13 @@ static int module_load_lua(lua_State *L)
 		return luaL_error(L, "invalid module name");
 	}
 	char path[96];
-	snprintk(path, sizeof(path), "/data/cards/%.31s.lua", name);
 	struct fs_dirent info;
+	snprintk(path, sizeof(path), "/data/lib/%.31s.lua", name);
 	int ret = fs_stat(path, &info);
+	if (ret) {
+		snprintk(path, sizeof(path), "/data/apps/%.31s.lua", name);
+		ret = fs_stat(path, &info);
+	}
 	if (ret || info.type != FS_DIR_ENTRY_FILE || info.size == 0 ||
 	    info.size > SCRIPT_SOURCE_MAX) {
 		return luaL_error(L, "module '%s' unavailable (%d)", name, ret ? ret : -EINVAL);
@@ -442,13 +446,13 @@ static int read_app_interval(lua_State *L, int fallback)
 static void load_rig_module(lua_State *L)
 {
 	struct fs_dirent info;
-	if (fs_stat("/data/cards/rig.lua", &info) != 0 || info.type != FS_DIR_ENTRY_FILE ||
+	if (fs_stat("/data/lib/rig.lua", &info) != 0 || info.type != FS_DIR_ENTRY_FILE ||
 	    info.size == 0 || info.size > SCRIPT_SOURCE_MAX) {
 		return;
 	}
 	struct fs_file_t f;
 	fs_file_t_init(&f);
-	if (fs_open(&f, "/data/cards/rig.lua", FS_O_READ) != 0) {
+	if (fs_open(&f, "/data/lib/rig.lua", FS_O_READ) != 0) {
 		return;
 	}
 	ssize_t n = fs_read(&f, source, info.size);
@@ -490,8 +494,37 @@ static int load_app(lua_State *L, int *interval)
 	lua_pushliteral(L, "render");
 	lua_rawget(L, 1);
 	if (!lua_isfunction(L, -1)) {
-		lua_pushliteral(L, "app.render must be a function");
-		return -EINVAL;
+		lua_pop(L, 1);
+		lua_pushliteral(L, "draw");
+		lua_rawget(L, 1);
+		bool is_card = lua_isfunction(L, -1);
+		lua_pop(L, 1);
+		if (is_card) {
+			lua_getglobal(L, "hub");
+			lua_getfield(L, -1, "module");
+			lua_getfield(L, -1, "load");
+			lua_pushliteral(L, "dashboard");
+			instructions = 0;
+			if (lua_pcall(L, 1, 1, 0) != 0) {
+				return -EINVAL;
+			}
+			lua_getfield(L, -1, "app");
+			lua_newtable(L);
+			lua_pushvalue(L, 1);
+			lua_setfield(L, -2, "card");
+			instructions = 0;
+			if (lua_pcall(L, 1, 1, 0) != 0) {
+				return -EINVAL;
+			}
+			lua_replace(L, 1);
+			lua_settop(L, 1);
+		}
+		lua_pushliteral(L, "render");
+		lua_rawget(L, 1);
+		if (!lua_isfunction(L, -1)) {
+			lua_pushliteral(L, "app.render must be a function");
+			return -EINVAL;
+		}
 	}
 	lua_pop(L, 1);
 	*interval = read_app_interval(L, 1000);
@@ -606,30 +639,15 @@ int script_run(unsigned slot)
 	return ret;
 }
 
-int script_run_template(const char *filename)
+int script_run_source(const char *tag, const char *code)
 {
-	if (!filename || strchr(filename, '/') || strstr(filename, "..")) {
+	if (!code) {
 		return -EINVAL;
 	}
-	char path[96];
-	snprintk(path, sizeof(path), "/data/templates/%.63s", filename);
-	struct fs_dirent info;
-	int ret = fs_stat(path, &info);
-	if (ret || info.type != FS_DIR_ENTRY_FILE || info.size == 0 ||
-	    info.size > SCRIPT_SOURCE_MAX) {
-		return ret ? ret : -EINVAL;
+	size_t len = strlen(code);
+	if (!len || len > SCRIPT_SOURCE_MAX) {
+		return -EINVAL;
 	}
-	struct fs_file_t f;
-	fs_file_t_init(&f);
-	ret = fs_open(&f, path, FS_O_READ);
-	if (ret) {
-		return ret;
-	}
-	ssize_t n = fs_read(&f, source, info.size);
-	int cret = fs_close(&f);
-	if (n < 0 || (size_t)n != info.size || cret) {
-		return -EIO;
-	}
-	source[info.size] = '\0';
-	return run_loaded_source(filename);
+	memcpy(source, code, len + 1);
+	return run_loaded_source(tag ? tag : "builtin");
 }

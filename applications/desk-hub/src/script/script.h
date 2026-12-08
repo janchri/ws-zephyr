@@ -20,11 +20,12 @@
  */
 int script_run(unsigned slot);
 /**
- * @brief Run a built-in Lua template directly from /data/templates/ without using an app slot.
- * @param filename Safe template filename such as "companion_dashboard.lua".
+ * @brief Run an inline Lua snippet directly without using an app slot.
+ * @param tag Short name for logs.
+ * @param code NUL-terminated Lua source.
  * @return Zero on Back or relaunch, or negative errno on load or execution failure.
  */
-int script_run_template(const char *filename);
+int script_run_source(const char *tag, const char *code);
 /** @brief Queue a valid slot for the UI thread. The latest request wins. */
 void script_request_launch(unsigned slot);
 /** @brief Consume a requested app slot, or return -1. UI thread only. */

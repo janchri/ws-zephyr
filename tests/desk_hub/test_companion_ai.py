@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Christoph Jans <jans.christoph@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-"""Exercise data/cards/ai.lua cue enforcement, parsing, keyframes, and life stats."""
+"""Exercise data/lib/ai.lua cue enforcement, parsing, keyframes, and life stats."""
 
 import shutil
 import subprocess
@@ -22,7 +22,7 @@ local poll_reply = nil
 
 local function read(p) local f = assert(io.open(p)); local s = f:read("a"); f:close(); return s end
 assert(load(read(root .. "/web/preview_shim.lua"), "shim"))()
-SET_RIG(read(root .. "/cards/rig.lua"))
+SET_RIG(read(root .. "/lib/rig.lua"))
 
 hub.clock = function()
   return {year = 2026, month = 12, day = 8, hour = 14, minute = 0, second = 0}
@@ -43,7 +43,7 @@ hub.memory = {
 hub.http.post_ai = function(body) last_post = body; return 42 end
 hub.http.poll = function(id) assert(id == 42); local r = poll_reply; poll_reply = nil; return r end
 
-local ai = assert(loadfile(root .. "/cards/ai.lua"))()
+local ai = assert(loadfile(root .. "/lib/ai.lua"))()
 
 -- Cue classification
 assert(ai.classify_cue("app=matchday;tag=m:1;cue=sad;Down 0:2") == "sad")
@@ -113,7 +113,7 @@ print("companion ai lua ok")
     def test_rig_clips_choreos_and_acts(self):
         script = r'''
 local root = arg[1]
-local rig = assert(loadfile(root .. "/cards/rig.lua"))()
+local rig = assert(loadfile(root .. "/lib/rig.lua"))()
 rig.reset(2)
 rig.set_acts({idle = {"prowl", "loaf"}, sad = {"loaf", "tail"}})
 assert(rig.get_cue_acts("sad") == "loaf|tail")
@@ -148,9 +148,12 @@ print("rig ok")
 local root = arg[1]
 local function read(p) local f = assert(io.open(p)); local s = f:read("a"); f:close(); return s end
 assert(load(read(root .. "/web/preview_shim.lua"), "shim"))()
-SET_RIG(read(root .. "/cards/rig.lua"))
-for _, c in ipairs({"ai", "dashboard", "transit", "matchday"}) do
-  REG_CARD(c, read(root .. "/cards/" .. c .. ".lua"))
+SET_RIG(read(root .. "/lib/rig.lua"))
+for _, c in ipairs({"ai", "dashboard"}) do
+  REG_CARD(c, read(root .. "/lib/" .. c .. ".lua"))
+end
+for _, c in ipairs({"transit", "matchday"}) do
+  REG_CARD(c, read(root .. "/apps/" .. c .. ".lua"))
 end
 REG("mochi", read(root .. "/avatars/mochi.lua"))
 SET_ACT("mochi")

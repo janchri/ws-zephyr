@@ -15,18 +15,19 @@ LOG_MODULE_REGISTER(desk_hub_home);
 
 static int home_run(void)
 {
-	int ret = script_run_template("companion_dashboard.lua");
+	int ret = script_run_source("home", "return hub.module.load('dashboard').app()");
 	if (ret != 0) {
-		LOG_WRN("Living Home template unavailable (%d)", ret);
+		LOG_WRN("Living Home unavailable (%d)", ret);
 	}
 	return ret;
 }
 
 static int companions_run(void)
 {
-	int ret = script_run_template("companion_solo.lua");
+	int ret = script_run_source("companions",
+				    "return hub.module.load('dashboard').app({solo = true})");
 	if (ret != 0) {
-		LOG_WRN("Solo Companion template unavailable (%d)", ret);
+		LOG_WRN("Solo Companion unavailable (%d)", ret);
 	}
 	return ret;
 }

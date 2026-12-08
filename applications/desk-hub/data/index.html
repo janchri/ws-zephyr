@@ -226,7 +226,7 @@
   <p>Advanced maker studio: edit custom Lua apps in your 8 slots, Living Home cards &amp; modules, or desk companions.</p>
   <div class="subnav">
     <button id="studio-apps-btn" class="active" type="button">App Slots (1–8)</button>
-    <button id="studio-cards-btn" type="button">Cards &amp; Modules</button>
+    <button id="studio-cards-btn" type="button">Library &amp; Engine</button>
     <button id="studio-comp-btn" type="button">Companion Editor</button>
   </div>
 
@@ -259,25 +259,26 @@ hub.width / hub.height → display dimensions</pre><p>Maximum 80 widgets, one gr
   </div>
 
   <div id="studio-cards" class="layout" hidden>
-    <aside class="panel"><h2>Cards &amp; modules</h2><div id="card-library" class="library"></div><footer>Stored in <code>/data/cards/</code><br>Shared by Living Home &amp; preview.</footer></aside>
+    <aside class="panel"><h2>Apps &amp; engine</h2><div id="card-library" class="library"></div><footer><code>/data/apps/</code> &amp; <code>/data/lib/</code><br>Every Lua script is editable.</footer></aside>
     <div class="panel">
       <div class="toolbar">
-        <div class="grow"><label for="card-id">Module ID (letters, digits, _ or -)</label><input id="card-id" maxlength="31" placeholder="weather"></div>
+        <div><label for="card-dir">Folder</label><select id="card-dir"><option value="library">apps/</option><option value="lib">lib/</option></select></div>
+        <div class="grow"><label for="card-id">File ID (letters, digits, _ or -)</label><input id="card-id" maxlength="31" placeholder="weather"></div>
         <button id="card-preview-btn" type="button">Preview in My Hub</button>
       </div>
       <div class="toolbar" style="margin:.2rem 0 .3rem;align-items:baseline">
-        <label for="card-source" class="grow" style="margin:0">Card / module Lua source</label>
+        <label for="card-source" class="grow" style="margin:0">Lua source</label>
         <small id="card-bytes" style="font-variant-numeric:tabular-nums">0 / 32,768 B</small>
       </div>
       <textarea id="card-source" wrap="off" spellcheck="false" style="min-height:360px"></textarea>
       <div class="actions">
-        <button id="card-save" class="primary" type="button">Save module</button>
+        <button id="card-save" class="primary" type="button">Save script</button>
         <button id="card-save-run" type="button">Save &amp; run Home</button>
         <button id="card-download" type="button">Download</button>
         <button id="card-delete" class="danger" type="button">Delete</button>
       </div>
       <p id="card-msg" class="notice" role="status" aria-live="polite"></p>
-      <footer>Changes take effect immediately in browser preview and on the next Living Home launch.</footer>
+      <footer>Cards return <code>{id, draw, state, ...}</code> and work both inside Living Home and standalone in any App Slot.</footer>
     </div>
   </div>
 
@@ -366,14 +367,14 @@ function changed(){dirty=true}
 $('source').addEventListener('input',changed);$('name').addEventListener('input',changed);
 async function refresh(){apps=JSON.parse(await api('/api/apps'));const library=$('library');library.replaceChildren();for(const app of apps){const button=document.createElement('button');button.classList.toggle('active',app.id===selected);button.textContent=app.used?app.name:'Empty slot';const small=document.createElement('small');small.textContent=`Slot ${app.id+1}${app.used?'':' · Create an app'}`;button.append(small);button.onclick=()=>select(app.id);library.append(button)}}
 function setSource(source){const lines=source.split('\n');$('name').value=lines[0].startsWith('-- Name: ')?lines.shift().slice(9):'My App';$('source').value=lines.join('\n')}
-async function select(slot){if(dirty&&!confirm('Discard unsaved changes?'))return;try{const clock=templates.find(template=>template.name==='Desk Clock');const source=apps[slot].used?await api(`/api/apps/${slot}`):clock?await api(`/api/templates/${clock.file}`):emptyTemplate;selected=slot;setSource(source);dirty=false;await refresh();message(apps[slot].used?'Ready to edit.':'Empty slot. Save to create your app.')}catch(error){message(error.message,true)}}
+async function select(slot){if(dirty&&!confirm('Discard unsaved changes?'))return;try{const clock=templates.find(template=>template.file==='clock.lua');const source=apps[slot].used?await api(`/api/apps/${slot}`):clock?await api(`/api/library/${clock.file}`):emptyTemplate;selected=slot;setSource(source);dirty=false;await refresh();message(apps[slot].used?'Ready to edit.':'Empty slot. Save to create your app.')}catch(error){message(error.message,true)}}
 function source(){const name=$('name').value.trim()||'My App';if(!/^[\x20-\x7e]+$/.test(name)||/["\\]/.test(name))throw new Error('Use a simple app name without quotes or backslashes.');return `-- Name: ${name}\n${$('source').value}`}
 async function save(run=false){try{const value=source();if(new TextEncoder().encode(value).length>32768)throw new Error('App exceeds the 32768-byte limit.');await api(`/api/apps/${selected}`,{method:'PUT',body:value});dirty=false;await refresh();if(run)await api(`/api/run/${selected}`,{method:'POST'});message(run?'Saved. Running on the device. Hold L+R to return to Apps.':'Saved on your hub.')}catch(error){message(error.message,true)}}
 $('save').onclick=()=>save();$('run').onclick=()=>save(true);
 $('delete').onclick=async()=>{if(!confirm('Delete this saved app? Download a copy first if you want to keep it.'))return;try{await api(`/api/apps/${selected}`,{method:'DELETE'});dirty=false;await refresh();await select(selected);message('App deleted.')}catch(error){message(error.message,true)}};
 $('download').onclick=()=>{try{const url=URL.createObjectURL(new Blob([source()],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=`desk-hub-${selected+1}.lua`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(error){message(error.message,true)}};
-async function loadTemplates(){templates=JSON.parse(await api('/api/templates'));templates.sort((a,b)=>a.name.localeCompare(b.name));for(const template of templates){const option=document.createElement('option');option.value=template.file;option.textContent=template.name;$('example').append(option)}}
-$('example').onchange=async()=>{const file=$('example').value;if(!file)return;if(dirty&&!confirm('Replace your unsaved source?'))return;try{setSource(await api(`/api/templates/${file}`));dirty=true;message('Template loaded. Save it to install this app.')}catch(error){message(error.message,true)}$('example').value=''};
+async function loadTemplates(){templates=JSON.parse(await api('/api/library'));templates.sort((a,b)=>a.name.localeCompare(b.name));$('example').replaceChildren(new Option('Choose an app or card',''));for(const template of templates){const option=document.createElement('option');option.value=template.file;option.textContent=template.name;$('example').append(option)}}
+$('example').onchange=async()=>{const file=$('example').value;if(!file)return;if(dirty&&!confirm('Replace your unsaved source?'))return;try{setSource(await api(`/api/library/${file}`));dirty=true;message('Loaded from library. Save it to install in this slot.')}catch(error){message(error.message,true)}$('example').value=''};
 
 function switchTab(tab){
   for(const other of ['hub','settings','studio']){$(other).hidden=other!==tab;$(other+'-tab').setAttribute('aria-selected',String(other===tab))}
@@ -560,7 +561,7 @@ const COMP_PRESETS={
 const COMP_GLUE=""/*__PREVIEW_SHIM__*/;
 const SCENE_CARDS={dashboard:['clock','weather','transit','matchday','pomodoro','hydration'],clock:['clock'],weather:['weather'],transit:['transit'],match:['matchday'],pomodoro:['pomodoro'],hydration:['hydration']};
 const cardCache=new Map();
-let dashboardSrc=null, rigSrc=null;
+let rigSrc=null;
 
 function compMsg(t,err=false){$('comp-message').textContent=t;$('comp-message').classList.toggle('error',err);if($('studio-comp-msg')){$('studio-comp-msg').textContent=t;$('studio-comp-msg').classList.toggle('error',err)}}
 function stopPreview(){clearInterval(compTimer);compTimer=null}
@@ -621,8 +622,8 @@ function initCompLua(){if(compLua)return compLua;const {lua,lauxlib,lualib,to_lu
 
 let liveMatchCache=null, liveWxCache=null;
 async function ensureCardModules(names){
-  if(!dashboardSrc)dashboardSrc=await api('/api/templates/companion_dashboard.lua');
-  for(const n of [...names,'dashboard','ai']){if(!cardCache.has(n))cardCache.set(n,await api(`/api/cards/${encodeURIComponent(n)}.lua`))}
+  for(const n of ['dashboard','ai']){if(!cardCache.has(n))cardCache.set(n,await api(`/api/lib/${encodeURIComponent(n)}.lua`))}
+  for(const n of names){if(!cardCache.has(n))cardCache.set(n,await api(`/api/library/${encodeURIComponent(n)}.lua`))}
 }
 async function fetchLiveWeatherRaw(){try{
   const lat=encodeURIComponent($('prof-lat').value.trim()||'48.137'),lon=encodeURIComponent($('prof-lon').value.trim()||'11.575');
@@ -648,7 +649,7 @@ async function startPreview(overrideSrc){const id=++compLoadId;stopPreview();ren
   $('comp-preview-status').textContent='Loading live preview…';
   if(!await ensureFengari()){if(id===compLoadId)$('comp-preview-status').textContent=`${fmtPet(name)} (${bytes} B) · Browser preview needs internet, device works offline.`;return}
   try{const vm=initCompLua();
-    if(!rigSrc){rigSrc=await api('/api/cards/rig.lua');if(id!==compLoadId)return}
+    if(!rigSrc){rigSrc=await api('/api/lib/rig.lua');if(id!==compLoadId)return}
     vm.call('SET_RIG',[rigSrc]);
     vm.call('REG',[name,src]);vm.call('SET_ACT',[name]);
     const scene=$('comp-scene').value;
@@ -662,7 +663,7 @@ async function startPreview(overrideSrc){const id=++compLoadId;stopPreview();ren
       if(needed.includes('weather')){const lw=await fetchLiveWeatherRaw();if(id!==compLoadId)return;if(lw){vm.call('SET_FEED',['open-meteo.com',lw]);warmed=Math.max(warmed,2)}}
       if(needed.includes('matchday')){const lm=await fetchLiveMatchRaw();if(id!==compLoadId)return;if(lm){vm.call('SET_FEED',['openligadb.de',lm]);warmed=Math.max(warmed,4)}}
       if(needed.includes('transit')){const lt=await fetchLiveTransitRaw(scene==='transit'?compPreset:'all');if(id!==compLoadId)return;if(lt){vm.call('SET_FEED',['mvg.de',lt]);warmed=Math.max(warmed,2)}}
-      bootSrc=dashboardSrc;
+      bootSrc='return hub.module.load("dashboard").app()';
     }
     vm.call('BOOT',[bootSrc]);
     const e=vm.err();if(e){$('comp-preview-status').textContent='Lua error: '+e;return}
@@ -680,41 +681,48 @@ async function saveCompanion(run=false){const id=$('comp-id').value.trim();if(!/
     compState=JSON.parse(await api('/api/avatars',{method:'PUT',body:`active=${encodeURIComponent(id)}`}));renderCompList();
     if(run)await api('/api/run/home',{method:'POST'});
     compMsg(run?`Saved ${id}.lua and running Living Home.`:`Saved ${id}.lua on your hub.`);await startPreview(src)}catch(e){compMsg(e.message,true)}}
-let cardList=[], selectedCard='', cardDirty=false;
+let selectedCard='', selectedCardDir='library', cardDirty=false;
 function cardMsg(t,err=false){$('card-msg').textContent=t;$('card-msg').classList.toggle('error',err)}
 function updateCardBytes(){const n=new TextEncoder().encode($('card-source').value).length;const el=$('card-bytes');el.textContent=`${n.toLocaleString()} / 32,768 B`;el.classList.toggle('error',n>32768)}
 $('card-source').addEventListener('input',()=>{cardDirty=true;updateCardBytes()});
 $('card-id').addEventListener('input',()=>{cardDirty=true});
+$('card-dir').addEventListener('change',()=>{cardDirty=true});
 $('card-source').addEventListener('keydown',e=>{if(e.key==='Tab'){e.preventDefault();const i=e.target;i.setRangeText('  ',i.selectionStart,i.selectionEnd,'end');cardDirty=true}});
 async function refreshCards(){
   try{
-    cardList=JSON.parse(await api('/api/cards')).map(f=>f.replace(/\.lua$/i,'')).sort();
+    const [appItems, libFiles]=await Promise.all([api('/api/library').then(JSON.parse), api('/api/lib').then(JSON.parse)]);
+    const items=[
+      ...appItems.map(x=>({dir:'library', id:x.file.replace(/\.lua$/i,''), label:x.name, sub:'apps/'+x.file})).sort((a,b)=>a.id.localeCompare(b.id)),
+      ...libFiles.map(f=>({dir:'lib', id:f.replace(/\.lua$/i,''), label:fmtPet(f.replace(/\.lua$/i,'')), sub:'lib/'+f})).sort((a,b)=>a.id.localeCompare(b.id)),
+    ];
     const lib=$('card-library');lib.replaceChildren();
-    for(const id of cardList){
-      const b=document.createElement('button');b.classList.toggle('active',id===selectedCard);b.textContent=fmtPet(id);
-      const s=document.createElement('small');s.textContent=id+'.lua';b.append(s);
-      b.onclick=()=>selectCard(id);lib.append(b);
+    for(const it of items){
+      const b=document.createElement('button');b.classList.toggle('active',it.id===selectedCard&&it.dir===selectedCardDir);b.textContent=it.label;
+      const s=document.createElement('small');s.textContent=it.sub;b.append(s);
+      b.onclick=()=>selectCard(it.dir,it.id);lib.append(b);
     }
-    if(!selectedCard&&cardList.length)await selectCard(cardList.includes('weather')?'weather':cardList[0]);
+    if(!selectedCard&&items.length){const def=items.find(x=>x.id==='weather')||items[0];await selectCard(def.dir,def.id)}
   }catch(e){cardMsg(e.message,true)}
 }
-async function selectCard(id){
-  if(cardDirty&&!confirm('Discard unsaved card edits?'))return;
+async function selectCard(dir,id){
+  if(cardDirty&&!confirm('Discard unsaved script edits?'))return;
   try{
-    const src=await api(`/api/cards/${encodeURIComponent(id)}.lua`);
-    selectedCard=id;$('card-id').value=id;$('card-source').value=src;cardCache.set(id,src);
-    if(id==='rig')rigSrc=src;
-    cardDirty=false;updateCardBytes();cardMsg(`Loaded ${id}.lua.`);
-    for(const b of $('card-library').children)b.classList.toggle('active',b.querySelector('small')?.textContent===id+'.lua');
+    const src=await api(`/api/${dir}/${encodeURIComponent(id)}.lua`);
+    selectedCard=id;selectedCardDir=dir;$('card-dir').value=dir;$('card-id').value=id;$('card-source').value=src;
+    cardCache.set(id,src);if(dir==='lib'&&id==='rig')rigSrc=src;
+    cardDirty=false;updateCardBytes();cardMsg(`Loaded ${dir==='lib'?'lib':'apps'}/${id}.lua.`);
+    const key=(dir==='lib'?'lib/':'apps/')+id+'.lua';
+    for(const b of $('card-library').children)b.classList.toggle('active',b.querySelector('small')?.textContent===key);
   }catch(e){cardMsg(e.message,true)}
 }
 async function saveCard(run=false){
-  const id=$('card-id').value.trim();if(!/^[A-Za-z0-9_-]{1,31}$/.test(id))return cardMsg('Use a module ID with 1–31 letters, digits, _ or -.',true);
-  const src=$('card-source').value;const bytes=new TextEncoder().encode(src).length;if(bytes>32768)return cardMsg(`Module is ${bytes} bytes (max 32768).`,true);
+  const dir=$('card-dir').value==='lib'?'lib':'library';
+  const id=$('card-id').value.trim();if(!/^[A-Za-z0-9_-]{1,31}$/.test(id))return cardMsg('Use a file ID with 1–31 letters, digits, _ or -.',true);
+  const src=$('card-source').value;const bytes=new TextEncoder().encode(src).length;if(bytes>32768)return cardMsg(`Script is ${bytes} bytes (max 32768).`,true);
   try{
-    await api(`/api/cards/${encodeURIComponent(id)}.lua`,{method:'PUT',body:src});
-    selectedCard=id;cardCache.set(id,src);if(id==='rig')rigSrc=src;cardDirty=false;
-    await refreshCards();
+    await api(`/api/${dir}/${encodeURIComponent(id)}.lua`,{method:'PUT',body:src});
+    selectedCard=id;selectedCardDir=dir;cardCache.set(id,src);if(dir==='lib'&&id==='rig')rigSrc=src;cardDirty=false;
+    await refreshCards();if(dir==='library')await loadTemplates();
     if(run)await api('/api/run/home',{method:'POST'});
     cardMsg(run?`Saved ${id}.lua and running Living Home.`:`Saved ${id}.lua on your hub.`);
   }catch(e){cardMsg(e.message,true)}
@@ -722,17 +730,19 @@ async function saveCard(run=false){
 $('card-save').onclick=()=>saveCard(false);
 $('card-save-run').onclick=()=>saveCard(true);
 $('card-preview-btn').onclick=()=>{
-  const id=$('card-id').value.trim(), src=$('card-source').value;
-  if(id){cardCache.set(id,src);if(id==='rig')rigSrc=src}
+  const dir=$('card-dir').value, id=$('card-id').value.trim(), src=$('card-source').value;
+  if(id){cardCache.set(id,src);if(dir==='lib'&&id==='rig')rigSrc=src}
   switchTab('hub');
 };
-$('card-download').onclick=()=>{const id=$('card-id').value.trim()||'card';const url=URL.createObjectURL(new Blob([$('card-source').value],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=`${id}.lua`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+$('card-download').onclick=()=>{const id=$('card-id').value.trim()||'script';const url=URL.createObjectURL(new Blob([$('card-source').value],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=`${id}.lua`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 $('card-delete').onclick=async()=>{
-  const id=$('card-id').value.trim();if(!id||!confirm(`Delete ${id}.lua from /data/cards/?`))return;
+  const dir=$('card-dir').value==='lib'?'lib':'library', id=$('card-id').value.trim();
+  if(!id||!confirm(`Delete ${dir==='lib'?'lib':'apps'}/${id}.lua from your hub?`))return;
   try{
-    await api(`/api/cards/${encodeURIComponent(id)}.lua`,{method:'DELETE'});
-    cardCache.delete(id);if(id==='rig')rigSrc=null;selectedCard='';cardDirty=false;
-    await refreshCards();cardMsg(`Deleted ${id}.lua.`);
+    await api(`/api/${dir}/${encodeURIComponent(id)}.lua`,{method:'DELETE'});
+    cardCache.delete(id);if(dir==='lib'&&id==='rig')rigSrc=null;selectedCard='';cardDirty=false;
+    await refreshCards();if(dir==='library')await loadTemplates();
+    cardMsg(`Deleted ${id}.lua.`);
   }catch(e){cardMsg(e.message,true)}
 };
 

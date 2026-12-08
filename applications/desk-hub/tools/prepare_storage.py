@@ -29,18 +29,13 @@ def main():
         lookahead_size=32,
         block_cycles=512,
     )
-    fs.mkdir('/templates')
-    fs.mkdir('/cards')
+    fs.mkdir('/apps')
+    fs.mkdir('/lib')
     fs.mkdir('/avatars')
     fs.mkdir('/memories')
-    cards_dir = root / 'cards'
     files = [
-        *((p, '/templates/' + p.name) for p in sorted((root / 'templates').glob('*.lua'))),
-        *(
-            ((p, '/cards/' + p.name) for p in sorted(cards_dir.glob('*.lua')))
-            if cards_dir.is_dir()
-            else ()
-        ),
+        *((p, '/apps/' + p.name) for p in sorted((root / 'apps').glob('*.lua'))),
+        *((p, '/lib/' + p.name) for p in sorted((root / 'lib').glob('*.lua'))),
         *((p, '/avatars/' + p.name) for p in sorted((root / 'avatars').glob('*.lua'))),
         *((p, '/memories/' + p.name) for p in sorted((root / 'memories').glob('*.md'))),
     ]

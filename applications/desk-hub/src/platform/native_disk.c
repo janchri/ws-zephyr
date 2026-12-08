@@ -62,8 +62,8 @@ static void compute_assets_stamp(char *out, size_t cap)
 	if (!desk_hub_host_website_open(DESK_HUB_WEBSITE_PATH)) {
 		h = hash_open_file(h);
 	}
-	h ^= hash_lua_dir(DESK_HUB_TEMPLATES_PATH, "T:");
-	h ^= hash_lua_dir(DESK_HUB_CARDS_PATH, "C:");
+	h ^= hash_lua_dir(DESK_HUB_APPS_PATH, "P:");
+	h ^= hash_lua_dir(DESK_HUB_LIB_PATH, "L:");
 	h ^= hash_lua_dir(DESK_HUB_AVATARS_PATH, "A:");
 	snprintk(out, cap, "sim:%016llx", (unsigned long long)h);
 }
@@ -197,8 +197,11 @@ int desk_hub_native_website_init(void)
 					return r;
 				}
 			}
-			if (fs_stat("/data/cards", &existing) == -ENOENT) {
-				(void)seed_lua_dir(DESK_HUB_CARDS_PATH, "/data/cards");
+			if (fs_stat("/data/apps", &existing) == -ENOENT) {
+				(void)seed_lua_dir(DESK_HUB_APPS_PATH, "/data/apps");
+			}
+			if (fs_stat("/data/lib", &existing) == -ENOENT) {
+				(void)seed_lua_dir(DESK_HUB_LIB_PATH, "/data/lib");
 			}
 			return seed_missing_dir(DESK_HUB_MEMORIES_PATH, "/data/memories");
 		}
@@ -214,12 +217,12 @@ int desk_hub_native_website_init(void)
 	if (ret) {
 		return ret;
 	}
-	ret = seed_lua_dir(DESK_HUB_TEMPLATES_PATH, "/data/templates");
+	ret = seed_lua_dir(DESK_HUB_APPS_PATH, "/data/apps");
 	if (ret) {
 		return ret;
 	}
-	ret = seed_lua_dir(DESK_HUB_CARDS_PATH, "/data/cards");
-	if (ret && ret != -ENOENT) {
+	ret = seed_lua_dir(DESK_HUB_LIB_PATH, "/data/lib");
+	if (ret) {
 		return ret;
 	}
 	ret = seed_lua_dir(DESK_HUB_AVATARS_PATH, "/data/avatars");
