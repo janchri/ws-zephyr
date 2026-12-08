@@ -1,5 +1,5 @@
 -- Living Home dashboard: hosts any apps/cards from /data/apps/ plus the active companion.
--- Usage: return hub.module.load("dashboard").app({cards = "desk,transit,conway"})
+-- Usage: return hub.module.load("dashboard").app({cards = "desk,transit,game_of_life"})
 -- Cards ({draw, state}) share the companion and header; standalone apps ({render}) run full-screen.
 -- With a single card, Left/Right switches the companion instead of the page.
 local dashboard = {}
@@ -23,7 +23,10 @@ function dashboard.app(opts)
   local solo = opts.solo == true
 
   -- Legacy config aliases (old hub.cfg names -> current file IDs in /data/apps/).
-  local ALIASES = {clock = "desk", weather = "desk", match = "matchday"}
+  local ALIASES = {
+    clock = "desk", weather = "desk", match = "bundesliga", matchday = "bundesliga",
+    conway = "game_of_life", tamagotchi = "pocket_pet",
+  }
   local CUE_MAP = {idle = "open", calm = "quiet", chase = "night", sleep = "night"}
 
   local pet_names = H.avatar.list and H.avatar.list() or {}

@@ -152,17 +152,17 @@ SET_RIG(read(root .. "/lib/rig.lua"))
 for _, c in ipairs({"ai", "dashboard"}) do
   REG_CARD(c, read(root .. "/lib/" .. c .. ".lua"))
 end
-for _, c in ipairs({"transit", "matchday"}) do
+for _, c in ipairs({"transit", "bundesliga"}) do
   REG_CARD(c, read(root .. "/apps/" .. c .. ".lua"))
 end
 REG("mochi", read(root .. "/avatars/mochi.lua"))
 SET_ACT("mochi")
 SET_CLK(2026, 12, 8, 14, 0, 0, "14:00:00", "2026-12-08")
-SET_CFG(25, 45, "DONNERSBERGERBR.", "de:09162:8", "Munich", "CET", 87, "transit,matchday", 0)
+SET_CFG(25, 45, "DONNERSBERGERBR.", "de:09162:8", "Munich", "CET", 87, "transit,bundesliga", 0)
 hub.config = function()
   return {
     city = "Munich", tz = "CET", stop_id = "de:09162:8", stop_name = "DONNERSBERGERBR.",
-    team_id = 87, cards = "transit,matchday", auto_rotate = 0,
+    team_id = 87, cards = "transit,bundesliga", auto_rotate = 0,
     ai_enabled = true, ai_provider = "groq", ai_model = "openai/gpt-oss-120b",
   }
 end
@@ -203,7 +203,7 @@ hub.http.poll = function(id)
   return r
 end
 
-local app = hub.module.load("dashboard").app({cards = "transit,matchday"})
+local app = hub.module.load("dashboard").app({cards = "transit,bundesliga"})
 local transit_txt, match_cap, match_txt = "", "", ""
 for i = 1, 50 do
   local w = app.render("tick")
@@ -245,7 +245,7 @@ SET_RIG(read(root .. "/lib/rig.lua"))
 for _, m in ipairs({"ai", "dashboard"}) do
   REG_CARD(m, read(root .. "/lib/" .. m .. ".lua"))
 end
-for _, a in ipairs({"desk", "conway", "calendar"}) do
+for _, a in ipairs({"desk", "game_of_life", "calendar"}) do
   REG_CARD(a, read(root .. "/apps/" .. a .. ".lua"))
 end
 REG_CARD("my_custom", [[
@@ -260,7 +260,7 @@ return {
 REG("mochi", read(root .. "/avatars/mochi.lua"))
 SET_ACT("mochi")
 SET_CLK(2026, 12, 8, 14, 0, 0, "14:00:00", "2026-12-08")
-SET_CFG(25, 45, "STOP", "id", "Munich", "CET", 87, "my_custom,conway,calendar,missing_app", 0)
+SET_CFG(25, 45, "STOP", "id", "Munich", "CET", 87, "my_custom,game_of_life,calendar,missing_app", 0)
 
 local app = hub.module.load("dashboard").app()
 local function text_of(w)

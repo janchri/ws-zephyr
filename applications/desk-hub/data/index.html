@@ -298,7 +298,7 @@ let templates=[];const emptyTemplate='-- Name: My App\nreturn {render=function()
 const $=id=>document.getElementById(id);
 let wifiAvailable=false, wifiState=null, wifiBusy=false, wifiConnecting=false, wifiTimer=null, wifiRefresh=null;
 let selected=0, apps=[], dirty=false, firmwareAvailable=false, firmwareBusy=false, firmwareState=null, firmwareRefresh=null;
-let hubCfg={city:'Munich',lat:'48.137',lon:'11.575',stop_id:'de:09162:8',stop_name:'DONNERSBERGERBR.',team_id:87,tz:'CET',cards:'desk,transit,matchday,pomodoro,hydration',focus_min:25,break_min:5,hydrate_min:45,auto_rotate:20,auto_home:true,ai_provider:'off',ai_url:'',ai_model:'',ai_has_key:false,ai_enabled:false};
+let hubCfg={city:'Munich',lat:'48.137',lon:'11.575',stop_id:'de:09162:8',stop_name:'DONNERSBERGERBR.',team_id:87,tz:'CET',cards:'desk,transit,bundesliga,pomodoro,hydration',focus_min:25,break_min:5,hydrate_min:45,auto_rotate:20,auto_home:true,ai_provider:'off',ai_url:'',ai_model:'',ai_has_key:false,ai_enabled:false};
 const AI_PRESETS={
   off:{url:'',model:'',needKey:false,help:'Built-in companion animations only. No AI calls are made.'},
   gemini:{url:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',model:'gemini-2.5-flash-lite',needKey:true,help:'Free tier via Google AI Studio (aistudio.google.com). Create a free API key; no server hosting needed.'},
@@ -361,7 +361,7 @@ async function save(run=false){try{const value=source();if(new TextEncoder().enc
 $('save').onclick=()=>save();$('run').onclick=()=>save(true);
 $('delete').onclick=async()=>{if(!confirm('Delete this saved app? Download a copy first if you want to keep it.'))return;try{await api(`/api/apps/${selected}`,{method:'DELETE'});dirty=false;await refresh();await select(selected);message('App deleted.')}catch(error){message(error.message,true)}};
 $('download').onclick=()=>{try{const url=URL.createObjectURL(new Blob([source()],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=`desk-hub-${selected+1}.lua`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(error){message(error.message,true)}};
-const CARD_ALIAS={clock:'desk',weather:'desk',match:'matchday'};
+const CARD_ALIAS={clock:'desk',weather:'desk',match:'bundesliga',matchday:'bundesliga',conway:'game_of_life',tamagotchi:'pocket_pet'};
 function enabledCardIds(){
   const raw=String(hubCfg.cards||'').split(',').map(s=>CARD_ALIAS[s.trim()]||s.trim()).filter(Boolean);
   return [...new Set(raw)];
@@ -693,7 +693,7 @@ async function startPreview(overrideSrc){const id=++compLoadId;stopPreview();ren
       vm.call('SET_CFG',[Number($('prof-focus').value)||25,Number($('prof-hydr').value)||45,$('prof-stop').value.trim()||hubCfg.stop_name||'DONNERSBERGERBR.',hubCfg.stop_id||'de:09162:8',$('prof-city').value.trim()||'Munich',$('prof-tz').value||'CET',Number($('prof-team').value)||87,needed.join(','),scene==='dashboard'?20:0]);
       vm.call('CLEAR_FEEDS',[]);
       if(needed.includes('desk')){const lw=await fetchLiveWeatherRaw();if(id!==compLoadId)return;if(lw){vm.call('SET_FEED',['open-meteo.com',lw]);warmed+=2}}
-      if(needed.includes('matchday')){const lm=await fetchLiveMatchRaw();if(id!==compLoadId)return;if(lm){vm.call('SET_FEED',['openligadb.de',lm]);warmed+=2}}
+      if(needed.includes('bundesliga')){const lm=await fetchLiveMatchRaw();if(id!==compLoadId)return;if(lm){vm.call('SET_FEED',['openligadb.de',lm]);warmed+=2}}
       if(needed.includes('transit')){const lt=await fetchLiveTransitRaw();if(id!==compLoadId)return;if(lt){vm.call('SET_FEED',['mvg.de',lt]);warmed+=2}}
       bootSrc=scene==='dashboard'?'return hub.module.load("dashboard").app()':cardCache.get(scene);
     }

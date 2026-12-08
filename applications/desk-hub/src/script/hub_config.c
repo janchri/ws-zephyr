@@ -32,7 +32,7 @@ static void set_defaults(struct hub_config *c)
 	snprintf(c->stop_name, sizeof(c->stop_name), "DONNERSBERGERBR.");
 	c->team_id = 87;
 	snprintf(c->tz, sizeof(c->tz), "CET");
-	snprintf(c->cards, sizeof(c->cards), "desk,transit,matchday,pomodoro,hydration");
+	snprintf(c->cards, sizeof(c->cards), "desk,transit,bundesliga,pomodoro,hydration");
 	c->focus_min = 25;
 	c->break_min = 5;
 	c->hydrate_min = 45;

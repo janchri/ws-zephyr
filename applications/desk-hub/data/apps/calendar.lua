@@ -1,4 +1,4 @@
--- Name: My Calendar
+-- Name: Calendar
 local offset = 0
 local month_names = {"January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December"}

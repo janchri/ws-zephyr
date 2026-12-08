@@ -99,8 +99,8 @@ class ScriptIntegrationTests(unittest.TestCase):
 
     def test_examples_run_and_faults_recover(self):
         examples = ROOT / 'applications/desk-hub/data/apps'
-        # Calendar exercises persistent labels; Conway exercises the native grid/model.
-        for name in ['desk', 'calendar', 'conway']:
+        # Calendar exercises persistent labels; Game of Life exercises the native grid/model.
+        for name in ['desk', 'calendar', 'game_of_life']:
             with self.subTest(example=name):
                 self.launch((examples / f'{name}.lua').read_text())
                 time.sleep(0.15)
@@ -189,12 +189,12 @@ end }
 """)
         self.wait_error('render sequence complete')
 
-    def test_conway_seeds_survive(self):
+    def test_game_of_life_seeds_survive(self):
         self.process.terminate()
         self.process.wait(timeout=5)
         self.start(ratio=20)
         try:
-            source = (ROOT / 'applications/desk-hub/data/apps/conway.lua').read_text()
+            source = (ROOT / 'applications/desk-hub/data/apps/game_of_life.lua').read_text()
             original = (
                 'return {interval=100,render=function(event) update(event); return view() end}'
             )
@@ -272,12 +272,12 @@ end }
         self.assertEqual(self.request('/api/wifi/scan', 'POST', '', trusted=False)[0], 403)
         self.assertEqual(self.request('/api/wifi/scan', 'POST', '')[0], 501)
         self.assertEqual(self.request('/api/wifi/connect', 'POST', 'ssid=Guest')[0], 501)
-        self.assertNotIn('-- Name: My Calendar', html)
+        self.assertNotIn('-- Name: Calendar', html)
         library = json.loads(self.request('/api/library')[1])
-        self.assertIn({'name': 'My Calendar', 'file': 'calendar.lua'}, library)
+        self.assertIn({'name': 'Calendar', 'file': 'calendar.lua'}, library)
         status, source = self.request('/api/library/calendar.lua')
         self.assertEqual(status, 200)
-        self.assertTrue(source.startswith('-- Name: My Calendar'))
+        self.assertTrue(source.startswith('-- Name: Calendar'))
         self.assertIn(self.request('/api/library/../WEB/index.html')[0], (400, 404))
         self.assertEqual(self.request('/api/apps/6', 'PUT', 'return {}', trusted=False)[0], 403)
         self.assertEqual(self.request('/api/apps/6', 'DELETE', '', trusted=False)[0], 403)
@@ -467,7 +467,7 @@ end }
         for card in (
             'desk.lua',
             'pomodoro.lua',
-            'matchday.lua',
+            'bundesliga.lua',
             'transit.lua',
             'hydration.lua',
         ):
@@ -515,7 +515,7 @@ end }
 
         # Heavy avatar + large JSON decode + 100 full-grid frames must fit in 256 KiB.
         self.assertEqual(self.request('/api/avatars', 'PUT', 'active=brays&calm=0')[0], 200)
-        card = ROOT / 'applications/desk-hub/data/apps/matchday.lua'
+        card = ROOT / 'applications/desk-hub/data/apps/bundesliga.lua'
         self.assertLessEqual(len(card.read_bytes()), 32768)
         # Drive 100 fast 50 ms frames after a ~9 KB JSON decode to catch GC/heap regressions.
         harness = (
@@ -559,7 +559,7 @@ end }
         status, body = self.request('/api/library')
         self.assertEqual(status, 200)
         lib_files = [x['file'] for x in json.loads(body)]
-        for name in ('desk', 'transit', 'matchday', 'pomodoro', 'hydration'):
+        for name in ('desk', 'transit', 'bundesliga', 'pomodoro', 'hydration'):
             self.assertIn(f'{name}.lua', lib_files)
             c_status, src = self.request(f'/api/library/{name}.lua')
             self.assertEqual(c_status, 200)
@@ -592,7 +592,10 @@ end }
         # Any app or newly created card in /data/apps can be enabled in Living Home via config.
         orig_cfg = json.loads(self.request('/api/config')[1])
         self.assertEqual(
-            self.request('/api/config', 'PUT', 'cards=desk,custom_card,conway,missing_one')[0], 200
+            self.request('/api/config', 'PUT', 'cards=desk,custom_card,game_of_life,missing_one')[
+                0
+            ],
+            200,
         )
         self.assertEqual(self.request('/api/run/home', 'POST', '')[0], 202)
         time.sleep(0.18)
