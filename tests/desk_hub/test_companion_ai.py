@@ -22,6 +22,7 @@ local poll_reply = nil
 
 local function read(p) local f = assert(io.open(p)); local s = f:read("a"); f:close(); return s end
 assert(load(read(root .. "/web/preview_shim.lua"), "shim"))()
+SET_RIG(read(root .. "/cards/rig.lua"))
 
 hub.clock = function()
   return {year = 2026, month = 12, day = 8, hour = 14, minute = 0, second = 0}
@@ -108,6 +109,39 @@ print("companion ai lua ok")
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn('companion ai lua ok', res.stdout)
+
+    def test_rig_clips_choreos_and_acts(self):
+        script = r'''
+local root = arg[1]
+local rig = assert(loadfile(root .. "/cards/rig.lua"))()
+rig.reset(2)
+rig.set_acts({idle = {"prowl", "loaf"}, sad = {"loaf", "tail"}})
+assert(rig.get_cue_acts("sad") == "loaf|tail")
+assert(rig.get_cue_acts("open"):find("prowl", 1, true))
+local p = {}
+assert(rig.play_choreo("hop_cheer", 60, "Goal!"))
+rig.step(p, {look_x = 90})
+assert(p.ai and p.choreo == "hop_cheer" and rig.caption() == "Goal!")
+assert(rig.play_clip({
+  caption = "Custom jump",
+  kf = {
+    {t = 0, x = 40, lift = 0, face = "normal"},
+    {t = 20, x = 66, lift = 8, face = "shock"},
+  },
+}))
+for _ = 1, 20 do rig.step(p) end
+assert(p.lift > 5 and p.face == 2 and rig.caption() == "Custom jump")
+print("rig ok")
+'''
+        res = subprocess.run(
+            [LUA, '-', str(ROOT / 'applications/desk-hub/data')],
+            input=script,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('rig ok', res.stdout)
 
 
 if __name__ == '__main__':

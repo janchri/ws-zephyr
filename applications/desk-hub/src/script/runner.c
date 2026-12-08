@@ -9,7 +9,7 @@
 #include "app_runtime.h"
 #include "app_ui.h"
 #include "avatar_store.h"
-#include "companion_rig.h"
+#include "draw_buf.h"
 #include "hub_config.h"
 #include "network.h"
 #include "platform.h"
@@ -34,7 +34,7 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(desk_hub_lua);
 
-static uint8_t lua_memory[256 * 1024] SCRIPT_RAM;
+static uint8_t lua_memory[288 * 1024] SCRIPT_RAM;
 static char source[SCRIPT_SOURCE_MAX + 1] SCRIPT_RAM;
 static struct sys_heap heap;
 static unsigned instructions;
@@ -420,7 +420,7 @@ static void open_app_environment(lua_State *L)
 #ifdef CONFIG_HTTP_CLIENT
 	script_http_register(L);
 #endif
-	companion_rig_register_lua(L);
+	draw_buf_register_lua(L);
 	integer(L, "width", app_ui_width());
 	integer(L, "height", app_ui_height());
 	lua_setglobal(L, "hub");
@@ -439,12 +439,45 @@ static int read_app_interval(lua_State *L, int fallback)
 	return (int)CLAMP(requested, 50, 60000);
 }
 
+static void load_rig_module(lua_State *L)
+{
+	struct fs_dirent info;
+	if (fs_stat("/data/cards/rig.lua", &info) != 0 || info.type != FS_DIR_ENTRY_FILE ||
+	    info.size == 0 || info.size > SCRIPT_SOURCE_MAX) {
+		return;
+	}
+	struct fs_file_t f;
+	fs_file_t_init(&f);
+	if (fs_open(&f, "/data/cards/rig.lua", FS_O_READ) != 0) {
+		return;
+	}
+	ssize_t n = fs_read(&f, source, info.size);
+	int cret = fs_close(&f);
+	if (n != (ssize_t)info.size || cret != 0) {
+		return;
+	}
+	source[info.size] = '\0';
+	instructions = 0;
+	if (luaL_loadbufferx(L, source, info.size, "rig", "t") == 0 && lua_pcall(L, 0, 1, 0) == 0 &&
+	    lua_istable(L, -1)) {
+		lua_getglobal(L, "hub");
+		lua_insert(L, -2);
+		lua_setfield(L, -2, "rig");
+		lua_pop(L, 1);
+	} else {
+		lua_pop(L, 1);
+	}
+	lua_gc(L, LUA_GCCOLLECT, 0);
+}
+
 /* Leave the app table at stack index 1, or an error message on top. */
 static int load_app(lua_State *L, int *interval)
 {
 	instructions = 0;
 	int ret = luaL_loadbufferx(L, source, strlen(source), "app", "t");
 	if (!ret) {
+		load_rig_module(L);
+		instructions = 0;
 		ret = lua_pcall(L, 0, 1, 0);
 	}
 	if (!ret && !lua_istable(L, -1)) {
@@ -502,7 +535,7 @@ static int run_frames(lua_State *L, int interval)
 			return ret;
 		}
 		lua_settop(L, 1);
-		if (lua_gc(L, LUA_GCCOUNT, 0) > 140) {
+		if (lua_gc(L, LUA_GCCOUNT, 0) > 190) {
 			lua_gc(L, LUA_GCCOLLECT, 0);
 		} else {
 			lua_gc(L, LUA_GCSTEP, 16);
@@ -537,7 +570,7 @@ static int run_loaded_source(const char *tag)
 	loading_avatar = false;
 	loading_module = false;
 	script_scene_reset();
-	companion_rig_reset();
+	draw_buf_reset();
 	script_report_error("");
 	open_app_environment(L);
 	int interval;

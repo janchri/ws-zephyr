@@ -531,7 +531,7 @@ const COMP_PRESETS={
 const COMP_GLUE=""/*__PREVIEW_SHIM__*/;
 const SCENE_CARDS={dashboard:['clock','weather','transit','matchday','pomodoro','hydration'],clock:['clock'],weather:['weather'],transit:['transit'],match:['matchday'],pomodoro:['pomodoro'],hydration:['hydration']};
 const cardCache=new Map();
-let dashboardSrc=null;
+let dashboardSrc=null, rigSrc=null;
 
 function compMsg(t,err=false){$('comp-message').textContent=t;$('comp-message').classList.toggle('error',err);if($('studio-comp-msg')){$('studio-comp-msg').textContent=t;$('studio-comp-msg').classList.toggle('error',err)}}
 function stopPreview(){clearInterval(compTimer);compTimer=null}
@@ -618,7 +618,10 @@ async function startPreview(overrideSrc){const id=++compLoadId;stopPreview();ren
   const bytes=new TextEncoder().encode(src).length;
   $('comp-preview-status').textContent='Loading live preview…';
   if(!await ensureFengari()){if(id===compLoadId)$('comp-preview-status').textContent=`${fmtPet(name)} (${bytes} B) · Browser preview needs internet, device works offline.`;return}
-  try{const vm=initCompLua();vm.call('REG',[name,src]);vm.call('SET_ACT',[name]);
+  try{const vm=initCompLua();
+    if(!rigSrc){rigSrc=await api('/api/cards/rig.lua');if(id!==compLoadId)return}
+    vm.call('SET_RIG',[rigSrc]);
+    vm.call('REG',[name,src]);vm.call('SET_ACT',[name]);
     const scene=$('comp-scene').value;
     const needed=SCENE_CARDS[scene];
     let bootSrc=src, warmed=0;

@@ -573,18 +573,39 @@ end }
         self.assertIn('REG_CARD', html)
 
     def test_preview_shim_rig_pose_parity(self):
-        # Ensure browser preview shim exposes every pose field pushed by companion_rig.c.
-        rig_src = (ROOT / 'applications/desk-hub/src/script/companion_rig.c').read_text()
-        shim_src = (ROOT / 'applications/desk-hub/data/web/preview_shim.lua').read_text()
-        m = re.search(r'push_pose_into_table\([^)]*\)\s*\{(.*?)\n\}', rig_src, re.S)
-        self.assertIsNotNone(m, 'push_pose_into_table not found in companion_rig.c')
-        c_fields = set(re.findall(r'lua_setfield\(L,\s*tbl_idx,\s*"([^"]+)"\)', m.group(1)))
-        self.assertGreaterEqual(len(c_fields), 15)
-        for field in sorted(c_fields):
+        # Firmware and browser preview share the single data/cards/rig.lua module.
+        rig_src = (ROOT / 'applications/desk-hub/data/cards/rig.lua').read_text()
+        html_src = (ROOT / 'applications/desk-hub/data/index.html').read_text()
+        self.assertIn('/api/cards/rig.lua', html_src)
+        self.assertIn('SET_RIG', html_src)
+        for field in (
+            'x',
+            'vx',
+            'lift',
+            'vy',
+            'squash',
+            'lean',
+            'head',
+            'arm_l',
+            'arm_r',
+            'extra',
+            'stride',
+            'facing',
+            'flap',
+            'bank',
+            'twirl',
+            'face',
+            'frame',
+            'age',
+            'dur',
+            'ai',
+            'mood',
+            'choreo',
+        ):
             self.assertRegex(
-                shim_src,
+                rig_src,
                 rf'\bP\.{re.escape(field)}\b',
-                f'preview_shim.lua is missing pose field P.{field}',
+                f'rig.lua is missing pose field P.{field}',
             )
 
     def test_living_home_card_sweep(self):
