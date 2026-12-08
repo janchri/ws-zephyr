@@ -24,7 +24,6 @@ target_sources(app PRIVATE
   src/apps/home.c
   src/apps/selector.c
   src/script/avatar_store.c
-  src/script/companion_rig.c
   src/script/draw_buf.c
   src/script/hub_config.c
   src/script/runner.c

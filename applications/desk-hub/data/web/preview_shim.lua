@@ -96,123 +96,6 @@ local _DR = {
   cells = function() return table.concat(_G) end,
 }
 
--- ---------- Skeletal / keyframe rig shim (hub.rig) ----------
-local _RS = {
-  x = 50, vx = 0, lift = 0, vy = 0, squash = 1, lean = 0, head = 0,
-  arm_l = 0, arm_r = 0, extra = 0, stride = 0, facing = 1,
-  flap_phase = 0, flap = 0, bank = 0, twirl = 0, face = 0,
-  frame = 0, age = 0, dur = 48, ai = false, mood = "idle", choreo = "none",
-  base = "idle", acts = {}, ai_i = 1, cap = "Exploring desk...", pin = nil, dl = 0,
-}
-local _RG = {
-  reset = function(dl)
-    _RS.x, _RS.vx, _RS.dl, _RS.lift, _RS.vy = 50, 0, dl or 0, dl or 0, 0
-    _RS.squash, _RS.lean, _RS.head, _RS.arm_l, _RS.arm_r, _RS.extra = 1, 0, 0, 0, 0, 0
-    _RS.stride, _RS.facing, _RS.flap_phase, _RS.flap, _RS.bank, _RS.twirl = 0, 1, 0, 0, 0, 0
-    _RS.face, _RS.frame, _RS.age, _RS.dur = 0, 0, 0, 48
-    _RS.ai, _RS.mood, _RS.base, _RS.choreo, _RS.acts, _RS.ai_i, _RS.pin = false, "idle", "idle", "none", {}, 1, nil
-  end,
-  set_acts = function(t)
-    local list = {}
-    if type(t) == "table" then
-      local src = (#t > 0) and t or t.idle or t.open or {}
-      for i = 1, #src do
-        if type(src[i]) == "string" then list[#list + 1] = src[i] end
-      end
-    end
-    _RS.acts = list
-    _RS.ai_i = 1
-    _RS.age = 0
-    if _RS.base == "idle" and #_RS.acts > 0 then _RS.mood = _RS.acts[1] end
-  end,
-  set_mood = function(m, t)
-    _RS.base = (m == "lively" and "idle") or m or "idle"
-    _RS.mood = (_RS.base == "idle" and #_RS.acts > 0) and _RS.acts[1] or _RS.base
-    _RS.choreo = "none"
-    _RS.age = 0
-    _RS.pin = t
-    _RS.cap = t or "Exploring desk..."
-  end,
-  play_clip = function() return true end,
-  play_choreo = function(c, tx, cap)
-    _RS.choreo = c or "none"
-    if cap and cap ~= "" then _RS.pin = cap end
-    return true
-  end,
-  step = function(P, ctx)
-    local s = _RS
-    s.frame = s.frame + 1
-    s.age = s.age + 1
-    local t = s.frame
-    if s.base == "idle" and #s.acts > 0 and s.age >= s.dur then
-      s.age = 0
-      s.ai_i = s.ai_i % #s.acts + 1
-      s.mood = s.acts[s.ai_i]
-    end
-    local m = s.mood
-    local isSad = (m == "sad" or m == "behind" or m == "loss" or m == "sulk")
-    local isWorried = (m == "worried" or m == "delay")
-    local isPanic = (m == "panic")
-    local tx = (ctx and ctx.focus_x) or (isSad and 46) or ((m == "calm" or m == "sleep") and 52)
-      or (isWorried and (50 + math.sin(t * 0.1) * 12)) or (50 + math.sin(t * 0.07) * 16)
-    local av = ctx and ctx.avoid_x
-    if av and tx > av - 24 and tx < av + 24 then
-      tx = (av + 24 <= 78 and (av - 24 < 18 or 78 - (av + 24) >= av - 24 - 18)) and (av + 24) or math.max(18, av - 24)
-    end
-    local px, pl = s.x, s.lift
-    s.x = s.x + (math.max(18, math.min(80, tx)) - s.x) * 0.16
-    s.vx = s.x - px
-    s.stride = s.stride + math.abs(s.vx) * 0.65
-    if av and s.x > av - 22 and s.x < av + 22 then
-      s.x = (tx >= av and av + 22 <= 78) and (av + 22) or math.max(18, av - 22)
-    end
-    if math.abs(s.vx) > 0.15 then
-      s.facing = s.vx > 0 and 1 or -1
-    elseif ctx and ctx.look_x then
-      s.facing = ctx.look_x >= s.x and 1 or -1
-    elseif av then
-      s.facing = av > s.x and 1 or -1
-    end
-    s.lift = s.dl + ((m == "cheer" or m == "alert" or isPanic)
-      and math.abs(math.sin(t * (isPanic and 0.45 or 0.35))) * (isPanic and 6 or 5) or 0)
-    s.vy = s.lift - pl
-    s.squash = isSad and (0.92 + math.sin(t * 0.08) * 0.02)
-      or (1 + math.sin(t * 0.25) * ((m == "alert" or isPanic) and 0.14 or 0.06))
-    s.lean = isSad and -0.15 or math.sin(t * 0.18) * 0.3
-    s.head = isSad and -2.2 or ((m == "alert" or isPanic) and 3.5) or (m == "sleep" and -1.2)
-      or (isWorried and math.sin(t * 0.25) * 2.0) or math.sin(t * 0.16) * 1.2
-    s.arm_l = isSad and -0.5 or (m == "cheer" and math.sin(t * 0.4))
-      or ((m == "alert" or isPanic) and 0.95) or math.sin(t * 0.2) * 0.45
-    s.arm_r = isSad and -0.5 or (m == "cheer" and math.cos(t * 0.4))
-      or ((m == "alert" or isPanic) and 0.95) or -math.sin(t * 0.2) * 0.45
-    s.extra = isSad and -0.35 or math.sin(t * 0.25) * 0.7
-    s.face = isSad and 8 or (m == "sleep" and 4) or (m == "cheer" and 1)
-      or ((m == "alert" or isPanic) and 2) or (m == "hurry" and 3)
-      or ((m == "rain" or isWorried) and 5) or ((t % 42 >= 40) and 7 or 0)
-    local two_pi = 6.2831853
-    local resting = isSad or s.face == 4 or m == "calm" or m == "sleep" or m == "hang" or m == "snooze" or m == "perch"
-    local urgent = isPanic or s.face == 2 or m == "alert" or m == "hurry"
-    local spd = math.abs(s.vx)
-    s.flap_phase = (s.flap_phase + (resting and 0.08 or urgent and 0.78 or spd > 0.75 and 0.18 or 0.44)) % two_pi
-    local asym = s.flap_phase < 2.2 and (1 - (s.flap_phase / 2.2) * 2) or (-1 + ((s.flap_phase - 2.2) / (two_pi - 2.2)) * 2)
-    local want_flap = resting and 0 or (asym * (spd > 0.75 and 0.35 or 1))
-    s.flap = s.flap + (want_flap - s.flap) * 0.45
-    local twirling = (m == "twirl" or s.choreo == "loop_twirl") and s.age >= 6 and s.age <= 38
-    s.twirl = twirling and math.max(0, math.min(1, (s.age - 6) / 32)) or 0
-    local spin_bank = twirling and math.sin(s.twirl * two_pi * 2) * 0.55 or 0
-    local want_bank = math.max(-0.75, math.min(0.75, s.vx * 0.32 + s.lean * 0.35 + spin_bank))
-    s.bank = s.bank + (want_bank - s.bank) * 0.40
-    P = P or {}
-    P.x, P.vx, P.lift, P.vy, P.squash, P.lean, P.head = s.x, s.vx, s.lift, s.vy, s.squash, s.lean, s.head
-    P.arm_l, P.arm_r, P.extra, P.stride, P.facing = s.arm_l, s.arm_r, s.extra, s.stride, s.facing
-    P.flap, P.bank, P.twirl = s.flap, s.bank, s.twirl
-    P.face, P.frame, P.age, P.dur, P.ai, P.mood, P.choreo = s.face, s.frame, s.age, s.dur, s.ai, s.mood, s.choreo
-    return P
-  end,
-  caption = function(fb) return _RS.pin or fb or _RS.cap end,
-  draw_prop = function() end,
-}
-
 -- ---------- Time & text helpers (hub.time / hub.text) ----------
 local MDAYS = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 local function _leap(y) return (y % 4 == 0) and ((y % 100 ~= 0) or (y % 400 == 0)) end
@@ -392,7 +275,7 @@ hub = {
   width = 400,
   height = 272,
   draw = _DR,
-  rig = _RG,
+  rig = nil,
   time = _TM,
   text = _TX,
   http = _HTTP,
@@ -439,6 +322,11 @@ hub = {
 APP, ERR, RES = nil, nil, nil
 function REG(n, s) if not SRC[n] then NAMES[#NAMES + 1] = n end; SRC[n] = s end
 function REG_CARD(n, s) CARDS[n] = s end
+function SET_RIG(s)
+  local ch, e = load(s, "rig", "t")
+  if not ch then error(e) end
+  hub.rig = ch()
+end
 function SET_ACT(n) ACT = n end
 function SET_CLK(y, mo, d, h, mi, s, ts, ds)
   CLK = {year = y, month = mo, day = d, hour = h, minute = mi, second = s, time = ts, date = ds}

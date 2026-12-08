@@ -6,7 +6,7 @@
 
 #include "scene.h"
 #include "app_ui.h"
-#include "companion_rig.h"
+#include "draw_buf.h"
 #include "script_memory.h"
 #include <lvgl_private.h>
 #include <lauxlib.h>
@@ -317,7 +317,7 @@ static void update_grid(lua_State *L, int index, lv_obj_t *obj, bool created)
 	const char *cells = NULL;
 	if (use_draw_buf) {
 		int dc = 0, dr = 0;
-		cells = companion_rig_draw_buffer(&dc, &dr);
+		cells = draw_buf_data(&dc, &dr);
 		if (!cells || dc != cols || dr != rows) {
 			luaL_error(L, "grid draw_buf size mismatch");
 		}
