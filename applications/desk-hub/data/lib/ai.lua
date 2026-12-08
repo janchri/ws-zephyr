@@ -228,14 +228,14 @@ local function build_request(model, cue, cue_acts, mem, ctx, life_str, hist_str)
     .. 'Follow memory.md strictly: %s Story rule: %s Reply ONLY compact JSON (no markdown): '
     .. '{"beats":[{"mood":"%s","act":"%s","choreo":"%s","target":"center|left|right|prop|away_prop",'
     .. '"emote":"none|heart|spark|music|question|alert|zzz|sweat","caption":"<=26 ASCII chars"},...]}. '
-    .. 'Write 8 varied beats (~7.5s each, covering the next 60s) as an evolving mini-story reacting to Desk: '
+    .. 'Write 10 varied beats (~5-6s each, covering the next 60s) as an evolving mini-story reacting to Desk: '
     .. 'vary acts, choreos, targets, and captions across beats. '
     .. 'Optional "kf":[{t,x,lift,squash,lean,head,arm_l,arm_r,extra,face}] on a beat for custom keyframes. '
     .. 'Captions <=26 ASCII chars, no emojis, mention Desk details directly, never repeat Avoid.',
     mem or "", r.rule, r.moods, acts, r.choreos)
   local usr = fmt("Desk: %s. Life: %s. Avoid: %s", ctx or "", life_str or "", hist_str or "")
   return fmt(
-    '{"model":"%s",%s"temperature":0.9,"max_tokens":1600,"messages":['
+    '{"model":"%s",%s"temperature":0.9,"max_tokens":1800,"messages":['
     .. '{"role":"system","content":"%s"},{"role":"user","content":"%s"}]}',
     json_esc(model or "gpt-4.1-nano"), extra, json_esc(sys), json_esc(usr))
 end
@@ -246,12 +246,26 @@ local function norm_choreo(raw, allowed)
   return first_pipe(allowed)
 end
 
-local function parse_beat(d, r, a_allow, all_acts, fallback_cap)
+local function next_pipe(cur, list)
+  if type(list) ~= "string" or list == "" then return cur end
+  local first, take = nil, false
+  for tok in list:gmatch("[^|]+") do
+    if not first then first = tok end
+    if take then return tok end
+    if tok == cur then take = true end
+  end
+  return first or cur
+end
+
+local function parse_beat(d, r, a_allow, all_acts, fallback_cap, prev_choreo)
   if type(d) ~= "table" then return nil end
   local mood = in_pipe(d.mood, r.moods) and d.mood or first_pipe(r.moods)
   local act = (all_acts and in_pipe(d.act, all_acts) and (a_allow == "" or in_pipe(d.act, a_allow)))
               and d.act or (a_allow ~= "" and first_pipe(a_allow) or nil)
   local choreo = norm_choreo(d.choreo, r.choreos)
+  if prev_choreo and choreo == prev_choreo then
+    choreo = next_pipe(choreo, r.choreos)
+  end
   local fx = tonumber(d.x) or tonumber(d.focus_x)
   fx = (fx and fx >= 18 and fx <= 82) and math.floor(fx + 0.5) or TARGET_X[d.target] or nil
   local cap = clean_ascii(d.caption, 28)
@@ -302,7 +316,8 @@ local function parse_response(resp_json, ctx, cue_acts, all_acts)
   local beats = {}
   if type(d.beats) == "table" and #d.beats >= 1 then
     for i = 1, math.min(10, #d.beats) do
-      local b = parse_beat(d.beats[i], r, a_allow, all_acts, i == 1 and "Check this out!" or nil)
+      local prev = beats[#beats]
+      local b = parse_beat(d.beats[i], r, a_allow, all_acts, i == 1 and "Check this out!" or nil, prev and prev.choreo)
       if b then beats[#beats + 1] = b end
     end
   end
@@ -370,6 +385,7 @@ local function poll()
   if not r then return nil end
   local p = pending
   pending = nil
+  if r.status == 429 then return "rate_limit" end
   if r.status and r.status >= 200 and r.status < 300 and type(r.body) == "string" then
     local beat = parse_response(r.body, p.ctx, p.cue_acts, p.all_acts)
     if beat then

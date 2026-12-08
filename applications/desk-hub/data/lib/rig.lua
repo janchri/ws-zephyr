@@ -407,6 +407,7 @@ return {
   play_clip = play_clip,
   play_choreo = play_choreo,
   step = step,
+  clip_left = function() return math.max(0, (r.clip_dur or 0) - (r.clip_age or 0)) end,
   caption = function(fb) return r.pin_text or fb or r.caption end,
   draw_prop = function() end,
 }

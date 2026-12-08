@@ -29,6 +29,7 @@ function dashboard.app(opts)
     conway = "game_of_life", tamagotchi = "pocket_pet",
   }
   local CUE_MAP = {idle = "open", calm = "quiet", chase = "night", sleep = "night"}
+  local ACT_OWN_POSE = {hang = true, sleep = true, snooze = true, innocent = true, charge = true, peek = true}
 
   local pet_names = H.avatar.list and H.avatar.list() or {}
   local pet_idx = 1
@@ -145,7 +146,7 @@ function dashboard.app(opts)
     if pet.set_mood then pet.set_mood(mood, cap) end
     if clip and clip.kf and #clip.kf >= 2 and RG and RG.play_clip then
       RG.play_clip(clip)
-    elseif choreo and RG and RG.play_choreo then
+    elseif choreo and not ACT_OWN_POSE[mood] and RG and RG.play_choreo then
       RG.play_choreo(choreo, focus_x or 50, cap)
     end
   end
@@ -156,15 +157,14 @@ function dashboard.app(opts)
       pet.set_mood(calm and "calm" or "lively")
       return
     end
-    if ai_t == 0 or card_urgent(cards[page_idx]) then
+    if not ai_beats or card_urgent(cards[page_idx]) then
       local _, mood, cap = eval_state(false)
       pet.set_mood(mood, cap)
     end
   end
 
-  local function reset_ai(quick)
+  local function reset_ai()
     ai_beats, ai_idx, ai_t = nil, 0, 0
-    if quick then ai_cool = mn(ai_cool, 12) end
     sync_mood()
   end
 
@@ -182,7 +182,7 @@ function dashboard.app(opts)
     end
     page_ticks = 0
     if manual then hold_ticks = 300 end
-    reset_ai(manual or card_urgent(cards[page_idx]))
+    reset_ai()
   end
 
   local function switch_pet(delta)
@@ -190,17 +190,19 @@ function dashboard.app(opts)
     pet_idx = (pet_idx - 1 + delta) % #pet_names + 1
     pet = H.avatar.load(pet_names[pet_idx]) or {}
     if solo and H.avatar.set_active then H.avatar.set_active(pet_names[pet_idx]) end
-    reset_ai(true)
+    reset_ai()
   end
 
   local function step_ai(tag, detail)
     if not (AI.enabled and AI.enabled() and ticks >= 20) then return end
     local b = AI.poll()
-    if type(b) == "table" and b.caption then
+    if b == "rate_limit" then
+      ai_cool = AI_INTERVAL * 2
+    elseif type(b) == "table" and b.caption then
       if not tag or not b.tag or b.tag == tag then
         local list = (type(b.beats) == "table" and #b.beats >= 1) and b.beats or {b}
         ai_beats, ai_idx = list, 1
-        ai_beat_dur = mx(50, mn(100, fl(AI_INTERVAL / #list)))
+        ai_beat_dur = #list <= 4 and mx(52, mn(80, fl(AI_INTERVAL / #list))) or 36
         ai_t = ai_beat_dur
         local b1 = list[1]
         play_beat(b1.act or b1.mood, b1.caption, b1.choreo, b1.focus_x, b1)
@@ -212,10 +214,7 @@ function dashboard.app(opts)
 
   local function poll_services(want_ai)
     local tag, _, _, detail, focus_x, avoid_x, look_x, ambient = eval_state(want_ai)
-    if tag ~= last_tag then
-      last_tag = tag
-      if card_urgent(cards[page_idx]) then ai_cool = mn(ai_cool, 12) end
-    end
+    if tag ~= last_tag then last_tag = tag end
 
     local http = ONLINE and ticks >= HTTP_WAIT and H.http
     if http and http.get then
@@ -271,13 +270,13 @@ function dashboard.app(opts)
     end
     if m == "pet" then
       pet_timer = 18
-      reset_ai(true)
+      reset_ai()
       return
     end
     for i, card in ipairs(cards) do
       if card._name == m or card.id == m then
         page_idx, page_ticks, hold_ticks = i, 0, 200
-        reset_ai(true)
+        reset_ai()
         return
       end
     end
@@ -287,16 +286,17 @@ function dashboard.app(opts)
   end
 
   local function tick_ai_beat()
-    if ai_t <= 0 then return end
+    if not ai_beats then return end
     ai_t = ai_t - 1
-    if ai_t == 0 then
+    local left = RG and RG.clip_left and RG.clip_left() or 0
+    if ai_t <= 0 and (left <= 1 or ai_t <= -40) then
       ai_idx = ai_idx + 1
-      local nxt = ai_beats and ai_beats[ai_idx]
+      local nxt = ai_beats[ai_idx]
       if nxt then
         ai_t = ai_beat_dur
         play_beat(nxt.act or nxt.mood, nxt.caption, nxt.choreo, nxt.focus_x, nxt)
       else
-        reset_ai(false)
+        reset_ai()
       end
     end
   end
@@ -310,10 +310,7 @@ function dashboard.app(opts)
         if H.avatar.calm then H.avatar.calm(calm) end
         ai_beats, ai_idx, ai_t = nil, 0, 0
         if pet.set_mood then pet.set_mood(calm and "calm" or "lively", calm and "Calm mode" or "Lively mode") end
-        if not calm then
-          if AI.event then AI.event("pet") end
-          ai_cool = 15
-        end
+        if not calm and AI.event then AI.event("pet") end
       elseif e == "tick" then
         ticks = ticks + 1
         ai_cool = mx(0, ai_cool - 1)
@@ -346,7 +343,7 @@ function dashboard.app(opts)
         return card.render("select") or {}
       end
       if card.on_select then card.on_select(make_live_ctx(page_idx)) end
-      reset_ai(true)
+      reset_ai()
     elseif e == "tick" then
       ticks = ticks + 1
       page_ticks = page_ticks + 1

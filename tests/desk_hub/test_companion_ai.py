@@ -207,10 +207,10 @@ local app = hub.module.load("dashboard").app({cards = "transit,bundesliga"})
 local transit_txt, match_cap, match_txt = "", "", ""
 for i = 1, 50 do
   local w = app.render("tick")
-  if i == 25 then
+  if i == 15 then
     for _, x in ipairs(w) do if x.text then transit_txt = transit_txt .. " " .. x.text end end
     app.render("right")
-  elseif i == 26 then
+  elseif i == 16 then
     for _, x in ipairs(w) do if x.text then match_cap = match_cap .. " " .. x.text end end
   elseif i == 50 then
     for _, x in ipairs(w) do if x.text then match_txt = match_txt .. " " .. x.text end end
@@ -325,7 +325,7 @@ hub.config = function()
     ai_enabled = true, ai_provider = "groq", ai_model = "openai/gpt-oss-120b",
   }
 end
-local ai_calls, seq, inflight = 0, 0, nil
+local ai_calls, seq, inflight, next_status = 0, 0, nil, 200
 local items = {}
 for k = 1, 8 do
   items[k] = string.format(
@@ -334,21 +334,28 @@ for k = 1, 8 do
 end
 local eight_beats = '{"choices":[{"message":{"content":"{\\"beats\\":['
   .. table.concat(items, ",") .. ']}"}}]}'
+-- Beat-to-beat choreo variety enforcement: consecutive identical choreos must rotate.
+local parsed = hub.module.load("ai").parse_response(
+  eight_beats, "app=desk;cue=open", "prowl", "prowl")
+assert(parsed and #parsed.beats == 8)
+for k = 2, 8 do
+  assert(parsed.beats[k].choreo ~= parsed.beats[k - 1].choreo, "duplicate choreo at beat " .. k)
+end
 hub.http.get = function()
   seq = seq + 1
-  inflight = {id = seq, body = "{}"}
+  inflight = {id = seq, status = 200, body = "{}"}
   return seq
 end
 hub.http.post_ai = function(body)
-  assert(body:find("8 varied beats", 1, true), "prompt missing 8-beat instruction")
+  assert(body:find("10 varied beats", 1, true), "prompt missing 10-beat instruction")
   ai_calls = ai_calls + 1
   seq = seq + 1
-  inflight = {id = seq, body = eight_beats}
+  inflight = {id = seq, status = next_status, body = eight_beats}
   return seq
 end
 hub.http.poll = function(id)
   if inflight and inflight.id == id then
-    local r = {status = 200, body = inflight.body}
+    local r = {status = inflight.status, body = inflight.body}
     inflight = nil
     return r
   end
@@ -366,9 +373,15 @@ assert(ai_calls == 1, "expected 1 AI call in ~60s, got " .. ai_calls)
 for k = 1, 8 do
   assert(seen["Beat " .. k], "missing Beat " .. k)
 end
--- By tick 630 (> 60s after tick 20 call), the 2nd AI call should fire.
+-- By tick 630 (> 60s after tick 20 call), the 2nd AI call fires; return 429 and check 120s backoff!
+next_status = 429
 for i = 1, 20 do app.render("tick") end
 assert(ai_calls == 2, "expected 2nd AI call after 60s, got " .. ai_calls)
+next_status = 200
+for i = 1, 1180 do app.render("tick") end
+assert(ai_calls == 2, "expected 429 backoff to hold 120s, got " .. ai_calls)
+for i = 1, 30 do app.render("tick") end
+assert(ai_calls == 3, "expected 3rd AI call after 120s backoff, got " .. ai_calls)
 print("multi-beat 1-min ai ok")
 '''
         res = subprocess.run(
