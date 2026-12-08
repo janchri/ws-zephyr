@@ -563,8 +563,18 @@ end }
             self.assertEqual(c_status, 200)
             self.assertIn('draw =', src)
 
-        # Reject path traversal on /api/cards/.
+        # Reject path traversal and unauthenticated writes on /api/cards/.
         self.assertIn(self.request('/api/cards/..%2Findex.html')[0], (400, 404))
+        self.assertEqual(
+            self.request('/api/cards/custom_card.lua', 'PUT', 'return {}', trusted=False)[0], 403
+        )
+        # Round-trip PUT / GET / DELETE on /api/cards/.
+        card_src = '-- Custom card\nreturn {id="custom", draw=function() end}\n'
+        self.assertEqual(self.request('/api/cards/custom_card.lua', 'PUT', card_src)[0], 200)
+        self.assertEqual(self.request('/api/cards/custom_card.lua'), (200, card_src))
+        self.assertIn('custom_card.lua', json.loads(self.request('/api/cards')[1]))
+        self.assertEqual(self.request('/api/cards/custom_card.lua', 'DELETE', '')[0], 200)
+        self.assertEqual(self.request('/api/cards/custom_card.lua')[0], 404)
 
         # Built website must have __PREVIEW_SHIM__ injected.
         status, html = self.request('/')
