@@ -22,17 +22,6 @@ return {
   urgent = function() return remain <= 0 or sip_timer > 0 end,
   has_hearts = function() return sip_timer > 0 end,
 
-  set_sim = function(m)
-    if m == "due" then
-      remain, sip_timer = 0, 0
-    elseif m == "sip" then
-      cups = cups + 1
-      remain, sip_timer = HYDR_SEC, 22
-    elseif m == "calm" then
-      remain, sip_timer = HYDR_SEC, 0
-    end
-  end,
-
   tick = function(ctx)
     if sip_timer > 0 then
       sip_timer = sip_timer - 1

@@ -562,14 +562,7 @@ let previousError='';setInterval(async()=>{if(firmwareBusy)return;try{const erro
 
 // Live Fengari preview & Companion management
 let compState={active:'',calm:false,avatars:[]}, compCache=new Map(), compLua=null, compTimer=null, compPaused=false, compPreset='desk', compLoadId=0, fengariLoad=null, compDirty=false;
-const COMP_PRESETS={
-  standalone:[['idle','Idle'],['cheer','Cheer'],['sad','Sad'],['worried','Worried'],['rain','Rain'],['hurry','Hurry'],['panic','Panic'],['alert','Alert'],['sleep','Sleep']],
-  transit:[['all','Live ALL (MVG)'],['bus','BUS only'],['sbahn','S-Bahn only'],['soon','Approach 4m'],['run','RUN! 1m'],['now','Departing 0m'],['delay','Delay +8m'],['next','Next ->']],
-  desk:[['sun','Sun 21C'],['rain','Rain 4C'],['snow','Snow -1C'],['night','Night 7C'],['chime','Hourly Chime!'],['pet','Tap to Pet ♥']],
-  matchday:[['live','Live (OpenLigaDB)'],['goal_home','Goal Home →'],['goal_away','← Goal Away'],['behind','Fav Behind'],['fin_win','Finished (Win)'],['fin_loss','Finished (Loss)'],['next_up','Next Match']],
-  pomodoro:[['focus','Focus'],['break','BREAK TIME!!']],
-  hydration:[['calm','Calm Wait'],['due','Time to Drink!'],['sip','Drink & Cheer ♥']],
-};
+const STANDALONE_MOODS=[['idle','Idle'],['cheer','Cheer'],['sad','Sad'],['worried','Worried'],['rain','Rain'],['hurry','Hurry'],['panic','Panic'],['alert','Alert'],['sleep','Sleep']];
 const COMP_GLUE=""/*__PREVIEW_SHIM__*/;
 const CARD_STARTER=`-- Name: My Card
 -- Living Home card (also runs standalone in any App Slot).
@@ -597,15 +590,16 @@ function ensureFengari(){if(window.fengari)return Promise.resolve(true);if(!feng
 function fmtPet(id){return id.replace(/[_-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase())}
 function renderCompList(){const el=$('comp-list');el.replaceChildren();for(const name of compState.avatars){const b=document.createElement('button');b.classList.toggle('active',name===compState.active);b.textContent=fmtPet(name);const s=document.createElement('small');s.textContent=name===compState.active?'Active buddy':'Pick';b.append(s);b.onclick=()=>selectCompanion(name);el.append(b)}$('comp-calm').textContent=compState.calm?'Calm mode':'Lively mode';$('comp-calm').classList.toggle('primary',compState.calm)}
 function presetsForScene(scene){
+  if(scene==='standalone')return STANDALONE_MOODS;
   if(scene==='dashboard'){
     const ids=enabledCardIds().filter(id=>templates.some(t=>t.file===id+'.lua'));
     const list=ids.map(id=>[id,templates.find(t=>t.file===id+'.lua')?.name||fmtPet(id)]);
-    list.push(['pet','Tap to Pet ♥']);
+    list.push(['select','Select'],['pet','Tap to Pet ♥']);
     return list;
   }
-  return COMP_PRESETS[scene]||[['select','Select'],['pet','Tap to Pet ♥']];
+  return [['select','Select'],['pet','Tap to Pet ♥']];
 }
-function renderPresets(){const list=presetsForScene($('comp-scene').value);if(!list.some(p=>p[0]===compPreset))compPreset=list[0][0];const el=$('comp-presets');el.replaceChildren();for(const [id,lbl] of list){const b=document.createElement('button');b.type='button';b.textContent=lbl;b.classList.toggle('active',id===compPreset);b.onclick=()=>{if($('comp-scene').value==='transit'&&(id==='all'||id==='bus'||id==='sbahn')){compPreset=id;renderPresets();startPreview($('comp-source').value||undefined);return}if(id!=='next'&&id!=='pet'&&id!=='sip'&&id!=='select')compPreset=id;renderPresets();if(compLua){compLua.call('SET_MOOD',[id]);compLua.tick()}};el.append(b)}}
+function renderPresets(){const scene=$('comp-scene').value, list=presetsForScene(scene);const stateful=scene==='standalone'||scene==='dashboard';if(stateful&&!list.some(p=>p[0]===compPreset))compPreset=list[0][0];const el=$('comp-presets');el.replaceChildren();for(const [id,lbl] of list){const b=document.createElement('button');b.type='button';b.textContent=lbl;b.classList.toggle('active',stateful&&id===compPreset&&id!=='select'&&id!=='pet');b.onclick=()=>{if(stateful&&id!=='select'&&id!=='pet')compPreset=id;renderPresets();if(compLua){compLua.call('SET_MOOD',[id]);compLua.tick()}};el.append(b)}}
 const COMP_STARTER=`-- Name: My Companion
 -- Hybrid rig skin powered by firmware hub.rig + hub.draw.
 local D,R=hub.draw,hub.rig
@@ -673,8 +667,8 @@ async function fetchLiveMatchRaw(){try{
     const r2=await fetch(`https://api.openligadb.de/getmatchdata/bl1/${d1[0].leagueSeason}/${d1[0].group.groupOrderID}`);
     if(r2.ok)raw=await r2.text()}}catch{}
   liveMatchCache=raw;return liveMatchCache}catch{return liveMatchCache}}
-async function fetchLiveTransitRaw(filter){const types=filter==='bus'?'BUS':filter==='sbahn'?'SBAHN':'BUS,SBAHN';try{
-  const r=await fetch(`https://www.mvg.de/api/bgw-pt/v3/departures?globalId=${encodeURIComponent(hubCfg.stop_id||'de:09162:8')}&limit=10&transportTypes=${types}`);
+async function fetchLiveTransitRaw(){try{
+  const r=await fetch(`https://www.mvg.de/api/bgw-pt/v3/departures?globalId=${encodeURIComponent(hubCfg.stop_id||'de:09162:8')}&limit=10&transportTypes=BUS,SBAHN`);
   return r.ok?await r.text():null}catch{return null}}
 
 async function startPreview(overrideSrc){const id=++compLoadId;stopPreview();renderPresets();const name=$('comp-id').value.trim()||compState.active;
@@ -698,14 +692,15 @@ async function startPreview(overrideSrc){const id=++compLoadId;stopPreview();ren
       for(const mod of [...needed,'dashboard','ai'])vm.call('REG_CARD',[mod,cardCache.get(mod)]);
       vm.call('SET_CFG',[Number($('prof-focus').value)||25,Number($('prof-hydr').value)||45,$('prof-stop').value.trim()||hubCfg.stop_name||'DONNERSBERGERBR.',hubCfg.stop_id||'de:09162:8',$('prof-city').value.trim()||'Munich',$('prof-tz').value||'CET',Number($('prof-team').value)||87,needed.join(','),scene==='dashboard'?20:0]);
       vm.call('CLEAR_FEEDS',[]);
-      if(needed.includes('desk')){const lw=await fetchLiveWeatherRaw();if(id!==compLoadId)return;if(lw){vm.call('SET_FEED',['open-meteo.com',lw]);warmed=Math.max(warmed,2)}}
-      if(needed.includes('matchday')){const lm=await fetchLiveMatchRaw();if(id!==compLoadId)return;if(lm){vm.call('SET_FEED',['openligadb.de',lm]);warmed=Math.max(warmed,4)}}
-      if(needed.includes('transit')){const lt=await fetchLiveTransitRaw(scene==='transit'?compPreset:'all');if(id!==compLoadId)return;if(lt){vm.call('SET_FEED',['mvg.de',lt]);warmed=Math.max(warmed,2)}}
+      if(needed.includes('desk')){const lw=await fetchLiveWeatherRaw();if(id!==compLoadId)return;if(lw){vm.call('SET_FEED',['open-meteo.com',lw]);warmed+=2}}
+      if(needed.includes('matchday')){const lm=await fetchLiveMatchRaw();if(id!==compLoadId)return;if(lm){vm.call('SET_FEED',['openligadb.de',lm]);warmed+=2}}
+      if(needed.includes('transit')){const lt=await fetchLiveTransitRaw();if(id!==compLoadId)return;if(lt){vm.call('SET_FEED',['mvg.de',lt]);warmed+=2}}
       bootSrc=scene==='dashboard'?'return hub.module.load("dashboard").app()':cardCache.get(scene);
     }
     vm.call('BOOT',[bootSrc]);
     const e=vm.err();if(e){$('comp-preview-status').textContent='Lua error: '+e;return}
-    vm.call('SET_MOOD',[compState.calm?'calm':compPreset]);
+    if(scene==='standalone')vm.call('SET_MOOD',[compState.calm?'calm':compPreset]);
+    else if(scene==='dashboard'&&compPreset&&compPreset!=='select'&&compPreset!=='pet')vm.call('SET_MOOD',[compPreset]);
     for(let k=0;k<warmed;k++)vm.tick();
     vm.tick();
     if(!vm.err()){$('comp-preview-status').textContent=`Previewing ${fmtPet(name)} · 400×272 e-paper`;

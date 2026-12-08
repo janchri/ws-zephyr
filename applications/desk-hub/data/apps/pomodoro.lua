@@ -24,14 +24,6 @@ return {
   hold_auto = function() return running end,
   urgent = function() return not is_focus end,
 
-  set_sim = function(m)
-    if m == "break" then
-      is_focus, running, remain = false, true, BREAK_SEC
-    elseif m == "focus" then
-      is_focus, running, remain = true, true, FOCUS_SEC
-    end
-  end,
-
   tick = function(ctx)
     if ctx.ticks % 10 ~= 0 or not running then return end
     if remain > 0 then
