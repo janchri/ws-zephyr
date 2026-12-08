@@ -194,21 +194,26 @@ return {
     elseif phase ~= "next" then
       mood = w == 1 and "cheer" or w == -1 and "sad" or (phase == "finished" and "calm" or "worried")
       if phase == "finished" then
-        cap = (w == 1 and "Win " or w == -1 and "Lost " or "Draw ") .. sc
+        local fsc = (f0 and opp) and (f0 .. ":" .. opp) or sc
+        cap = (w == 1 and (fname .. " won ") or w == -1 and (fname .. " lost ") or "Draw ") .. fsc
       else
         cap = w == 1 and (fname .. " " .. f0 .. ":" .. opp)
           or w == -1 and ("Down " .. f0 .. ":" .. opp)
           or ("Tied " .. sc)
       end
     end
+    local outcome = phase == "next" and "upcoming"
+      or w == 1 and (phase == "finished" and "WON" or "LEADING")
+      or w == -1 and (phase == "finished" and "LOST" or "TRAILING")
+      or "TIED"
     return {
-      tag = "m:" .. v.t1 .. ":" .. tostring(goal_timer > 0 and goal_dir or w or phase),
+      tag = "m:" .. fname .. ":" .. tostring(goal_timer > 0 and goal_dir or w or phase),
       mood = mood,
       caption = cap,
       focus_x = focus_x,
       look_x = look_x,
       ambient = amb,
-      ext = want_ai and (fname .. " " .. score_line(v) .. " " .. sub) or nil,
+      ext = want_ai and ("fav=" .. fname .. " " .. outcome .. " (" .. score_line(v) .. " " .. sub .. ")") or nil,
     }
   end,
 
