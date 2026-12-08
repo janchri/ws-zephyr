@@ -20,7 +20,7 @@ struct hub_config {
 	char stop_name[24];
 	int team_id;
 	char tz[12];
-	char cards[96];
+	char cards[192];
 	int focus_min;
 	int break_min;
 	int hydrate_min;
