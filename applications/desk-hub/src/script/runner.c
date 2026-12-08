@@ -19,7 +19,6 @@
 #include "script_util.h"
 #include <zephyr/fs/fs.h>
 #ifdef CONFIG_HTTP_CLIENT
-#include "companion_ai.h"
 #include "http_service.h"
 #endif
 #include <zephyr/sys/atomic.h>
@@ -310,6 +309,50 @@ static void register_module_service(lua_State *L)
 	lua_setfield(L, -2, "module");
 }
 
+static int memory_read_lua(lua_State *L)
+{
+	const char *name = luaL_checkstring(L, 1);
+	char buf[COMPANION_MEMORY_MAX + 1];
+	if (avatar_store_memory_read(name, buf, sizeof(buf)) != 0) {
+		lua_pushnil(L);
+	} else {
+		lua_pushstring(L, buf);
+	}
+	return 1;
+}
+
+static int memory_read_life_lua(lua_State *L)
+{
+	char buf[COMPANION_LIFE_MAX + 1];
+	if (avatar_store_life_read(buf, sizeof(buf)) != 0) {
+		lua_pushnil(L);
+	} else {
+		lua_pushstring(L, buf);
+	}
+	return 1;
+}
+
+static int memory_write_life_lua(lua_State *L)
+{
+	size_t len = 0;
+	const char *text = luaL_checklstring(L, 1, &len);
+	lua_pushboolean(L, avatar_store_life_write(text, len) == 0);
+	return 1;
+}
+
+static void register_memory_service(lua_State *L)
+{
+	lua_newtable(L);
+	static const luaL_Reg funcs[] = {
+		{"read", memory_read_lua},
+		{"read_life", memory_read_life_lua},
+		{"write_life", memory_write_life_lua},
+		{NULL, NULL},
+	};
+	luaL_setfuncs(L, funcs, 0);
+	lua_setfield(L, -2, "memory");
+}
+
 static int config_source(lua_State *L)
 {
 	struct hub_config c;
@@ -330,6 +373,7 @@ static int config_source(lua_State *L)
 	lua_pushboolean(L, c.auto_home);
 	lua_setfield(L, -2, "auto_home");
 	text(L, "ai_provider", c.ai_provider);
+	text(L, "ai_model", c.ai_model);
 	lua_pushboolean(L, hub_config_ai_ready(&c));
 	lua_setfield(L, -2, "ai_enabled");
 	return 1;
@@ -371,10 +415,10 @@ static void open_app_environment(lua_State *L)
 	luaL_setfuncs(L, functions, 0);
 	register_avatar_service(L);
 	register_module_service(L);
+	register_memory_service(L);
 	script_util_register(L);
 #ifdef CONFIG_HTTP_CLIENT
 	script_http_register(L);
-	companion_ai_register_lua(L);
 #endif
 	companion_rig_register_lua(L);
 	integer(L, "width", app_ui_width());

@@ -62,8 +62,7 @@ target_sources_ifdef(CONFIG_DESK_HUB_SETTINGS app PRIVATE
 target_sources_ifdef(CONFIG_DESK_HUB_FIRMWARE_UPDATE app PRIVATE src/web/firmware.c)
 target_sources_ifdef(CONFIG_INPUT_SHELL app PRIVATE src/core/shell.c)
 
-target_sources_ifdef(CONFIG_HTTP_CLIENT app PRIVATE src/core/http_client.c src/script/http_service.c
-  src/script/companion_memory.c src/script/companion_story.c src/script/companion_ai.c)
+target_sources_ifdef(CONFIG_HTTP_CLIENT app PRIVATE src/core/http_client.c src/script/http_service.c)
 target_sources_ifdef(CONFIG_HTTP_SERVER app PRIVATE src/web/http_server.c)
 
 if(CONFIG_SOC_ESP32S3)

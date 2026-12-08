@@ -396,7 +396,7 @@ hub = {
   time = _TM,
   text = _TX,
   http = _HTTP,
-  ai = {enabled = function() return false end, poll = function() return nil end, request = function() return false end, event = function() end},
+  memory = {read = function(n) return "# " .. tostring(n) end, read_life = function() return nil end, write_life = function() return true end},
   buttons = function() return {left = false, right = false} end,
   clock = function() return CLK end,
   config = function()

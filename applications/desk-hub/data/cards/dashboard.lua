@@ -10,7 +10,8 @@ function dashboard.app(opts)
   local M, H = math, hub
   local sin, fl, mx, mn = M.sin, M.floor, M.max, M.min
   local fmt = string.format
-  local D, RG, AI = H.draw, H.rig, H.ai or {}
+  local D, RG = H.draw, H.rig
+  local AI = H.module and H.module.load("ai") or {}
   local CFG = (H.config and H.config()) or {}
   local DEV = (H.device and H.device()) or {}
 
