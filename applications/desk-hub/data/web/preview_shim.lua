@@ -6,7 +6,7 @@ local CFG = {
   city = "Munich", lat = "48.137", lon = "11.575", tz = "CET",
   stop_id = "de:09162:8", stop_name = "DONNERSBERGERBR.", team_id = "87",
   focus_min = 25, break_min = 5, hydrate_min = 45, auto_rotate = 20,
-  cards = "desk,transit,matchday,pomodoro,hydration",
+  cards = "desk,transit,bundesliga,pomodoro,hydration",
 }
 local SRC, NAMES, ACT = {}, {}, nil
 local CARDS = {}
@@ -350,7 +350,7 @@ function SET_CFG(focus, hydr, stop_name, stop_id, city, tz, team_id, cards, auto
   CFG.city = city or "Munich"
   CFG.tz = tz or "CET"
   CFG.team_id = tostring(team_id or 87)
-  CFG.cards = cards or "desk,transit,matchday,pomodoro,hydration"
+  CFG.cards = cards or "desk,transit,bundesliga,pomodoro,hydration"
   CFG.auto_rotate = auto_rot or 20
 end
 function CLEAR_FEEDS() FEEDS = {}; HTTP_Q = {} end

@@ -45,8 +45,8 @@ local function score_line(m)
 end
 
 return {
-  id = "match",
-  app_name = "matchday",
+  id = "bundesliga",
+  app_name = "bundesliga",
   no_props = true,
   needs_net = true,
   pill = function() return "BL1" end,
