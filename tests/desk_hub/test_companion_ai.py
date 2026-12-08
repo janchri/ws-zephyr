@@ -183,8 +183,10 @@ hub.http.get = function(url)
   inflight = {id = seq, left = 4, status = 200, body = body}
   return seq
 end
-hub.http.post_ai = function()
+local last_ai_body = ""
+hub.http.post_ai = function(body)
   if inflight then return nil, "an HTTP request is already running" end
+  last_ai_body = body
   seq = seq + 1
   inflight = {id = seq, left = 6, status = 200, body = ai_json}
   return seq
@@ -199,18 +201,26 @@ hub.http.poll = function(id)
 end
 
 local app = hub.module.load("dashboard").app({cards = "transit,matchday"})
-local transit_txt, match_txt = "", ""
+local transit_txt, match_cap, match_txt = "", "", ""
 for i = 1, 50 do
   local w = app.render("tick")
   if i == 25 then
     for _, x in ipairs(w) do if x.text then transit_txt = transit_txt .. " " .. x.text end end
     app.render("right")
+  elseif i == 26 then
+    for _, x in ipairs(w) do if x.text then match_cap = match_cap .. " " .. x.text end end
   elseif i == 50 then
     for _, x in ipairs(w) do if x.text then match_txt = match_txt .. " " .. x.text end end
   end
 end
 assert(transit_txt:find("S8", 1, true), "transit missing S8: " .. transit_txt)
 assert(match_txt:find("Leverkusen 3:1 Gladbach", 1, true), "matchday missing score: " .. match_txt)
+assert(match_cap:find("Gladbach lost 1:3", 1, true), "matchday caption wrong: " .. match_cap)
+assert(last_ai_body:find("tag=m:Gladbach:-1", 1, true), "bad ai tag: " .. last_ai_body)
+assert(
+  last_ai_body:find("fav=Gladbach LOST (Leverkusen 3:1 Gladbach FINAL)", 1, true),
+  "bad ai ext: " .. last_ai_body
+)
 print("dashboard http arbitration ok")
 '''
         res = subprocess.run(
