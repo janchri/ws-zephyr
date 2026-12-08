@@ -397,6 +397,96 @@ print("multi-beat 1-min ai ok")
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn('multi-beat 1-min ai ok', res.stdout)
 
+    def test_ai_director_drives_cards_and_beats_together(self):
+        script = r'''
+local root = arg[1]
+local function read(p) local f = assert(io.open(p)); local s = f:read("a"); f:close(); return s end
+assert(load(read(root .. "/web/preview_shim.lua"), "shim"))()
+SET_RIG(read(root .. "/lib/rig.lua"))
+for _, m in ipairs({"ai", "dashboard"}) do
+  REG_CARD(m, read(root .. "/lib/" .. m .. ".lua"))
+end
+for _, a in ipairs({"desk", "transit", "hydration"}) do
+  REG_CARD(a, read(root .. "/apps/" .. a .. ".lua"))
+end
+REG("mochi", read(root .. "/avatars/mochi.lua"))
+SET_ACT("mochi")
+SET_CLK(2026, 12, 8, 14, 0, 0, "14:00:00", "2026-12-08")
+SET_CFG(25, 45, "STOP", "id", "Munich", "CET", 87, "desk,transit,hydration", 20)
+hub.config = function()
+  return {
+    city = "Munich", tz = "CET", stop_id = "id", stop_name = "STOP",
+    cards = "desk,transit,hydration", auto_rotate = 20,
+    ai_enabled = true, ai_provider = "groq", ai_model = "openai/gpt-oss-120b",
+  }
+end
+local ai_calls, seq, inflight, last_body = 0, 0, nil, ""
+local plan = {
+  {"desk", "idle", "prowl", "hover_swoop", "Desk beat 1"},
+  {"desk", "idle", "loaf", "bask_calm", "Desk beat 2"},
+  {"transit", "hurry", "zoomies", "dash_panic", "Catch the S8!"},
+  {"transit", "hurry", "prowl", "hover_swoop", "Move it now!"},
+  {"hydration", "calm", "loaf", "bask_calm", "Drink water!"},
+  {"desk", "idle", "tail", "show_off", "Back at desk"},
+}
+local items = {}
+for i, p in ipairs(plan) do
+  items[i] = string.format(
+    '{\\"card\\":\\"%s\\",\\"mood\\":\\"%s\\",\\"act\\":\\"%s\\",'
+    .. '\\"choreo\\":\\"%s\\",\\"caption\\":\\"%s\\"}',
+    p[1], p[2], p[3], p[4], p[5])
+end
+local director_json = '{"choices":[{"message":{"content":"{\\"beats\\":['
+  .. table.concat(items, ",") .. ']}"}}]}'
+hub.http.get = function()
+  seq = seq + 1
+  inflight = {id = seq, body = "{}"}
+  return seq
+end
+hub.http.post_ai = function(body)
+  last_body = body
+  ai_calls = ai_calls + 1
+  seq = seq + 1
+  inflight = {id = seq, body = director_json}
+  return seq
+end
+hub.http.poll = function(id)
+  if inflight and inflight.id == id then
+    local r = {status = 200, body = inflight.body}
+    inflight = nil
+    return r
+  end
+end
+
+local app = hub.module.load("dashboard").app()
+local saw_desk, saw_transit, saw_sip = false, false, false
+for i = 1, 500 do
+  local w = app.render("tick")
+  local txt = {}
+  for _, x in ipairs(w) do if x.text then txt[#txt + 1] = x.text end end
+  local s = table.concat(txt, " ")
+  if s:find("DESK", 1, true) and s:find("Desk beat 1", 1, true) then saw_desk = true end
+  if s:find("ALL", 1, true) and s:find("Catch the S8!", 1, true) then saw_transit = true end
+  if s:find("SIP", 1, true) and s:find("Drink water!", 1, true) then saw_sip = true end
+end
+assert(ai_calls == 1, "expected 1 director call, got " .. ai_calls)
+assert(last_body:find("cards=desk|transit|hydration", 1, true), "missing cards list: " .. last_body)
+assert(last_body:find("hub=[", 1, true), "missing hub snapshot: " .. last_body)
+assert(saw_desk and saw_transit and saw_sip,
+  string.format("aligned cards missing: desk=%s transit=%s sip=%s",
+    tostring(saw_desk), tostring(saw_transit), tostring(saw_sip)))
+print("ai director ok")
+'''
+        res = subprocess.run(
+            [LUA, '-', str(ROOT / 'applications/desk-hub/data')],
+            input=script,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('ai director ok', res.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

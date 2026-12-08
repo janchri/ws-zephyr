@@ -137,15 +137,48 @@ function dashboard.app(opts)
     end
     local detail = nil
     if want_ai then
-      detail = fmt("app=%s;tag=%s;cue=%s;%s", card.app_name or card.id, tag, CUE_MAP[mood] or mood, st.ext or "")
+      local cur_name = card._name or card.app_name or card.id
+      detail = fmt("app=%s;tag=%s;cue=%s;%s", cur_name, tag, CUE_MAP[mood] or mood, st.ext or "")
+      local locked = hold_ticks > 0 or (card.hold_auto and card.hold_auto())
+      if not locked and #cards > 1 then
+        local names, parts = {}, {}
+        for i, c in ipairs(cards) do
+          if c.state and (i == page_idx or not c.want_auto or c.want_auto()) then
+            local cst = (i == page_idx) and st or c.state(true, make_ctx(i))
+            local cn = c._name or c.app_name or c.id
+            local cm = cst.mood or "idle"
+            names[#names + 1] = cn
+            parts[#parts + 1] = fmt("%s(%s):%s", cn, CUE_MAP[cm] or cm, cst.ext or "")
+          end
+        end
+        if #names > 1 then
+          detail = detail .. ";cards=" .. table.concat(names, "|") .. ";hub=[" .. table.concat(parts, " | ") .. "]"
+        end
+      end
     end
     return tag, mood, cap, detail, st.focus_x, st.avoid_x, st.look_x or 92, st.ambient == true
   end
 
-  local function play_beat(mood, cap, choreo, focus_x, clip)
+  local function find_card(name)
+    if not name then return nil end
+    for i, c in ipairs(cards) do
+      if c._name == name or c.app_name == name or c.id == name then return i end
+    end
+  end
+
+  local function play_beat(bt)
+    local cur = cards[page_idx]
+    local locked = hold_ticks > 0 or (cur and cur.hold_auto and cur.hold_auto())
+    if not solo and not locked and bt.card then
+      local idx = find_card(bt.card)
+      if idx and idx ~= page_idx then
+        page_idx, page_ticks = idx, 0
+      end
+    end
+    local mood, cap, choreo, focus_x = bt.act or bt.mood, bt.caption, bt.choreo, bt.focus_x
     if pet.set_mood then pet.set_mood(mood, cap) end
-    if clip and clip.kf and #clip.kf >= 2 and RG and RG.play_clip then
-      RG.play_clip(clip)
+    if bt.kf and #bt.kf >= 2 and RG and RG.play_clip then
+      RG.play_clip(bt)
     elseif choreo and not ACT_OWN_POSE[mood] and RG and RG.play_choreo then
       RG.play_choreo(choreo, focus_x or 50, cap)
     end
@@ -157,7 +190,7 @@ function dashboard.app(opts)
       pet.set_mood(calm and "calm" or "lively")
       return
     end
-    if not ai_beats or card_urgent(cards[page_idx]) then
+    if not ai_beats or pet_timer > 0 then
       local _, mood, cap = eval_state(false)
       pet.set_mood(mood, cap)
     end
@@ -193,31 +226,30 @@ function dashboard.app(opts)
     reset_ai()
   end
 
-  local function step_ai(tag, detail)
+  local function step_ai(cur_app, detail, http_busy)
     if not (AI.enabled and AI.enabled() and ticks >= 20) then return end
     local b = AI.poll()
     if b == "rate_limit" then
       ai_cool = AI_INTERVAL * 2
       if H.log then H.log("ai rate limited (429), backing off 120s") end
     elseif type(b) == "table" and b.caption then
-      if not tag or not b.tag or b.tag == tag then
+      if solo or b.multi or not b.app or b.app == cur_app then
         local list = (type(b.beats) == "table" and #b.beats >= 1) and b.beats or {b}
         ai_beats, ai_idx = list, 1
         ai_beat_dur = #list <= 4 and mx(52, mn(80, fl(AI_INTERVAL / #list))) or 36
         ai_t = ai_beat_dur
         if H.log then
-          H.log(fmt("ai queued %d beats (tag=%s):", #list, tostring(b.tag or "solo")))
+          H.log(fmt("ai queued %d beats (%s):", #list, b.multi and "director" or tostring(b.tag or "solo")))
           for i, bt in ipairs(list) do
-            H.log(fmt("  beat %d/%d: mood=%s act=%s choreo=%s x=%s cap=%q%s",
-              i, #list, tostring(bt.mood), tostring(bt.act or "-"),
+            H.log(fmt("  beat %d/%d: card=%s mood=%s act=%s choreo=%s x=%s cap=%q%s",
+              i, #list, tostring(bt.card or "-"), tostring(bt.mood), tostring(bt.act or "-"),
               tostring(bt.choreo or "-"), tostring(bt.focus_x or "-"),
               tostring(bt.caption or ""), bt.kf and (" kf=" .. #bt.kf) or ""))
           end
         end
-        local b1 = list[1]
-        play_beat(b1.act or b1.mood, b1.caption, b1.choreo, b1.focus_x, b1)
+        play_beat(list[1])
       end
-    elseif not http_req and not retry_url and ai_cool <= 0 and detail and AI.request(detail) then
+    elseif not http_req and not retry_url and not http_busy and ai_cool <= 0 and detail and AI.request(detail) then
       ai_cool = AI_INTERVAL
     end
   end
@@ -226,13 +258,14 @@ function dashboard.app(opts)
     local tag, _, _, detail, focus_x, avoid_x, look_x, ambient = eval_state(want_ai)
     if tag ~= last_tag then last_tag = tag end
 
+    local http_busy = false
     local http = ONLINE and ticks >= HTTP_WAIT and H.http
     if http and http.get then
       if http_req then
         local r = http.poll(http_req)
         if r then
           local target_idx = http_card
-          http_req, http_card = nil, nil
+          http_req, http_card, http_busy = nil, nil, true
           if r.status == 200 and r.body and target_idx and cards[target_idx] then
             local decoded = http.json_decode(r.body, true)
             if type(decoded) == "table" and cards[target_idx].on_http then
@@ -264,7 +297,8 @@ function dashboard.app(opts)
       end
     end
 
-    step_ai(tag, detail)
+    local cur = cards[page_idx]
+    step_ai(cur and (cur._name or cur.app_name or cur.id), detail, http_busy)
 
     return focus_x, avoid_x, look_x, ambient
   end
@@ -304,7 +338,7 @@ function dashboard.app(opts)
       local nxt = ai_beats[ai_idx]
       if nxt then
         ai_t = ai_beat_dur
-        play_beat(nxt.act or nxt.mood, nxt.caption, nxt.choreo, nxt.focus_x, nxt)
+        play_beat(nxt)
       else
         reset_ai()
       end
@@ -371,7 +405,7 @@ function dashboard.app(opts)
       end
 
       local hold_auto = card.hold_auto and card.hold_auto()
-      if ROTATE_TICKS > 0 and hold_ticks == 0 and not hold_auto and page_ticks >= ROTATE_TICKS then
+      if ROTATE_TICKS > 0 and hold_ticks == 0 and not hold_auto and not ai_beats and page_ticks >= ROTATE_TICKS then
         switch_page(1, false)
       end
 
