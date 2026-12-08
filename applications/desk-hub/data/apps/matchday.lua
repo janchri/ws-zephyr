@@ -1,3 +1,4 @@
+-- Name: Bundesliga
 -- Living Home card: Bundesliga Matchday (OpenLigaDB)
 local M = math
 local sin, abs, pi, fl, mx, mn = M.sin, M.abs, M.pi, M.floor, M.max, M.min

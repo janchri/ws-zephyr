@@ -47,8 +47,8 @@ if(CONFIG_BOARD_NATIVE_SIM)
   target_sources(native_simulator INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src/platform/native_disk_host.c)
   target_compile_definitions(app PRIVATE
     DESK_HUB_WEBSITE_PATH="${CMAKE_CURRENT_BINARY_DIR}/generated/index.html"
-    DESK_HUB_TEMPLATES_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/templates"
-    DESK_HUB_CARDS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/cards"
+    DESK_HUB_APPS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/apps"
+    DESK_HUB_LIB_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/lib"
     DESK_HUB_AVATARS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/avatars"
     DESK_HUB_MEMORIES_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/memories")
   target_compile_definitions(app PRIVATE DESK_HUB_WEB_PORT=8080 DESK_HUB_WEB_HOST=\"127.0.0.1\")

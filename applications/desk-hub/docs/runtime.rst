@@ -36,8 +36,9 @@ separate partitions of ``flash.bin`` and seeds assets on its first start.
 Old NVS app slots are copied once to empty LittleFS slots and left in NVS.
 The board accepts up to four HTTP clients and one firmware upload at a time.
 
-``data/index.html`` and ``data/templates`` are packaged into a separate flash
-image by ``tools/prepare_storage.py``. Provisioning that image replaces all
+``data/index.html``, ``data/apps``, ``data/lib``, ``data/avatars`` and
+``data/memories`` are packaged into a separate flash image by
+``tools/prepare_storage.py``. Provisioning that image replaces all
 files in the storage partition, including saved apps.
 Lua 5.5.1 comes from the ``janchri/lua`` fork of the upstream ``lua/lua``
 repository, pinned in ``west.yml``. Its ``zephyr/`` directory provides module
@@ -57,8 +58,10 @@ Wi-Fi APIs are available on the board only; writes require ``X-Desk-Hub: 1``:
 The API uses plain Lua source rather than JSON for app bodies:
 
 * ``GET /api/device``: platform capabilities (Wi-Fi configuration availability).
-* ``GET /api/templates``: list available templates as JSON.
-* ``GET /api/templates/<filename>``: read a template's Lua source.
+* ``GET /api/library``: list built-in apps and cards in ``/data/apps/`` as JSON.
+* ``GET/PUT/DELETE /api/library/<filename>``: read, save, or delete a file in ``/data/apps/``.
+* ``GET /api/lib``: list shared engine modules in ``/data/lib/`` as JSON.
+* ``GET/PUT/DELETE /api/lib/<filename>``: read, save, or delete a file in ``/data/lib/``.
 * ``GET /api/apps``: list all slots as JSON.
 * ``GET /api/apps/<0..7>``: get source, or 404 for an empty slot.
 * ``PUT /api/apps/<0..7>``: save source. ``DELETE`` removes it.

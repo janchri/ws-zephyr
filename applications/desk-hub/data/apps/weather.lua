@@ -1,3 +1,4 @@
+-- Name: Weather
 -- Living Home card: Weather (Open-Meteo)
 local M = math
 local sin, cos, pi, fl = M.sin, M.cos, M.pi, M.floor

@@ -1,3 +1,4 @@
+-- Name: Pomodoro
 -- Living Home card: Pomodoro Focus Timer
 local M = math
 local fl, mx = M.floor, M.max

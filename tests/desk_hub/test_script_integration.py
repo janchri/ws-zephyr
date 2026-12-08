@@ -98,7 +98,7 @@ class ScriptIntegrationTests(unittest.TestCase):
         self.fail(f'Expected {fragment!r}, received {error!r}')
 
     def test_examples_run_and_faults_recover(self):
-        examples = ROOT / 'applications/desk-hub/data/templates'
+        examples = ROOT / 'applications/desk-hub/data/apps'
         # Calendar exercises persistent labels; Conway exercises the native grid/model.
         for name in ['clock', 'calendar', 'conway']:
             with self.subTest(example=name):
@@ -194,7 +194,7 @@ end }
         self.process.wait(timeout=5)
         self.start(ratio=20)
         try:
-            source = (ROOT / 'applications/desk-hub/data/templates/conway.lua').read_text()
+            source = (ROOT / 'applications/desk-hub/data/apps/conway.lua').read_text()
             original = (
                 'return {interval=100,render=function(event) update(event); return view() end}'
             )
@@ -273,12 +273,12 @@ end }
         self.assertEqual(self.request('/api/wifi/scan', 'POST', '')[0], 501)
         self.assertEqual(self.request('/api/wifi/connect', 'POST', 'ssid=Guest')[0], 501)
         self.assertNotIn('-- Name: My Calendar', html)
-        templates = json.loads(self.request('/api/templates')[1])
-        self.assertIn({'name': 'My Calendar', 'file': 'calendar.lua'}, templates)
-        status, source = self.request('/api/templates/calendar.lua')
+        library = json.loads(self.request('/api/library')[1])
+        self.assertIn({'name': 'My Calendar', 'file': 'calendar.lua'}, library)
+        status, source = self.request('/api/library/calendar.lua')
         self.assertEqual(status, 200)
         self.assertTrue(source.startswith('-- Name: My Calendar'))
-        self.assertIn(self.request('/api/templates/../WEB/index.html')[0], (400, 404))
+        self.assertIn(self.request('/api/library/../WEB/index.html')[0], (400, 404))
         self.assertEqual(self.request('/api/apps/6', 'PUT', 'return {}', trusted=False)[0], 403)
         self.assertEqual(self.request('/api/apps/6', 'DELETE', '', trusted=False)[0], 403)
         self.assertEqual(self.request('/api/run/0', 'POST', '', trusted=False)[0], 403)
@@ -337,17 +337,17 @@ end }
         source = '-- Name: Flash Template\nreturn {render=function() return {} end}'
 
         def update(fs):
-            with fs.open('/templates/clock.lua', 'w') as f:
+            with fs.open('/apps/clock.lua', 'w') as f:
                 f.write(source)
             with fs.open('/index.html', 'w') as f:
                 f.write('<html>Flash website marker</html>')
 
         self._edit_storage(update)
         self.start()
-        self.assertEqual(self.request('/api/templates/clock.lua'), (200, source))
+        self.assertEqual(self.request('/api/library/clock.lua'), (200, source))
         self.assertIn(
             {'name': 'Flash Template', 'file': 'clock.lua'},
-            json.loads(self.request('/api/templates')[1]),
+            json.loads(self.request('/api/library')[1]),
         )
         self.assertEqual(self.request('/'), (200, '<html>Flash website marker</html>'))
         self.process.terminate()
@@ -355,8 +355,8 @@ end }
         root = ROOT / 'applications/desk-hub/data'
 
         def restore(fs):
-            with fs.open('/templates/clock.lua', 'w') as f:
-                f.write((root / 'templates/clock.lua').read_text())
+            with fs.open('/apps/clock.lua', 'w') as f:
+                f.write((root / 'apps/clock.lua').read_text())
             with fs.open('/index.html', 'w') as f:
                 f.write((root / 'index.html').read_text())
 
@@ -401,7 +401,8 @@ end }
             flash.write_bytes(data)
             self.start()
             self.assertEqual(self.request('/'), (200, '<html>ESP storage image</html>'))
-            self.assertEqual(self.request('/api/templates/clock.lua')[0], 200)
+            self.assertEqual(self.request('/api/library/clock.lua')[0], 200)
+            self.assertEqual(self.request('/api/lib/dashboard.lua')[0], 200)
         finally:
             if self.process.poll() is None:
                 self.process.terminate()
@@ -458,25 +459,27 @@ end }
         self.wait_error('avatar api ok')
         # Path traversal must be rejected.
         self.launch('''return {render=function()
-            hub.avatar.load("../templates/clock")
+            hub.avatar.load("../apps/clock")
             return {}
         end}''')
         self.wait_error('unavailable')
-        # Composable templates run cleanly against /data/avatars/.
-        for tpl in (
-            'companion_clock.lua',
-            'companion_pomodoro.lua',
-            'companion_weather.lua',
-            'companion_matchday.lua',
-            'companion_transit.lua',
-            'companion_hydration.lua',
-            'companion_dashboard.lua',
+        # Cards run directly in an app slot via runner auto-wrapping with the active companion.
+        for card in (
+            'clock.lua',
+            'pomodoro.lua',
+            'weather.lua',
+            'matchday.lua',
+            'transit.lua',
+            'hydration.lua',
         ):
-            src = (ROOT / 'applications/desk-hub/data/templates' / tpl).read_text()
+            src = (ROOT / 'applications/desk-hub/data/apps' / card).read_text()
             self.launch(src)
             time.sleep(0.15)
-            self.assertEqual(self.request('/api/status'), (200, ''), tpl)
+            self.assertEqual(self.request('/api/status'), (200, ''), card)
             self.assertIsNone(self.process.poll())
+        self.assertEqual(self.request('/api/run/home', 'POST', '')[0], 202)
+        time.sleep(0.15)
+        self.assertEqual(self.request('/api/status'), (200, ''))
 
         # Website /api/avatars & /api/run/companions endpoints.
         status, body = self.request('/api/avatars')
@@ -513,8 +516,8 @@ end }
 
         # Heavy avatar + large JSON decode + 100 full-grid frames must fit in 256 KiB.
         self.assertEqual(self.request('/api/avatars', 'PUT', 'active=brays&calm=0')[0], 200)
-        tpl = ROOT / 'applications/desk-hub/data/templates/companion_matchday.lua'
-        self.assertLessEqual(len(tpl.read_bytes()), 32768)
+        card = ROOT / 'applications/desk-hub/data/apps/matchday.lua'
+        self.assertLessEqual(len(card.read_bytes()), 32768)
         # Drive 100 fast 50 ms frames after a ~9 KB JSON decode to catch GC/heap regressions.
         harness = (
             'local pet = hub.avatar.load("brays")\n'
@@ -543,9 +546,9 @@ end }
         self.wait_error('memory stability ok', timeout=20)
 
     def test_cards_api_and_size_budgets(self):
-        # Every built-in card, template, and avatar must stay within the 32 KiB storage limit.
+        # Every built-in app, lib module, and avatar must stay within the 32 KiB storage limit.
         data_root = ROOT / 'applications/desk-hub/data'
-        for sub in ('cards', 'templates', 'avatars'):
+        for sub in ('apps', 'lib', 'avatars'):
             files = sorted((data_root / sub).glob('*.lua'))
             self.assertGreater(len(files), 0, f'no lua files in {sub}')
             for path in files:
@@ -553,28 +556,43 @@ end }
                     path.stat().st_size, 32768, f'{sub}/{path.name} exceeds 32768 B'
                 )
 
-        # /api/cards listing and individual card retrieval.
-        status, body = self.request('/api/cards')
+        # /api/library listing and individual card/app retrieval.
+        status, body = self.request('/api/library')
         self.assertEqual(status, 200)
-        cards = json.loads(body)
+        lib_files = [x['file'] for x in json.loads(body)]
         for name in ('clock', 'weather', 'transit', 'matchday', 'pomodoro', 'hydration'):
-            self.assertIn(f'{name}.lua', cards)
-            c_status, src = self.request(f'/api/cards/{name}.lua')
+            self.assertIn(f'{name}.lua', lib_files)
+            c_status, src = self.request(f'/api/library/{name}.lua')
             self.assertEqual(c_status, 200)
             self.assertIn('draw =', src)
 
-        # Reject path traversal and unauthenticated writes on /api/cards/.
-        self.assertIn(self.request('/api/cards/..%2Findex.html')[0], (400, 404))
+        # /api/lib listing and retrieval for shared engine modules.
+        status, body = self.request('/api/lib')
+        self.assertEqual(status, 200)
+        engine = json.loads(body)
+        for name in ('ai', 'dashboard', 'rig'):
+            self.assertIn(f'{name}.lua', engine)
+            self.assertEqual(self.request(f'/api/lib/{name}.lua')[0], 200)
+
+        # Reject path traversal and unauthenticated writes, and test PUT/GET/DELETE round-trips.
+        self.assertIn(self.request('/api/library/..%2Findex.html')[0], (400, 404))
+        self.assertIn(self.request('/api/lib/..%2Findex.html')[0], (400, 404))
         self.assertEqual(
-            self.request('/api/cards/custom_card.lua', 'PUT', 'return {}', trusted=False)[0], 403
+            self.request('/api/library/custom_card.lua', 'PUT', 'return {}', trusted=False)[0], 403
         )
-        # Round-trip PUT / GET / DELETE on /api/cards/.
-        card_src = '-- Custom card\nreturn {id="custom", draw=function() end}\n'
-        self.assertEqual(self.request('/api/cards/custom_card.lua', 'PUT', card_src)[0], 200)
-        self.assertEqual(self.request('/api/cards/custom_card.lua'), (200, card_src))
-        self.assertIn('custom_card.lua', json.loads(self.request('/api/cards')[1]))
-        self.assertEqual(self.request('/api/cards/custom_card.lua', 'DELETE', '')[0], 200)
-        self.assertEqual(self.request('/api/cards/custom_card.lua')[0], 404)
+        self.assertEqual(
+            self.request('/api/lib/custom_mod.lua', 'PUT', 'return {}', trusted=False)[0], 403
+        )
+        card_src = '-- Name: Custom\nreturn {id="custom", draw=function() end}\n'
+        self.assertEqual(self.request('/api/library/custom_card.lua', 'PUT', card_src)[0], 200)
+        self.assertEqual(self.request('/api/library/custom_card.lua'), (200, card_src))
+        self.assertEqual(self.request('/api/library/custom_card.lua', 'DELETE', '')[0], 200)
+        self.assertEqual(self.request('/api/library/custom_card.lua')[0], 404)
+        mod_src = '-- Custom lib\nreturn {ok=true}\n'
+        self.assertEqual(self.request('/api/lib/custom_mod.lua', 'PUT', mod_src)[0], 200)
+        self.assertEqual(self.request('/api/lib/custom_mod.lua'), (200, mod_src))
+        self.assertEqual(self.request('/api/lib/custom_mod.lua', 'DELETE', '')[0], 200)
+        self.assertEqual(self.request('/api/lib/custom_mod.lua')[0], 404)
 
         # Built website must have __PREVIEW_SHIM__ injected.
         status, html = self.request('/')
@@ -583,10 +601,10 @@ end }
         self.assertIn('REG_CARD', html)
 
     def test_preview_shim_rig_pose_parity(self):
-        # Firmware and browser preview share the single data/cards/rig.lua module.
-        rig_src = (ROOT / 'applications/desk-hub/data/cards/rig.lua').read_text()
+        # Firmware and browser preview share the single data/lib/rig.lua module.
+        rig_src = (ROOT / 'applications/desk-hub/data/lib/rig.lua').read_text()
         html_src = (ROOT / 'applications/desk-hub/data/index.html').read_text()
-        self.assertIn('/api/cards/rig.lua', html_src)
+        self.assertIn('/api/lib/rig.lua', html_src)
         self.assertIn('SET_RIG', html_src)
         for field in (
             'x',

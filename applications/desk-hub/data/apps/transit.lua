@@ -1,3 +1,4 @@
+-- Name: Transit
 -- Living Home card: Munich Transit (MVG)
 local M = math
 local sin, fl, mx, mn = M.sin, M.floor, M.max, M.min

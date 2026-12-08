@@ -47,7 +47,9 @@ function dashboard.app(opts)
   end
 
   local cards = {}
-  if not solo then
+  if opts.card then
+    cards = {opts.card}
+  elseif not solo then
     for tok in (opts.cards or CFG.cards or ""):gmatch("[^,%s]+") do
       local mod = CARD_FILES[tok:sub(1, 1)]
       if mod then

@@ -351,6 +351,11 @@ function BOOT(s)
   if not ch then ERR = tostring(e); return end
   local ok, a = pcall(ch)
   if not ok then ERR = tostring(a); return end
+  if type(a) == "table" and not a.render and type(a.draw) == "function" then
+    local wok, wrapped = pcall(function() return hub.module.load("dashboard").app({card = a}) end)
+    if not wok then ERR = tostring(wrapped); return end
+    a = wrapped
+  end
   APP = a
 end
 function SET_MOOD(m)
