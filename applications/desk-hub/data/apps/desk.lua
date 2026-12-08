@@ -143,20 +143,20 @@ return {
       draw_lamp(G, false, tk)
     end
 
-    ctx.add_text(now.hhmm, 10, 4, 4)
+    ctx.add_text(now.hhmm, 10, 0, 4)
+    ctx.add_text(now.date, 10, 39, 1, 138)
     if w then
-      ctx.add_text(w.t .. "C " .. w.l, 148, 8, 3, 186)
-      ctx.add_text(now.date .. " - " .. CITY, 148, 34, 1, 240)
-      ctx.add_rect(10, 52, 380, 1)
+      ctx.add_text(w.t .. "C " .. w.l, 152, 6, 3, 182)
+      ctx.add_text(CITY, 152, 39, 1, 182)
+      ctx.add_rect(10, 55, 380, 1)
       for j, col in ipairs(w.fc or {}) do
         local x = 10 + (j - 1) * 130
-        if j > 1 then ctx.add_rect(x - 6, 56, 1, 31) end
-        ctx.add_text(col[1], x, 55)
-        ctx.add_text(col[2], x, 71, 2)
+        if j > 1 then ctx.add_rect(x - 6, 59, 1, 30) end
+        ctx.add_text(col[1], x, 58)
+        ctx.add_text(col[2], x, 73, 2)
       end
     else
-      ctx.add_text(now.date, 148, 12, 2, 186)
-      ctx.add_text(ctx.online and (CITY .. " ...") or CITY, 148, 34, 1, 240)
+      ctx.add_text(ctx.online and (CITY .. " ...") or CITY, 152, 14, 2, 182)
     end
   end,
 }
