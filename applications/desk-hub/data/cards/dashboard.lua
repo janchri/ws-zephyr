@@ -66,7 +66,7 @@ function dashboard.app(opts)
   local page_idx = 1
   local ticks, page_ticks, hold_ticks, pet_timer = 0, 0, 0, 0
   local ai_cool, ai_beat, ai_step, last_tag = 15, {t = 0}, 0, ""
-  local http_req, http_card = nil, nil
+  local http_req, http_card, retry_url, retry_card = nil, nil, nil, nil
   local widgets = {}
 
   local function rd(n) return fl(n + 0.5) end
@@ -94,7 +94,7 @@ function dashboard.app(opts)
       ai_event = function(kind) if AI.event then AI.event(kind) end end,
       trigger_pet = function() pet_timer = 18; if AI.event then AI.event("pet") end end,
       hold = function(t) hold_ticks = t end,
-      cancel_http = function() http_req, http_card = nil, nil end,
+      cancel_http = function() http_card, retry_url, retry_card = nil, nil, nil end,
       sync = nil, -- bound below
       add_text = add_text,
       add_rect = add_rect,
@@ -185,7 +185,7 @@ function dashboard.app(opts)
         b.t = 46
         ai_beat, ai_step = b, 1
       end
-    elseif ai_cool <= 0 and detail and AI.request(detail) then
+    elseif not http_req and not retry_url and ai_cool <= 0 and detail and AI.request(detail) then
       ai_cool = solo and 320 or 360
     end
   end
@@ -196,8 +196,6 @@ function dashboard.app(opts)
       last_tag = tag
       ai_cool = mn(ai_cool, 12)
     end
-
-    step_ai(tag, detail)
 
     local http = ONLINE and ticks >= HTTP_WAIT and H.http
     if http and http.get then
@@ -213,19 +211,31 @@ function dashboard.app(opts)
             end
           end
         end
-      else
-        for i, card in ipairs(cards) do
-          if card.poll_http then
-            local url = card.poll_http()
-            if url then
-              local id = http.get(url)
-              if id then http_req, http_card = id, i end
-              break
+      elseif not (AI.busy and AI.busy()) then
+        if retry_url then
+          local id = http.get(retry_url)
+          if id then
+            http_req, http_card = id, retry_card
+            retry_url, retry_card = nil, nil
+          end
+        else
+          for step = 0, #cards - 1 do
+            local i = (page_idx - 1 + step) % #cards + 1
+            local card = cards[i]
+            if card.poll_http then
+              local url = card.poll_http()
+              if url then
+                local id = http.get(url)
+                if id then http_req, http_card = id, i else retry_url, retry_card = url, i end
+                break
+              end
             end
           end
         end
       end
     end
+
+    step_ai(tag, detail)
 
     return focus_x, avoid_x, look_x, ambient
   end

@@ -108,8 +108,6 @@ return {
     local first = list[1]
     if url == BASE and first.leagueSeason and first.group and first.group.groupOrderID then
       url = BASE .. "/" .. first.leagueSeason .. "/" .. first.group.groupOrderID
-      age = 600
-      return
     end
     local now_m = TM.now_min()
     local pick = nil

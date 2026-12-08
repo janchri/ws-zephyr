@@ -358,6 +358,7 @@ end
 
 return {
   enabled = enabled,
+  busy = function() return pending ~= nil end,
   request = request,
   poll = poll,
   event = record_event,

@@ -143,6 +143,86 @@ print("rig ok")
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn('rig ok', res.stdout)
 
+    def test_dashboard_http_never_dropped_during_ai_post(self):
+        script = r'''
+local root = arg[1]
+local function read(p) local f = assert(io.open(p)); local s = f:read("a"); f:close(); return s end
+assert(load(read(root .. "/web/preview_shim.lua"), "shim"))()
+SET_RIG(read(root .. "/cards/rig.lua"))
+for _, c in ipairs({"ai", "dashboard", "transit", "matchday"}) do
+  REG_CARD(c, read(root .. "/cards/" .. c .. ".lua"))
+end
+REG("mochi", read(root .. "/avatars/mochi.lua"))
+SET_ACT("mochi")
+SET_CLK(2026, 12, 8, 14, 0, 0, "14:00:00", "2026-12-08")
+SET_CFG(25, 45, "DONNERSBERGERBR.", "de:09162:8", "Munich", "CET", 87, "transit,matchday", 0)
+hub.config = function()
+  return {
+    city = "Munich", tz = "CET", stop_id = "de:09162:8", stop_name = "DONNERSBERGERBR.",
+    team_id = 87, cards = "transit,matchday", auto_rotate = 0,
+    ai_enabled = true, ai_provider = "groq", ai_model = "openai/gpt-oss-120b",
+  }
+end
+-- Single-slot HTTP worker like firmware http_service.c (takes 4 ticks per request)
+local inflight = nil
+local seq = 0
+local mvg_json = '[{"plannedDepartureTime":1796739000000,"realtime":true,'
+  .. '"realtimeDepartureTime":1796739000000,"transportType":"SBAHN","label":"S8",'
+  .. '"destination":"Flughafen","cancelled":false,"delayInMinutes":0}]'
+local bl1_json = '[{"leagueSeason":2026,"group":{"groupOrderID":12},'
+  .. '"matchDateTimeUTC":"2026-12-05T14:30:00Z","matchIsFinished":true,'
+  .. '"team1":{"teamId":6,"shortName":"Leverkusen"},'
+  .. '"team2":{"teamId":87,"shortName":"Gladbach"},'
+  .. '"matchResults":[{"resultOrderID":2,"pointsTeam1":3,"pointsTeam2":1}],"goals":[]}]'
+local ai_json = '{"choices":[{"message":{"content":'
+  .. '"{\\"mood\\":\\"idle\\",\\"caption\\":\\"Hi!\\"}"}}]}'
+hub.http.get = function(url)
+  if inflight then return nil, "an HTTP request is already running" end
+  seq = seq + 1
+  local body = url:find("mvg.de", 1, true) and mvg_json or bl1_json
+  inflight = {id = seq, left = 4, status = 200, body = body}
+  return seq
+end
+hub.http.post_ai = function()
+  if inflight then return nil, "an HTTP request is already running" end
+  seq = seq + 1
+  inflight = {id = seq, left = 6, status = 200, body = ai_json}
+  return seq
+end
+hub.http.poll = function(id)
+  if not inflight or inflight.id ~= id then return nil end
+  inflight.left = inflight.left - 1
+  if inflight.left > 0 then return nil end
+  local r = {status = inflight.status, body = inflight.body}
+  inflight = nil
+  return r
+end
+
+local app = hub.module.load("dashboard").app({cards = "transit,matchday"})
+local transit_txt, match_txt = "", ""
+for i = 1, 50 do
+  local w = app.render("tick")
+  if i == 25 then
+    for _, x in ipairs(w) do if x.text then transit_txt = transit_txt .. " " .. x.text end end
+    app.render("right")
+  elseif i == 50 then
+    for _, x in ipairs(w) do if x.text then match_txt = match_txt .. " " .. x.text end end
+  end
+end
+assert(transit_txt:find("S8", 1, true), "transit missing S8: " .. transit_txt)
+assert(match_txt:find("Leverkusen 3:1 Gladbach", 1, true), "matchday missing score: " .. match_txt)
+print("dashboard http arbitration ok")
+'''
+        res = subprocess.run(
+            [LUA, '-', str(ROOT / 'applications/desk-hub/data')],
+            input=script,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('dashboard http arbitration ok', res.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()
