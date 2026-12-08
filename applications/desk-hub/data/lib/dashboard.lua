@@ -18,6 +18,7 @@ function dashboard.app(opts)
   local HTTP_WAIT = DEV.preview and 1 or 8
   local SETUP_HINT = DEV.setup_hint or "Check Wi-Fi"
   local ROTATE_TICKS = (tonumber(CFG.auto_rotate) or 20) * 10
+  local AI_INTERVAL = 600
   local ROWS = mn(52, (H.height - 114) // 4)
   local GROUND = ROWS - 2
   local solo = opts.solo == true
@@ -78,7 +79,7 @@ function dashboard.app(opts)
   local calm = solo and H.avatar.calm and H.avatar.calm() or false
   local page_idx = 1
   local ticks, page_ticks, hold_ticks, pet_timer = 0, 0, 0, 0
-  local ai_cool, ai_beat, ai_step, last_tag = 15, {t = 0}, 0, ""
+  local ai_cool, ai_beats, ai_idx, ai_t, ai_beat_dur, last_tag = 15, nil, 0, 0, 75, ""
   local http_req, http_card, retry_url, retry_card = nil, nil, nil, nil
   local widgets = {}
 
@@ -155,14 +156,14 @@ function dashboard.app(opts)
       pet.set_mood(calm and "calm" or "lively")
       return
     end
-    if ai_beat.t == 0 or card_urgent(cards[page_idx]) then
+    if ai_t == 0 or card_urgent(cards[page_idx]) then
       local _, mood, cap = eval_state(false)
       pet.set_mood(mood, cap)
     end
   end
 
   local function reset_ai(quick)
-    ai_beat.t, ai_step = 0, 0
+    ai_beats, ai_idx, ai_t = nil, 0, 0
     if quick then ai_cool = mn(ai_cool, 12) end
     sync_mood()
   end
@@ -181,7 +182,7 @@ function dashboard.app(opts)
     end
     page_ticks = 0
     if manual then hold_ticks = 300 end
-    if manual or card_urgent(cards[page_idx]) then reset_ai(true) else sync_mood() end
+    reset_ai(manual or card_urgent(cards[page_idx]))
   end
 
   local function switch_pet(delta)
@@ -197,12 +198,15 @@ function dashboard.app(opts)
     local b = AI.poll()
     if type(b) == "table" and b.caption then
       if not tag or not b.tag or b.tag == tag then
-        play_beat(b.act or b.mood, b.caption, b.choreo, b.focus_x, b)
-        b.t = 46
-        ai_beat, ai_step = b, 1
+        local list = (type(b.beats) == "table" and #b.beats >= 1) and b.beats or {b}
+        ai_beats, ai_idx = list, 1
+        ai_beat_dur = mx(50, mn(100, fl(AI_INTERVAL / #list)))
+        ai_t = ai_beat_dur
+        local b1 = list[1]
+        play_beat(b1.act or b1.mood, b1.caption, b1.choreo, b1.focus_x, b1)
       end
     elseif not http_req and not retry_url and ai_cool <= 0 and detail and AI.request(detail) then
-      ai_cool = solo and 320 or 360
+      ai_cool = AI_INTERVAL
     end
   end
 
@@ -210,7 +214,7 @@ function dashboard.app(opts)
     local tag, _, _, detail, focus_x, avoid_x, look_x, ambient = eval_state(want_ai)
     if tag ~= last_tag then
       last_tag = tag
-      ai_cool = mn(ai_cool, 12)
+      if card_urgent(cards[page_idx]) then ai_cool = mn(ai_cool, 12) end
     end
 
     local http = ONLINE and ticks >= HTTP_WAIT and H.http
@@ -283,13 +287,14 @@ function dashboard.app(opts)
   end
 
   local function tick_ai_beat()
-    if ai_beat.t <= 0 then return end
-    ai_beat.t = ai_beat.t - 1
-    if ai_beat.t == 0 then
-      if ai_step == 1 and ai_beat.next_caption then
-        ai_step, ai_beat.t = 2, 48
-        play_beat(ai_beat.next_act or ai_beat.next_mood, ai_beat.next_caption,
-          ai_beat.next_choreo, ai_beat.next_x or ai_beat.focus_x)
+    if ai_t <= 0 then return end
+    ai_t = ai_t - 1
+    if ai_t == 0 then
+      ai_idx = ai_idx + 1
+      local nxt = ai_beats and ai_beats[ai_idx]
+      if nxt then
+        ai_t = ai_beat_dur
+        play_beat(nxt.act or nxt.mood, nxt.caption, nxt.choreo, nxt.focus_x, nxt)
       else
         reset_ai(false)
       end
@@ -303,7 +308,7 @@ function dashboard.app(opts)
       elseif e == "select" then
         calm = not calm
         if H.avatar.calm then H.avatar.calm(calm) end
-        ai_beat.t, ai_step = 0, 0
+        ai_beats, ai_idx, ai_t = nil, 0, 0
         if pet.set_mood then pet.set_mood(calm and "calm" or "lively", calm and "Calm mode" or "Lively mode") end
         if not calm then
           if AI.event then AI.event("pet") end
