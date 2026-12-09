@@ -143,7 +143,8 @@ function dashboard.app(opts)
     local detail = nil
     if want_ai then
       local cur_name = card._name or card.app_name or card.id
-      detail = fmt("app=%s;tag=%s;cue=%s;%s", cur_name, tag, CUE_MAP[mood] or mood, st.ext or "")
+      local prop_s = st.prop and ("prop=" .. st.prop .. ";") or ""
+      detail = fmt("app=%s;tag=%s;cue=%s;%s%s", cur_name, tag, CUE_MAP[mood] or mood, prop_s, st.ext or "")
     end
     return tag, mood, cap, detail, st.focus_x, st.avoid_x, st.look_x or 92, st.ambient == true
   end
@@ -226,6 +227,7 @@ function dashboard.app(opts)
         play_beat(list[1])
       end
     elseif not http_req and not retry_url and not http_busy and ai_cool <= 0 and detail and AI.request(detail, AI_BEATS) then
+      if H.log then H.log(fmt("ai ask (%d beats): %s", AI_BEATS, detail)) end
       ai_cool = AI_INTERVAL
       ai_guard = 100
     end

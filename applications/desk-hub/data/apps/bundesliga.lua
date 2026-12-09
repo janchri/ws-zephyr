@@ -140,6 +140,7 @@ return {
     if not v then
       return {
         tag = "m:" .. phase, mood = "idle", caption = "Matchday",
+        prop = "football goals & ball",
         focus_x = focus_x, look_x = look_x, ambient = amb,
         ext = want_ai and sub or nil,
       }
@@ -175,6 +176,7 @@ return {
       tag = "m:" .. fname .. ":" .. tostring(goal_timer > 0 and goal_dir or w or phase),
       mood = mood,
       caption = cap,
+      prop = "football goals & ball",
       focus_x = focus_x,
       look_x = look_x,
       ambient = amb,

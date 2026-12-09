@@ -97,13 +97,18 @@ return {
   end,
 
   state = function(want_ai, ctx)
+    local prop = "MVG stop sign at x=92 + moving bus/train"
     if flt_timer > 0 then
-      return {tag = "t:flt:" .. flt_idx, mood = "cheer", caption = FILTERS[flt_idx][2], focus_x = 64, look_x = 92}
+      return {
+        tag = "t:flt:" .. flt_idx, mood = "cheer", caption = FILTERS[flt_idx][2],
+        prop = prop, focus_x = 64, avoid_x = 92, look_x = 92,
+        ext = want_ai and (STOP_NAME .. " (" .. FILTERS[flt_idx][2] .. ")") or nil,
+      }
     end
     local d = deps[dep_idx]
     if not d then
       return {
-        tag = "t:0", mood = "idle", caption = "MVG...",
+        tag = "t:0", mood = "idle", caption = "MVG...", prop = prop,
         focus_x = 66, avoid_x = 92, look_x = 92, ambient = true,
         ext = want_ai and STOP_NAME or nil,
       }
@@ -132,8 +137,9 @@ return {
       tag = "t:" .. s .. ":" .. band,
       mood = mood,
       caption = cap,
+      prop = prop,
       focus_x = is_bus and (m <= 2 and 46 or 70) or m == 0 and mn(66, mx(34, vx - 6)) or 64,
-      avoid_x = (is_bus and vx >= -4 and vx <= 92) and (vx + 8) or nil,
+      avoid_x = (is_bus and vx >= -4 and vx <= 92) and (vx + 8) or 92,
       look_x = 92,
       ambient = (m > 5 and l < 5),
       ext = ext,

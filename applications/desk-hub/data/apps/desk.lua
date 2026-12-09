@@ -120,11 +120,17 @@ return {
         ext = now.hhmm .. " " .. now.date .. " " .. CITY
       end
     end
+    local prop = k == "rain" and "rain clouds"
+      or k == "snow" and "snowman at x=91"
+      or k == "night" and "desk lamp at x=92 & moon"
+      or k == "sun" and "desk lamp at x=92 & sun"
+      or "desk lamp at x=92 & clouds"
     return {
       tag = "w:" .. k,
       mood = mood,
+      prop = prop,
       focus_x = (k == "snow" or (k == "night" and not ctx.nocturnal)) and 68 or nil,
-      avoid_x = 92,
+      avoid_x = k ~= "rain" and 92 or nil,
       look_x = 91,
       ambient = (k ~= "rain" and k ~= "snow"),
       ext = ext,
