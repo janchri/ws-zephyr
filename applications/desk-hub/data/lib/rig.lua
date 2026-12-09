@@ -327,7 +327,7 @@ local function step(P, opts)
       tx = clamp(kbuf[1][2] + (clip_x - kbuf[1][2]) * 0.75, 18, 76)
     end
     if avoid_x then
-      local lo, hi = avoid_x - 24, avoid_x + 24
+      local lo, hi = avoid_x - 18, avoid_x + 18
       if tx > lo and tx < hi then
         if hi <= 78 and (lo < 18 or (78 - hi) >= (lo - 18)) then tx = hi
         elseif lo >= 18 then tx = lo end
@@ -336,7 +336,7 @@ local function step(P, opts)
     local px = r.x
     r.x = r.x + (clamp(tx, 18, 80) - r.x) * (r.ai_active and 0.30 or 0.22)
     if avoid_x then
-      local lo, hi = avoid_x - 22, avoid_x + 22
+      local lo, hi = avoid_x - 16, avoid_x + 16
       if r.x > lo and r.x < hi then
         if tx >= avoid_x and hi <= 78 then r.x = hi elseif lo >= 18 then r.x = lo end
       end

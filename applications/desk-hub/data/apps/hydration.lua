@@ -42,16 +42,19 @@ return {
 
   state = function(want_ai)
     local due = remain <= 0
+    local prop = "water glass at x=92"
     if sip_timer > 0 then
       return {
         tag = "h:sip", mood = "cheer", caption = "Sipped " .. cups .. "c",
-        focus_x = 66, avoid_x = 92, look_x = 92, ambient = false,
+        prop = prop, focus_x = 66, avoid_x = 92, look_x = 92, ambient = false,
+        ext = want_ai and (cups .. " cups, just took a sip") or nil,
       }
     end
     return {
       tag = "h:" .. (due and 1 or 0),
       mood = due and "panic" or "calm",
       caption = due and "Drink!" or "Hydrate",
+      prop = prop,
       focus_x = due and 66 or 62,
       avoid_x = 92,
       look_x = 92,

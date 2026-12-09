@@ -49,6 +49,7 @@ return {
       tag = tag,
       mood = mood,
       caption = cap,
+      prop = "hourglass at x=92",
       focus_x = is_focus and 64 or nil,
       avoid_x = 92,
       look_x = 92,

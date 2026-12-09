@@ -115,7 +115,7 @@ end
 
 -- ---------- Persistent daily life stats (bond / energy / curiosity) ----------
 local life, life_loaded, last_interact_min = nil, false, nil
-local history, hist_i = {"", "", ""}, 0
+local history = {}
 
 local function now_min_and_day()
   if H.clock then
@@ -219,6 +219,13 @@ local function record_event(kind)
 end
 
 -- ---------- Prompt building & response parsing ----------
+local function persona_memory(mem)
+  if type(mem) ~= "string" then return "" end
+  local habits = mem:find("\n## Habits & Rules", 1, true)
+  if habits then mem = mem:sub(1, habits - 1) end
+  return mem
+end
+
 local function build_request(model, cue, cue_acts, mem, ctx, life_str, hist_str, n_beats)
   local r = CUE_RULES[cue] or CUE_RULES.open
   local acts = (cue_acts and cue_acts ~= "") and cue_acts or "idle"
@@ -227,16 +234,18 @@ local function build_request(model, cue, cue_acts, mem, ctx, life_str, hist_str,
   local max_tok = 400 + nb * 140
   local extra = (model and model:find("gpt-oss", 1, true)) and '"reasoning_effort":"low",' or ""
   local sys = fmt(
-    'You direct a living 1-bit pixel desk pet on stage x=18..76 (right props near x=92). '
-    .. 'Follow memory.md strictly: %s Story rule: %s Reply ONLY compact JSON (no markdown): '
+    'You direct a living 1-bit pixel desk pet on stage x=18..76. '
+    .. 'Follow memory.md personality strictly: %s '
+    .. 'ONLY react to the active Card and its prop= listed below; ignore memory.md habits for other cards. '
+    .. 'Story rule: %s Reply ONLY compact JSON (no markdown): '
     .. '{"beats":[{"mood":"%s","act":"%s","choreo":"%s","target":"center|left|right|prop|away_prop",'
     .. '"emote":"none|heart|spark|music|question|alert|zzz|sweat","caption":"<=26 ASCII chars"},...]}. '
-    .. 'Write %d varied beats (~5-6s each, covering ~%ds) as an evolving mini-story reacting to the current card in Desk: '
+    .. 'Write %d varied beats (~5-6s each, covering ~%ds) as an evolving mini-story reacting to Card: '
     .. 'vary acts, choreos, targets, and captions across beats, weaving in concrete details (lines, destinations, weather, times, scores). '
     .. 'Optional "kf":[{t,x,lift,squash,lean,head,arm_l,arm_r,extra,face}] on a beat for custom keyframes. '
-    .. 'Captions <=26 ASCII chars, no emojis, never repeat Avoid.',
+    .. 'Captions <=26 ASCII chars, no emojis, never repeat DoNotRepeat.',
     mem or "", r.rule, r.moods, acts, r.choreos, nb, span)
-  local usr = fmt("Desk: %s. Life: %s. Avoid: %s", ctx or "", life_str or "", hist_str or "")
+  local usr = fmt("Card: %s. Life: %s. DoNotRepeat: %s", ctx or "", life_str or "", hist_str or "")
   return fmt(
     '{"model":"%s",%s"temperature":0.9,"max_tokens":%d,"messages":['
     .. '{"role":"system","content":"%s"},{"role":"user","content":"%s"}]}',
@@ -379,12 +388,15 @@ local function request(ctx_or_name, maybe_ctx, n_beats)
   local cue = classify_cue(ctx)
   local cue_acts = (H.rig and H.rig.get_cue_acts) and H.rig.get_cue_acts(cue) or ""
   local all_acts = (H.rig and H.rig.get_cue_acts) and H.rig.get_cue_acts("open") or ""
-  local mem = (H.memory and H.memory.read and H.memory.read(name)) or ("# " .. name)
-  local hist = history[1] .. " | " .. history[2] .. " | " .. history[3]
+  local mem = persona_memory((H.memory and H.memory.read and H.memory.read(name)) or ("# " .. name))
+  local app_id = ctx:match("app=([^;%s]+)") or "solo"
+  local hist_key = name .. ":" .. app_id
+  local card_history = history[hist_key] or {"", "", ""}
+  local hist = card_history[1] .. " | " .. card_history[2] .. " | " .. card_history[3]
   local body = build_request(model, cue, cue_acts, mem, ctx, life_snapshot(), hist, nb)
   local id = H.http.post_ai(body)
   if not id then return false end
-  pending = {id = id, ctx = ctx, cue_acts = cue_acts, all_acts = all_acts}
+  pending = {id = id, ctx = ctx, cue_acts = cue_acts, all_acts = all_acts, hist_key = hist_key}
   return true
 end
 
@@ -398,10 +410,12 @@ local function poll()
   if r.status and r.status >= 200 and r.status < 300 and type(r.body) == "string" then
     local beat = parse_response(r.body, p.ctx, p.cue_acts, p.all_acts)
     if beat then
+      local card_history = history[p.hist_key] or {"", "", ""}
       for i = 1, math.min(2, #(beat.beats or {})) do
-        hist_i = hist_i % 3 + 1
-        history[hist_i] = beat.beats[i].caption
+        card_history[1], card_history[2] = card_history[2], card_history[3]
+        card_history[3] = beat.beats[i].caption
       end
+      history[p.hist_key] = card_history
       ensure_life()
       life.curiosity = clamp(life.curiosity - 8, 30, 95)
       return beat
