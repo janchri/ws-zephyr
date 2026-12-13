@@ -31,14 +31,31 @@ const struct desk_hub_app *desk_hub_app_at(size_t index)
 	return app;
 }
 
-int app_runtime_next_event(enum desk_hub_event *event)
+int app_runtime_next_event_timeout(enum desk_hub_event *event, uint32_t max_wait_ms)
 {
-	app_ui_process();
+	uint32_t lv_wait = app_ui_process();
 	if (script_launch_pending()) {
 		*event = DESK_HUB_EVENT_BACK;
 		return 0;
 	}
-	return desk_hub_event_get(event, K_MSEC(10));
+	if (max_wait_ms == 0) {
+		return desk_hub_event_get(event, K_NO_WAIT);
+	}
+	uint32_t cap = IS_ENABLED(CONFIG_BOARD_NATIVE_SIM) ? 50U : 100U;
+	if (desk_hub_button_is_pressed(DESK_HUB_BUTTON_LEFT) ||
+	    desk_hub_button_is_pressed(DESK_HUB_BUTTON_RIGHT)) {
+		cap = 10U;
+	}
+	uint32_t wait_ms = MIN(max_wait_ms, MIN(lv_wait, cap));
+	if (wait_ms == 0) {
+		wait_ms = 1U;
+	}
+	return desk_hub_event_get(event, K_MSEC(wait_ms));
+}
+
+int app_runtime_next_event(enum desk_hub_event *event)
+{
+	return app_runtime_next_event_timeout(event, 50U);
 }
 
 int app_runtime_run(const struct desk_hub_app *app)

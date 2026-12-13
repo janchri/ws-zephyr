@@ -6,12 +6,19 @@
 
 #include "app_registry.h"
 #include "app_runtime.h"
+#include "battery.h"
+#include "hub_config.h"
 #include "network.h"
 #include "platform.h"
 #include "settings_state.h"
 #include "settings_view.h"
 
+#include <stdio.h>
+#include <string.h>
 #include <zephyr/logging/log.h>
+#ifdef CONFIG_DESK_HUB_FIRMWARE_UPDATE
+#include <zephyr/dfu/mcuboot.h>
+#endif
 
 LOG_MODULE_REGISTER(desk_hub_settings);
 
@@ -19,8 +26,79 @@ static struct settings_state state;
 
 static bool sync_state(void)
 {
-	return settings_state_sync(&state, desk_hub_network_wifi_is_enabled(),
-				   desk_hub_network_ap_is_enabled());
+	struct desk_hub_network_status net;
+	desk_hub_network_status(&net);
+	bool changed = settings_state_sync(&state, net.wifi_enabled, net.ap_mode);
+
+	char next_status[sizeof(state.status_line)] = {0};
+	if (!net.wifi_enabled) {
+		snprintf(next_status, sizeof(next_status), "NETWORK OFF");
+	} else if (net.ap_mode) {
+		snprintf(next_status, sizeof(next_status), "AP %.15s | %.24s",
+			 net.ip[0] ? net.ip : "starting...", net.ssid);
+	} else if (net.connected && net.ip[0]) {
+		if (net.ssid[0]) {
+			snprintf(next_status, sizeof(next_status), "%.15s | %.28s", net.ip,
+				 net.ssid);
+		} else {
+			snprintf(next_status, sizeof(next_status), "%.15s", net.ip);
+		}
+	} else {
+		snprintf(next_status, sizeof(next_status), "STA CONNECTING...");
+	}
+
+	char next_info[sizeof(state.info_line)] = {0};
+	bool fw_unconfirmed = false;
+#ifdef CONFIG_DESK_HUB_FIRMWARE_UPDATE
+	fw_unconfirmed = !boot_is_img_confirmed();
+#endif
+	if (fw_unconfirmed) {
+		snprintf(next_info, sizeof(next_info), "TEST FW - CONFIRM IN WEB UI");
+	} else {
+		bool synced = false;
+		desk_hub_network_clock_status(&synced, NULL);
+		if (IS_ENABLED(CONFIG_MDNS_RESPONDER)) {
+			snprintf(next_info, sizeof(next_info), "desk-hub.local | CLOCK %s",
+				 synced ? "SYNCED" : "UNSYNCED");
+		} else {
+			snprintf(next_info, sizeof(next_info), "CLOCK %s",
+				 synced ? "SYNCED" : "UNSYNCED");
+		}
+	}
+
+	if (strcmp(state.status_line, next_status) != 0) {
+		snprintf(state.status_line, sizeof(state.status_line), "%s", next_status);
+		changed = true;
+	}
+	if (strcmp(state.info_line, next_info) != 0) {
+		snprintf(state.info_line, sizeof(state.info_line), "%s", next_info);
+		changed = true;
+	}
+
+	struct desk_hub_battery_status bat;
+	desk_hub_battery_status(&bat);
+	struct hub_config cfg;
+	hub_config_get(&cfg);
+	const char *mode_tag = cfg.battery_mode ? " | SAVER" : "";
+	char next_battery[sizeof(state.battery_line)] = {0};
+	if (bat.available) {
+		int volts = bat.voltage_mv / 1000;
+		int centivolts = (bat.voltage_mv % 1000) / 10;
+		if (bat.soc_pct >= 0) {
+			snprintf(next_battery, sizeof(next_battery), "BATTERY %d.%02dV (%d%%)%s",
+				 volts, centivolts, (int)bat.soc_pct, mode_tag);
+		} else {
+			snprintf(next_battery, sizeof(next_battery), "BATTERY %d.%02dV%s", volts,
+				 centivolts, mode_tag);
+		}
+	} else {
+		snprintf(next_battery, sizeof(next_battery), "BATTERY N/A%s", mode_tag);
+	}
+	if (strcmp(state.battery_line, next_battery) != 0) {
+		snprintf(state.battery_line, sizeof(state.battery_line), "%s", next_battery);
+		changed = true;
+	}
+	return changed;
 }
 
 static int settings_on_entry(void)

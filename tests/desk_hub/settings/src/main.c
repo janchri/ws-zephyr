@@ -9,7 +9,7 @@
 
 ZTEST(settings, test_navigation_skips_hidden_mode)
 {
-	struct settings_state state = {.selected = SETTINGS_WIFI};
+	struct settings_state state = {.selected = SETTINGS_WIFI, .mode_supported = true};
 
 	settings_state_update(&state, DESK_HUB_EVENT_SHORT_LEFT);
 	zassert_equal(state.selected, SETTINGS_VERSION);
@@ -39,7 +39,7 @@ ZTEST(settings, test_service_changes_repair_selection)
 
 ZTEST(settings, test_commands_follow_service_state)
 {
-	struct settings_state state = {.selected = SETTINGS_WIFI};
+	struct settings_state state = {.selected = SETTINGS_WIFI, .mode_supported = true};
 
 	zassert_equal(settings_state_update(&state, DESK_HUB_EVENT_SELECT),
 		      SETTINGS_COMMAND_WIFI_ENABLE);
@@ -57,6 +57,17 @@ ZTEST(settings, test_commands_follow_service_state)
 	state.selected = SETTINGS_VERSION;
 	zassert_equal(settings_state_update(&state, DESK_HUB_EVENT_SELECT), SETTINGS_COMMAND_NONE);
 	zassert_equal(settings_state_update(&state, DESK_HUB_EVENT_BACK), SETTINGS_COMMAND_NONE);
+}
+
+ZTEST(settings, test_unsupported_mode_is_hidden)
+{
+	struct settings_state state = {.selected = SETTINGS_WIFI, .mode_supported = false};
+
+	settings_state_sync(&state, true, false);
+	settings_state_update(&state, DESK_HUB_EVENT_SHORT_RIGHT);
+	zassert_equal(state.selected, SETTINGS_VERSION);
+	state.selected = SETTINGS_MODE;
+	zassert_equal(settings_state_update(&state, DESK_HUB_EVENT_SELECT), SETTINGS_COMMAND_NONE);
 }
 
 ZTEST_SUITE(settings, NULL, NULL, NULL, NULL, NULL);

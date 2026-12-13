@@ -14,7 +14,14 @@ local LABELS = {SN = "SNOW", RN = "RAIN", STM = "STORM", SUN = "SUNNY", CLD = "C
 local KINDS = {SN = "snow", RN = "rain", STM = "rain", SUN = "sun"}
 
 local wx = nil
-local age = 3000
+local POLL_NORMAL = 3000   -- 5 min at 10 ticks/s
+local POLL_SAVER = 36000   -- 60 min in battery saver mode
+local age = POLL_SAVER
+
+local function poll_limit()
+  local c = hub.config and hub.config()
+  return (c and c.battery_mode == true) and POLL_SAVER or POLL_NORMAL
+end
 
 local function rd(n) return fl(n + 0.5) end
 local function wx_tag(code)
@@ -67,7 +74,7 @@ return {
   end,
 
   poll_http = function()
-    if age >= 3000 then
+    if age >= poll_limit() then
       age = 0
       return URL
     end
@@ -92,6 +99,10 @@ return {
     end
     wx = {t = rd(tp), k = kind, l = label, fc = fc}
     if ctx.active then ctx.sync() end
+  end,
+
+  on_http_error = function()
+    age = poll_limit() - 300
   end,
 
   on_select = function(ctx)

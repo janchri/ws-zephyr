@@ -17,6 +17,7 @@ class CompanionAiTests(unittest.TestCase):
         script = r'''
 local root = arg[1]
 local saved_life = nil
+local life_writes = 0
 local last_post = nil
 local poll_reply = nil
 
@@ -38,7 +39,7 @@ end
 hub.memory = {
   read = function(name) return "# " .. name .. "\nBossy black cat." end,
   read_life = function() return saved_life end,
-  write_life = function(s) saved_life = s; return true end,
+  write_life = function(s) saved_life = s; life_writes = life_writes + 1; return true end,
 }
 hub.http.post_ai = function(body) last_post = body; return 42 end
 hub.http.poll = function(id) assert(id == 42); local r = poll_reply; poll_reply = nil; return r end
@@ -86,11 +87,15 @@ local plain = '{"choices":[{"message":{"content":"Need chin scratches..."}}]}'
 local bp = ai.parse_response(plain, "app=matchday;cue=sad", "loaf", "loaf")
 assert(bp and bp.mood == "sad" and bp.caption == "Need chin scratches...")
 
--- Life stats & async request/poll
+-- Life stats debouncing (flash wear protection) & async request/poll
 ai.event("pet")
 ai.event("sip")
-assert(saved_life and saved_life:find("pets=1", 1, true) and saved_life:find("cups=1", 1, true))
+assert(life_writes == 0, "expected debounced life write, got " .. life_writes)
 assert(ai.life_snapshot():find("bond=65", 1, true))
+assert(ai.flush(true) == true)
+assert(life_writes == 1, "expected 1 batched write, got " .. life_writes)
+assert(saved_life and saved_life:find("pets=1", 1, true) and saved_life:find("cups=1", 1, true))
+assert(ai.flush(true) == false and life_writes == 1, "clean flush must not rewrite flash")
 
 assert(ai.request("app=weather;tag=w:rain;cue=rain;4C RAIN"))
 assert(last_post and last_post:find('"reasoning_effort":"low"', 1, true))
@@ -371,7 +376,12 @@ for i = 1, 610 do
     if x.text and x.text:match("^Beat %d$") then seen[x.text] = true end
   end
 end
-assert(#logs >= 9 and logs[1]:find("ai queued 8 beats", 1, true), "expected beat queue log")
+assert(
+  #logs >= 10
+  and logs[1]:find("ai ask", 1, true)
+  and logs[2]:find("ai queued 8 beats", 1, true),
+  "expected beat queue log"
+)
 assert(ai_calls == 1, "expected 1 AI call in ~60s, got " .. ai_calls)
 for k = 1, 8 do
   assert(seen["Beat " .. k], "missing Beat " .. k)
@@ -486,6 +496,177 @@ print("rotation beat scaling ok")
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn('rotation beat scaling ok', res.stdout)
+
+    def test_wear_level_debounce_http_error_and_matchday_reset(self):
+        script = r'''
+local root = arg[1]
+local function read(p) local f = assert(io.open(p)); local s = f:read("a"); f:close(); return s end
+assert(load(read(root .. "/web/preview_shim.lua"), "shim"))()
+SET_RIG(read(root .. "/lib/rig.lua"))
+for _, m in ipairs({"ai", "dashboard"}) do
+  REG_CARD(m, read(root .. "/lib/" .. m .. ".lua"))
+end
+for _, a in ipairs({"desk", "bundesliga"}) do
+  REG_CARD(a, read(root .. "/apps/" .. a .. ".lua"))
+end
+REG("mochi", read(root .. "/avatars/mochi.lua"))
+SET_ACT("mochi")
+SET_CLK(2026, 12, 8, 14, 0, 0, "14:00:00", "2026-12-08")
+SET_CFG(25, 45, "STOP", "id", "Munich", "CET", 87, "desk,bundesliga", 30)
+
+local saved_life, life_writes = nil, 0
+hub.memory = {
+  read = function(name) return "# " .. name end,
+  read_life = function() return saved_life end,
+  write_life = function(s) saved_life = s; life_writes = life_writes + 1; return true end,
+}
+
+local urls, seq, inflight = {}, 0, nil
+local fail_desk = true
+local old_bl1 = '[{"leagueSeason":2026,"group":{"groupOrderID":12},'
+  .. '"matchDateTimeUTC":"2026-12-05T14:30:00Z","matchIsFinished":true,'
+  .. '"team1":{"teamId":6,"shortName":"Leverkusen"},'
+  .. '"team2":{"teamId":87,"shortName":"Gladbach"},'
+  .. '"matchResults":[{"resultOrderID":2,"pointsTeam1":3,"pointsTeam2":1}],"goals":[]}]'
+hub.http.get = function(u)
+  urls[#urls + 1] = u
+  seq = seq + 1
+  if u:find("open-meteo", 1, true) and fail_desk then
+    fail_desk = false
+    inflight = {id = seq, status = 500, body = ""}
+  else
+    local wx_body = '{"current":{"temperature_2m":10,"weather_code":0,"is_day":1}}'
+    inflight = {id = seq, status = 200, body = u:find("openligadb", 1, true) and old_bl1 or wx_body}
+  end
+  return seq
+end
+hub.http.poll = function(id)
+  if inflight and inflight.id == id then
+    local r = inflight; inflight = nil; return r
+  end
+end
+
+local app = hub.module.load("dashboard").app({cards = "desk,bundesliga"})
+-- Pet multiple times rapidly: should stay buffered in RAM until 60s or on_exit.
+app.render("select")
+app.render("select")
+assert(life_writes == 0, "rapid pets wrote to flash immediately: " .. life_writes)
+
+-- Run 320 ticks (~32s): Desk retries after 30s on HTTP 500 (instead of waiting 5 min).
+for _ = 1, 320 do app.render("tick") end
+local desk_gets = 0
+for _, u in ipairs(urls) do if u:find("open-meteo", 1, true) then desk_gets = desk_gets + 1 end end
+assert(desk_gets >= 2, "expected Desk HTTP error backoff retry within 32s, got " .. desk_gets)
+
+-- Run past 600 ticks: debounced flush writes once; old finished Bundesliga match unpins BASE URL.
+for _ = 1, 350 do app.render("tick") end
+assert(life_writes == 1, "expected 1 debounced life write after 60s, got " .. life_writes)
+assert(saved_life and saved_life:find("pets=2", 1, true))
+local base_bl1 = 0
+for _, u in ipairs(urls) do
+  if u == "https://api.openligadb.de/getmatchdata/bl1" then
+    base_bl1 = base_bl1 + 1
+  end
+end
+assert(base_bl1 >= 2, "expected bundesliga to unpin finished past matchday URL, got " .. base_bl1)
+
+-- Another pet + clean exit flushes immediately via on_exit().
+app.render("select")
+assert(life_writes == 1)
+app.on_exit()
+assert(life_writes == 2 and saved_life:find("pets=3", 1, true))
+print("wear-level and card resilience ok")
+'''
+        res = subprocess.run(
+            [LUA, '-', str(ROOT / 'applications/desk-hub/data')],
+            input=script,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('wear-level and card resilience ok', res.stdout)
+
+    def test_battery_saver_disables_ai_and_keeps_full_framerate(self):
+        script = r'''
+local root = arg[1]
+local function read(p) local f = assert(io.open(p)); local s = f:read("a"); f:close(); return s end
+assert(load(read(root .. "/web/preview_shim.lua"), "shim"))()
+SET_RIG(read(root .. "/lib/rig.lua"))
+for _, m in ipairs({"ai", "dashboard"}) do
+  REG_CARD(m, read(root .. "/lib/" .. m .. ".lua"))
+end
+REG_CARD("desk", read(root .. "/apps/desk.lua"))
+REG("mochi", read(root .. "/avatars/mochi.lua"))
+SET_ACT("mochi")
+SET_CLK(2026, 12, 8, 22, 30, 0, "22:30:00", "2026-12-08")
+
+-- Battery saver and low battery disable AI while keeping full 100ms framerate.
+hub.config = function()
+  return {
+    city = "Munich", tz = "CET", cards = "desk",
+    auto_rotate = 0, battery_mode = true, ai_enabled = true,
+  }
+end
+hub.device = function()
+  return {wifi_enabled = true, ap_mode = false, battery_available = true, battery_pct = 80}
+end
+local ai = hub.module.load("ai")
+assert(ai.enabled() == false, "AI must be disabled in battery_mode")
+local app = hub.module.load("dashboard").app({cards = "desk"})
+for _ = 1, 610 do app.render("tick") end
+assert(app.interval == 100, "expected full 100ms framerate, got " .. tostring(app.interval))
+
+hub.config = function()
+  return {
+    city = "Munich", tz = "CET", cards = "desk",
+    auto_rotate = 0, battery_mode = false, ai_enabled = true,
+  }
+end
+hub.device = function()
+  return {wifi_enabled = true, ap_mode = false, battery_available = true, battery_pct = 15}
+end
+assert(ai.enabled() == false, "AI must be disabled at <=20% battery")
+
+local solo = hub.module.load("dashboard").app({solo = true})
+solo.render("select")
+assert(solo.interval == 100, "expected 100ms in solo calm mode, got " .. tostring(solo.interval))
+
+-- Battery saver extends weather (60m) and transit (2m active-only) polling intervals.
+hub.config = function()
+  return {
+    city = "Munich", tz = "CET", cards = "desk,transit",
+    auto_rotate = 0, battery_mode = true, ai_enabled = true,
+  }
+end
+local desk_card = assert(load(read(root .. "/apps/desk.lua"), "desk"))()
+assert(desk_card.poll_http() ~= nil, "desk must fetch immediately on boot")
+for _ = 1, 3500 do desk_card.tick() end
+assert(desk_card.poll_http() == nil, "desk must not re-poll at 5m in battery saver")
+for _ = 1, 32500 do desk_card.tick() end
+assert(desk_card.poll_http() ~= nil, "desk must re-poll at 60m in battery saver")
+
+local transit_card = assert(load(read(root .. "/apps/transit.lua"), "transit"))()
+local tctx_hidden = {active = false, ticks = 0}
+local tctx_active = {active = true, ticks = 0}
+assert(transit_card.poll_http(tctx_hidden) == nil, "transit must not poll when hidden")
+assert(transit_card.poll_http(tctx_active) ~= nil, "transit must fetch immediately when active")
+for _ = 1, 500 do transit_card.tick(tctx_active) end
+assert(transit_card.poll_http(tctx_active) == nil, "transit must skip 45s poll in saver")
+for _ = 1, 700 do transit_card.tick(tctx_hidden) end
+assert(transit_card.poll_http(tctx_hidden) == nil, "transit must stay silent while hidden")
+assert(transit_card.poll_http(tctx_active) ~= nil, "transit must re-poll at 2m when active")
+print("battery saver without throttling ok")
+'''
+        res = subprocess.run(
+            [LUA, '-', str(ROOT / 'applications/desk-hub/data')],
+            input=script,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('battery saver without throttling ok', res.stdout)
 
 
 if __name__ == '__main__':

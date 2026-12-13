@@ -19,6 +19,7 @@ target_sources(app PRIVATE
   src/core/app_runtime.c
   src/core/app_ui.c
   src/core/event.c
+  src/platform/battery.c
   src/platform/clock.c
   src/platform/display_backend.c
   src/apps/home.c
@@ -57,6 +58,7 @@ target_sources_ifdef(CONFIG_DESK_HUB_EMULATOR app PRIVATE src/platform/emulator.
 
 target_sources_ifdef(CONFIG_DESK_HUB_SETTINGS app PRIVATE
   src/apps/settings.c src/apps/settings_state.c src/apps/settings_view.c)
+target_sources_ifdef(CONFIG_POWEROFF app PRIVATE src/apps/standby.c)
 
 target_sources_ifdef(CONFIG_DESK_HUB_FIRMWARE_UPDATE app PRIVATE src/web/firmware.c)
 target_sources_ifdef(CONFIG_INPUT_SHELL app PRIVATE src/core/shell.c)

@@ -21,5 +21,10 @@ const char *desk_hub_platform_network_label(void);
 bool desk_hub_platform_has_wifi_modes(void);
 /** @brief Return whether Wi-Fi credentials can be configured on the website. */
 bool desk_hub_platform_has_wifi_settings(void);
+/**
+ * @brief Enter Deep Sleep standby keeping the current LCD image visible until a button press.
+ * @return Negative errno when unsupported; does not return on success.
+ */
+int desk_hub_platform_enter_standby(void);
 
 #endif

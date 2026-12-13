@@ -5,6 +5,8 @@
  */
 
 #include "hub_config.h"
+#include "network.h"
+#include "store.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -16,10 +18,11 @@
 #include <zephyr/sys/util.h>
 
 #define HUB_CONFIG_PATH "/data/hub.cfg"
-#define HUB_CONFIG_TMP  "/data/hub.tmp"
 
 static K_MUTEX_DEFINE(cfg_lock);
 static struct hub_config current_cfg;
+static struct hub_config scratch_cfg;
+static char io_buf[1024];
 static bool initialized;
 
 static void set_defaults(struct hub_config *c)
@@ -38,6 +41,7 @@ static void set_defaults(struct hub_config *c)
 	c->hydrate_min = 45;
 	c->auto_rotate = 30;
 	c->auto_home = true;
+	c->battery_mode = false;
 	snprintf(c->ai_provider, sizeof(c->ai_provider), "off");
 }
 
@@ -130,6 +134,8 @@ static void apply_kv(struct hub_config *c, const char *key, const char *val)
 		c->auto_rotate = v <= 0 ? 0 : CLAMP(v, 30, 300);
 	} else if (!strcmp(key, "auto_home")) {
 		c->auto_home = !strcmp(val, "1") || !strcmp(val, "true");
+	} else if (!strcmp(key, "battery_mode")) {
+		c->battery_mode = !strcmp(val, "1") || !strcmp(val, "true");
 	} else if (!strcmp(key, "ai_provider") && val[0]) {
 		copy_clean(c->ai_provider, sizeof(c->ai_provider), val);
 	} else if (!strcmp(key, "ai_url")) {
@@ -140,43 +146,26 @@ static void apply_kv(struct hub_config *c, const char *key, const char *val)
 		copy_clean(c->ai_key, sizeof(c->ai_key), val);
 	} else if (!strcmp(key, "ai_clear_key") && (!strcmp(val, "1") || !strcmp(val, "true"))) {
 		c->ai_key[0] = '\0';
+	} else if (!strcmp(key, "ntp_server")) {
+		copy_clean(c->ntp_server, sizeof(c->ntp_server), val);
 	}
 }
 
 static int save_locked(const struct hub_config *c)
 {
-	char buf[1024];
-	int len = snprintf(buf, sizeof(buf),
+	int len = snprintf(io_buf, sizeof(io_buf),
 			   "city=%s\nlat=%s\nlon=%s\nstop_id=%s\nstop_name=%s\nteam_id=%d\n"
 			   "tz=%s\ncards=%s\nfocus_min=%d\nbreak_min=%d\nhydrate_min=%d\n"
-			   "auto_rotate=%d\nauto_home=%d\nai_provider=%s\nai_url=%s\n"
-			   "ai_model=%s\nai_key=%s\n",
+			   "auto_rotate=%d\nauto_home=%d\nbattery_mode=%d\nai_provider=%s\n"
+			   "ai_url=%s\nai_model=%s\nai_key=%s\nntp_server=%s\n",
 			   c->city, c->lat, c->lon, c->stop_id, c->stop_name, c->team_id, c->tz,
 			   c->cards, c->focus_min, c->break_min, c->hydrate_min, c->auto_rotate,
-			   c->auto_home ? 1 : 0, c->ai_provider, c->ai_url, c->ai_model, c->ai_key);
-	if (len <= 0 || (size_t)len >= sizeof(buf)) {
+			   c->auto_home ? 1 : 0, c->battery_mode ? 1 : 0, c->ai_provider, c->ai_url,
+			   c->ai_model, c->ai_key, c->ntp_server);
+	if (len <= 0 || (size_t)len >= sizeof(io_buf)) {
 		return -ENOSPC;
 	}
-	struct fs_file_t f;
-	fs_file_t_init(&f);
-	int ret = fs_open(&f, HUB_CONFIG_TMP, FS_O_CREATE | FS_O_WRITE | FS_O_TRUNC);
-	if (ret) {
-		return ret;
-	}
-	if (fs_write(&f, buf, (size_t)len) != len) {
-		ret = -EIO;
-	}
-	if (!ret) {
-		ret = fs_sync(&f);
-	}
-	int cret = fs_close(&f);
-	if (!ret) {
-		ret = cret;
-	}
-	if (!ret) {
-		ret = fs_rename(HUB_CONFIG_TMP, HUB_CONFIG_PATH);
-	}
-	return ret;
+	return script_store_write_file_atomic(HUB_CONFIG_PATH, io_buf, (size_t)len);
 }
 
 int hub_config_init(void)
@@ -186,11 +175,11 @@ int hub_config_init(void)
 	struct fs_file_t f;
 	fs_file_t_init(&f);
 	if (fs_open(&f, HUB_CONFIG_PATH, FS_O_READ) == 0) {
-		char buf[1024] = {0};
-		ssize_t n = fs_read(&f, buf, sizeof(buf) - 1);
+		ssize_t n = fs_read(&f, io_buf, sizeof(io_buf) - 1);
 		(void)fs_close(&f);
 		if (n > 0) {
-			char *line = buf;
+			io_buf[n] = '\0';
+			char *line = io_buf;
 			while (line && *line) {
 				char *nl = strchr(line, '\n');
 				if (nl) {
@@ -221,6 +210,18 @@ void hub_config_get(struct hub_config *out)
 	k_mutex_unlock(&cfg_lock);
 }
 
+bool hub_config_battery_mode(void)
+{
+	k_mutex_lock(&cfg_lock, K_FOREVER);
+	if (!initialized) {
+		set_defaults(&current_cfg);
+		initialized = true;
+	}
+	bool mode = current_cfg.battery_mode;
+	k_mutex_unlock(&cfg_lock);
+	return mode;
+}
+
 int hub_config_update_form(const char *form)
 {
 	if (!form) {
@@ -231,7 +232,7 @@ int hub_config_update_form(const char *form)
 		set_defaults(&current_cfg);
 		initialized = true;
 	}
-	struct hub_config next = current_cfg;
+	scratch_cfg = current_cfg;
 	const char *p = form;
 	while (p && *p) {
 		const char *amp = strchr(p, '&');
@@ -243,33 +244,47 @@ int hub_config_update_form(const char *form)
 			memcpy(key, p, klen);
 			key[klen] = '\0';
 			url_decode(val, sizeof(val), eq + 1, seg - (size_t)(eq - p) - 1);
-			apply_kv(&next, key, val);
+			apply_kv(&scratch_cfg, key, val);
 		}
 		p = amp ? amp + 1 : NULL;
 	}
-	int ret = save_locked(&next);
+	if (memcmp(&scratch_cfg, &current_cfg, sizeof(scratch_cfg)) == 0) {
+		k_mutex_unlock(&cfg_lock);
+		return 0;
+	}
+	bool power_changed = scratch_cfg.battery_mode != current_cfg.battery_mode;
+	bool new_battery_mode = scratch_cfg.battery_mode;
+	int ret = save_locked(&scratch_cfg);
 	if (!ret) {
-		current_cfg = next;
+		current_cfg = scratch_cfg;
 	}
 	k_mutex_unlock(&cfg_lock);
+	if (!ret && power_changed) {
+		desk_hub_network_apply_power_mode(new_battery_mode);
+	}
 	return ret;
 }
 
 int hub_config_to_json(char *out, size_t capacity)
 {
-	struct hub_config c;
-	hub_config_get(&c);
+	k_mutex_lock(&cfg_lock, K_FOREVER);
+	if (!initialized) {
+		set_defaults(&current_cfg);
+		initialized = true;
+	}
+	const struct hub_config *c = &current_cfg;
 	int n = snprintf(out, capacity,
 			 "{\"city\":\"%s\",\"lat\":\"%s\",\"lon\":\"%s\",\"stop_id\":\"%s\","
 			 "\"stop_name\":\"%s\",\"team_id\":%d,\"tz\":\"%s\",\"cards\":\"%s\","
 			 "\"focus_min\":%d,\"break_min\":%d,\"hydrate_min\":%d,"
-			 "\"auto_rotate\":%d,\"auto_home\":%s,\"ai_provider\":\"%s\","
-			 "\"ai_url\":\"%s\",\"ai_model\":\"%s\",\"ai_has_key\":%s,"
-			 "\"ai_enabled\":%s}",
-			 c.city, c.lat, c.lon, c.stop_id, c.stop_name, c.team_id, c.tz, c.cards,
-			 c.focus_min, c.break_min, c.hydrate_min, c.auto_rotate,
-			 c.auto_home ? "true" : "false", c.ai_provider, c.ai_url, c.ai_model,
-			 c.ai_key[0] ? "true" : "false",
-			 hub_config_ai_ready(&c) ? "true" : "false");
+			 "\"auto_rotate\":%d,\"auto_home\":%s,\"battery_mode\":%s,"
+			 "\"ai_provider\":\"%s\",\"ai_url\":\"%s\",\"ai_model\":\"%s\","
+			 "\"ai_has_key\":%s,\"ai_enabled\":%s,\"ntp_server\":\"%s\"}",
+			 c->city, c->lat, c->lon, c->stop_id, c->stop_name, c->team_id, c->tz,
+			 c->cards, c->focus_min, c->break_min, c->hydrate_min, c->auto_rotate,
+			 c->auto_home ? "true" : "false", c->battery_mode ? "true" : "false",
+			 c->ai_provider, c->ai_url, c->ai_model, c->ai_key[0] ? "true" : "false",
+			 hub_config_ai_ready(c) ? "true" : "false", c->ntp_server);
+	k_mutex_unlock(&cfg_lock);
 	return (n < 0 || (size_t)n >= capacity) ? -ENOSPC : 0;
 }

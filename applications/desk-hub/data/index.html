@@ -47,6 +47,7 @@
           </select>
         </div>
         <label class="toggle-row"><input id="prof-autohome" type="checkbox" checked> Boot straight into Living Home</label>
+        <label class="toggle-row"><input id="prof-battery" type="checkbox"> Battery saver mode (pause AI, slow weather/transit polling)</label>
         <footer>Hardware: <strong>L / R</strong> switches cards · <strong>Select</strong> acts or pets · <strong>Hold L+R</strong> opens menu.</footer>
       </aside>
     </div>
@@ -93,13 +94,19 @@
           <div>
             <label for="prof-tz">Timezone</label>
             <select id="prof-tz" style="width:100%">
-              <option value="CET" selected>Europe (CET / CEST auto)</option>
+              <option value="CET" selected>Europe Central (CET / CEST auto)</option>
+              <option value="GMT">UK / Ireland (GMT / BST auto)</option>
+              <option value="EET">Europe Eastern (EET / EEST auto)</option>
+              <option value="EST">US Eastern (EST / EDT auto)</option>
+              <option value="CST">US Central (CST / CDT auto)</option>
+              <option value="MST">US Mountain (MST / MDT auto)</option>
+              <option value="PST">US Pacific (PST / PDT auto)</option>
               <option value="UTC">UTC</option>
               <option value="1">UTC+1 (fixed)</option>
               <option value="2">UTC+2 (fixed)</option>
-              <option value="3">UTC+3</option>
-              <option value="-5">UTC-5 (EST)</option>
-              <option value="-8">UTC-8 (PST)</option>
+              <option value="3">UTC+3 (fixed)</option>
+              <option value="-5">UTC-5 (fixed)</option>
+              <option value="-8">UTC-8 (fixed)</option>
             </select>
           </div>
           <div>
@@ -197,6 +204,12 @@
       <button id="wifi-connect" class="primary">Save and connect</button></fieldset></form>
     <p id="wifi-message" class="notice" role="status" aria-live="polite"></p>
     <footer>Turn STA on in device Settings before scanning or connecting. Changing networks disconnects this page. Reopen the hub at its new address. If connection fails, join Desk-Hub-Setup and open 192.168.0.1. The simulator does not configure your computer's Wi-Fi.</footer>
+  </div>
+  <div class="panel" style="margin-top:1.5rem"><h2>System &amp; Clock</h2>
+    <p id="sys-state" role="status">Loading device diagnostics…</p>
+    <div class="field"><label for="sys-ntp">Custom NTP server (optional)</label><input id="sys-ntp" maxlength="63" placeholder="e.g. fritz.box (blank uses pool.ntp.org + fallbacks)"></div>
+    <div class="actions"><button id="sys-sync" class="primary" type="button">Sync clock now</button><button id="sys-ntp-save" type="button">Save NTP</button><button id="sys-refresh" type="button">Refresh</button></div>
+    <p class="notice" id="sys-message" role="status" aria-live="polite"></p>
   </div>
   <div class="panel" style="margin-top:1.5rem"><h2>Firmware</h2><p id="firmware-state">Checking firmware update support…</p>
     <div id="firmware-controls" hidden>
@@ -394,7 +407,7 @@ $('example').onchange=async()=>{const file=$('example').value;if(!file)return;if
 
 function switchTab(tab){
   for(const other of ['hub','settings','studio']){$(other).hidden=other!==tab;$(other+'-tab').setAttribute('aria-selected',String(other===tab))}
-  if(tab==='settings'){stopPreview();if(firmwareAvailable)refreshFirmware();if(wifiAvailable)openWifiSettings()}
+  if(tab==='settings'){stopPreview();refreshSystem();if(firmwareAvailable)refreshFirmware();if(wifiAvailable)openWifiSettings()}
   else if(tab==='hub'){clearTimeout(wifiTimer);openHub()}
   else{stopPreview();clearTimeout(wifiTimer)}
 }
@@ -423,6 +436,8 @@ function applyConfigToForm(c){
   const rot=Number(hubCfg.auto_rotate??30);
   $('prof-rotate').value=String(rot>0&&rot<30?30:rot);
   $('prof-autohome').checked=hubCfg.auto_home!==false;
+  if($('prof-battery'))$('prof-battery').checked=!!hubCfg.battery_mode;
+  if($('sys-ntp'))$('sys-ntp').value=hubCfg.ntp_server||'';
   renderAppChoices();
   syncAiForm(hubCfg.ai_provider||'off',false);
 }
@@ -461,6 +476,7 @@ function readConfigFromForm(){
     hydrate_min:Math.max(5,Math.min(180,Number($('prof-hydr').value)||45)),
     auto_rotate:(()=>{const v=Number($('prof-rotate').value)||0;return v<=0?0:Math.max(30,Math.min(300,v))})(),
     auto_home:$('prof-autohome').checked?1:0,
+    battery_mode:$('prof-battery')?.checked?1:0,
   };
 }
 async function loadConfig(){try{applyConfigToForm(JSON.parse(await api('/api/config')))}catch{}}
@@ -552,6 +568,34 @@ $('ssid').oninput=()=>{$('wifi-networks').value='';$('password').disabled=false}
 $('wifi-form').onsubmit=async event=>{event.preventDefault();if(wifiBusy||wifiConnecting||wifiState?.scanning||!wifiState?.enabled||(wifiState?.sta_enabled===false&&!wifiState?.ap_mode))return;const ssid=$('ssid').value,password=$('password').disabled?'':$('password').value;const bytes=new TextEncoder();if(!ssid||bytes.encode(ssid).length>32)return wifiMessage('Network names must contain 1–32 bytes.',true);if(password&&(bytes.encode(password).length<8||bytes.encode(password).length>63))return wifiMessage('Passwords must contain 8–63 bytes, or be empty for an open network.',true);wifiBusy=true;wifiButtons();clearTimeout(wifiTimer);wifiMessage('Saving network…');try{const result=await api('/api/wifi/connect',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({ssid,password}).toString()});wifiConnecting=!wifiState?.ap_mode;$('password').value='';wifiMessage(result)}catch(error){wifiMessage('Could not confirm the connection change. '+error.message+' If the hub disconnected, reopen it at its new address or join Desk-Hub-Setup.',true)}finally{wifiBusy=false;wifiButtons()}};
 
 function firmwareMessage(text,error=false){$('firmware-message').textContent=text;$('firmware-message').classList.toggle('error',error)}
+function sysMsg(text,error=false){$('sys-message').textContent=text;$('sys-message').classList.toggle('error',error)}
+async function refreshSystem(){
+  try{
+    const s=JSON.parse(await api('/api/system'));
+    const up=`${Math.floor(s.uptime_sec/3600)}h ${Math.floor((s.uptime_sec%3600)/60)}m`;
+    const net=s.connected?`${s.ip||'no IP'}${s.ssid?' ('+s.ssid+(s.rssi?`, ${s.rssi} dBm`:'')+')':''}`:s.ap_mode?'AP 192.168.0.1':'Offline';
+    const clk=s.clock_synced?`${s.utc} (synced ${s.clock_age_sec}s ago)`:`${s.utc||'unset'} (not yet synced)`;
+    const fs=s.fs_total_kb?`${s.fs_free_kb.toLocaleString()} / ${s.fs_total_kb.toLocaleString()} KiB free`:'unavailable';
+    const bat=s.battery_available?`${(s.battery_mv/1000).toFixed(2)} V${s.battery_pct>=0?` (${s.battery_pct}%)`:''}`:'unavailable';
+    $('sys-state').textContent=`v${s.version} · Up ${up} · Battery: ${bat} · Net: ${net} · Clock: ${clk} · Storage: ${fs}`;
+  }catch(e){$('sys-state').textContent='Diagnostics unavailable: '+e.message}
+}
+$('sys-refresh').onclick=refreshSystem;
+$('sys-sync').onclick=async()=>{
+  sysMsg('Syncing clock with SNTP…');
+  try{
+    const r=JSON.parse(await api('/api/clock/sync',{method:'POST'}));
+    sysMsg(`Clock synced: ${r.utc}`);
+    await refreshSystem();
+  }catch(e){let msg=e.message;try{msg=JSON.parse(msg).error||msg}catch{}sysMsg(msg,true)}
+};
+$('sys-ntp-save').onclick=async()=>{
+  try{
+    const updated=JSON.parse(await api('/api/config',{method:'PUT',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({ntp_server:$('sys-ntp').value.trim()}).toString()}));
+    applyConfigToForm(updated);
+    sysMsg(updated.ntp_server?`Custom NTP server set to ${updated.ntp_server}.`:'Using default SNTP servers (pool.ntp.org + fallbacks).');
+  }catch(e){sysMsg(e.message,true)}
+};
 function firmwareButtons(){const state=firmwareState;const safe=state&&state.confirmed&&state.next_boot==='normal';$('firmware-upload').disabled=firmwareBusy||!safe;$('firmware-confirm').disabled=firmwareBusy||!state||state.confirmed||state.next_boot==='test';$('firmware-reboot').disabled=firmwareBusy||!state;$('firmware-file').disabled=firmwareBusy||!safe;$('firmware-refresh').disabled=firmwareBusy}
 async function fetchFirmwareState(){try{firmwareState=JSON.parse(await api('/api/firmware'));const state=firmwareState;const description=state.next_boot==='test'?'Update staged. Restart to test it.':state.next_boot==='revert'?'Test firmware. Restart will revert unless you keep it.':state.confirmed?'Confirmed firmware.':'Initial firmware is unconfirmed. Keep it before uploading updates.';$('firmware-state').textContent=`Version ${state.version} · ${description}`;$('firmware-reboot').textContent=state.next_boot==='test'?'Restart and test':state.next_boot==='revert'?'Restart and revert':'Restart';firmwareButtons()}catch(error){firmwareState=null;firmwareMessage('Cannot reach firmware status. Wait for boot, then refresh. '+error.message,true)}finally{firmwareButtons()}}
 function refreshFirmware(){if(!firmwareRefresh)firmwareRefresh=fetchFirmwareState().finally(()=>{firmwareRefresh=null});return firmwareRefresh}

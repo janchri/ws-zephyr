@@ -706,6 +706,110 @@ end }
             os.close(fd)
         self.assertIsNone(self.process.poll())
 
+    def test_system_clock_sync_timezones_json_and_web_ota(self):
+        # 1. System diagnostics & manual clock sync endpoints
+        status, body = self.request('/api/system')
+        self.assertEqual(status, 200, body)
+        sys_info = json.loads(body)
+        for key in (
+            'version',
+            'uptime_sec',
+            'wifi_enabled',
+            'connected',
+            'ip',
+            'clock_synced',
+            'clock_age_sec',
+            'utc',
+            'fs_total_kb',
+            'fs_free_kb',
+            'battery_available',
+            'battery_mv',
+            'battery_pct',
+        ):
+            self.assertIn(key, sys_info)
+        self.assertFalse(sys_info['battery_available'])
+        self.assertEqual(sys_info['battery_pct'], -1)
+        self.assertTrue(sys_info['clock_synced'])
+        self.assertGreater(sys_info['fs_total_kb'], 0)
+
+        self.assertEqual(self.request('/api/clock/sync', 'POST', '', trusted=False)[0], 403)
+        status, body = self.request('/api/clock/sync', 'POST', '')
+        self.assertEqual(status, 200, body)
+        self.assertTrue(json.loads(body)['ok'])
+
+        # 2. Custom NTP server & battery_mode config round-trip + unchanged config write
+        orig_cfg = json.loads(self.request('/api/config')[1])
+        status, body = self.request('/api/config', 'PUT', 'ntp_server=fritz.box&battery_mode=1')
+        self.assertEqual(status, 200, body)
+        updated_cfg = json.loads(body)
+        self.assertEqual(updated_cfg['ntp_server'], 'fritz.box')
+        self.assertTrue(updated_cfg['battery_mode'])
+        self.assertEqual(self.request('/api/config', 'PUT', 'ntp_server=fritz.box')[0], 200)
+        restore_form = (
+            f"ntp_server={orig_cfg.get('ntp_server', '')}"
+            f"&battery_mode={1 if orig_cfg.get('battery_mode') else 0}"
+        )
+        self.assertEqual(self.request('/api/config', 'PUT', restore_form)[0], 200)
+
+        # 3. Lua clock.synced, DST rules (EU & US), JSON parser edge cases
+        self.launch(
+            r'''return {render=function()
+            local c = hub.clock()
+            assert(c.synced == true, "expected synced=true")
+            local dev = hub.device()
+            assert(dev.battery_available == false, "expected simulator battery_available=false")
+            local cet_w = hub.time.local_time("CET", "2026-03-29T00:59:00Z")
+            local cet_s = hub.time.local_time("CET", "2026-03-29T01:00:00Z")
+            assert(cet_w.label == "CET" and cet_w.hour == 1, cet_w.date)
+            assert(cet_s.label == "CEST" and cet_s.hour == 3, cet_s.date)
+            local uk_w = hub.time.local_time("GMT", "2026-10-25T01:00:00Z")
+            local uk_s = hub.time.local_time("GMT", "2026-07-01T12:00:00Z")
+            assert(uk_w.label == "GMT" and uk_w.hour == 1, uk_w.date)
+            assert(uk_s.label == "BST" and uk_s.hour == 13, uk_s.date)
+            local est_w = hub.time.local_time("EST", "2026-03-08T06:59:00Z")
+            local est_s = hub.time.local_time("EST", "2026-03-08T07:00:00Z")
+            local est_e = hub.time.local_time("EST", "2026-11-01T06:00:00Z")
+            assert(est_w.label == "EST" and est_w.hour == 1, est_w.date)
+            assert(est_s.label == "EDT" and est_s.hour == 3, est_s.date)
+            assert(est_e.label == "EST" and est_e.hour == 1, est_e.date)
+            local pst_s = hub.time.local_time("PST", "2026-07-04T19:00:00Z")
+            assert(pst_s.label == "PDT" and pst_s.hour == 12, pst_s.date)
+            local d, err = hub.http.json_decode('{"a":1,"s":"\\u0041\\ud83d","n":-42.5}', true)
+            assert(d and d.a == 1 and d.s == "A?" and d.n == -42.5, tostring(err))
+            local bad, berr = hub.http.json_decode('{"a":1} trailing', true)
+            assert(bad == nil and berr, "expected trailing error")
+            local nested = string.rep("[", 20) .. string.rep("]", 20)
+            local deep, derr = hub.http.json_decode(nested, true)
+            assert(deep == nil and derr, "expected depth error")
+            error("ALL_CHECKS_PASSED")
+        end}'''
+        )
+        self.wait_error('ALL_CHECKS_PASSED')
+
+        # 4. Streaming web UI OTA update (/api/web) + sync_data.py dry-run
+        status, orig_html = self.request('/index.html')
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            self.request('/api/web', 'PUT', '<!doctype html><html>ok</html>', trusted=False)[0],
+            403,
+        )
+        self.assertEqual(self.request('/api/web', 'PUT', 'not html at all')[0], 400)
+        test_html = '<!doctype html><html><title>OTA-TEST</title></html>'
+        self.assertEqual(self.request('/api/web', 'PUT', test_html)[0], 200)
+        self.assertEqual(self.request('/index.html'), (200, test_html))
+        self.assertEqual(self.request('/api/web', 'PUT', orig_html)[0], 200)
+        self.assertEqual(self.request('/index.html'), (200, orig_html))
+
+        sync_script = ROOT / 'applications/desk-hub/tools/sync_data.py'
+        res = subprocess.run(
+            [os.sys.executable, str(sync_script), BASE, '--dry-run'],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('Done (', res.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

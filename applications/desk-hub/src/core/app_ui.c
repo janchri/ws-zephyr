@@ -184,8 +184,8 @@ void app_ui_text_center_at(int center_x, int y, const char *text, int scale, boo
 	lv_obj_set_x(label, center_x - lv_obj_get_width(label) / 2);
 }
 
-void app_ui_process(void)
+uint32_t app_ui_process(void)
 {
 	update_dock_buttons();
-	(void)lv_timer_handler();
+	return lv_timer_handler();
 }

@@ -19,7 +19,6 @@
 
 #define MEM_DIR   "/data/memories"
 #define LIFE_PATH "/data/pet_life.cfg"
-#define LIFE_TMP  "/data/pet_life.tmp"
 
 #ifdef CONFIG_BOARD_NATIVE_SIM
 int desk_hub_native_reset_memory(const char *name);
@@ -188,9 +187,7 @@ int avatar_store_write(const char *name, const char *source, size_t length)
 		return ret;
 	}
 	char path[sizeof(AVATAR_DIR) + AVATAR_NAME_MAX + 6];
-	char tmp[sizeof(AVATAR_DIR) + AVATAR_NAME_MAX + 6];
 	snprintk(path, sizeof(path), AVATAR_DIR "/%s.lua", name);
-	snprintk(tmp, sizeof(tmp), AVATAR_DIR "/%s.tmp", name);
 
 	k_mutex_lock(&avatar_lock, K_FOREVER);
 	if (!length) {
@@ -202,27 +199,7 @@ int avatar_store_write(const char *name, const char *source, size_t length)
 		k_mutex_unlock(&avatar_lock);
 		return ret;
 	}
-	struct fs_file_t file;
-	fs_file_t_init(&file);
-	ret = fs_open(&file, tmp, FS_O_CREATE | FS_O_WRITE | FS_O_TRUNC);
-	if (!ret) {
-		ssize_t n = fs_write(&file, source, length);
-		ret = n < 0 ? (int)n : (size_t)n != length ? -EIO : fs_sync(&file);
-		int close_ret = fs_close(&file);
-		if (!ret) {
-			ret = close_ret;
-		}
-	}
-	if (!ret) {
-		struct fs_dirent info;
-		if (fs_stat(path, &info) == 0) {
-			(void)fs_unlink(path);
-		}
-		ret = fs_rename(tmp, path);
-	}
-	if (ret) {
-		(void)fs_unlink(tmp);
-	}
+	ret = script_store_write_file_atomic(path, source, length);
 	k_mutex_unlock(&avatar_lock);
 	return ret;
 }
@@ -255,6 +232,10 @@ int avatar_store_set_active(const char *name)
 		return -ENOENT;
 	}
 	k_mutex_lock(&avatar_lock, K_FOREVER);
+	if (!strcmp(active_avatar, name)) {
+		k_mutex_unlock(&avatar_lock);
+		return 0;
+	}
 	snprintk(active_avatar, sizeof(active_avatar), "%s", name);
 	int ret = settings_save_one("desk_avatar/active", active_avatar, strlen(active_avatar));
 	k_mutex_unlock(&avatar_lock);
@@ -272,33 +253,14 @@ bool avatar_store_get_calm(void)
 int avatar_store_set_calm(bool calm)
 {
 	k_mutex_lock(&avatar_lock, K_FOREVER);
+	if (calm_mode == calm) {
+		k_mutex_unlock(&avatar_lock);
+		return 0;
+	}
 	calm_mode = calm;
 	uint8_t val = calm ? 1 : 0;
 	int ret = settings_save_one("desk_avatar/calm", &val, sizeof(val));
 	k_mutex_unlock(&avatar_lock);
-	return ret;
-}
-
-static int atomic_write_locked(const char *path, const char *tmp, const char *text, size_t length)
-{
-	struct fs_file_t f;
-	fs_file_t_init(&f);
-	int ret = fs_open(&f, tmp, FS_O_CREATE | FS_O_WRITE | FS_O_TRUNC);
-	if (!ret) {
-		ssize_t n = length ? fs_write(&f, text, length) : 0;
-		ret = (n == (ssize_t)length) ? fs_sync(&f) : -EIO;
-		int cret = fs_close(&f);
-		if (!ret) {
-			ret = cret;
-		}
-	}
-	if (!ret) {
-		(void)fs_unlink(path);
-		ret = fs_rename(tmp, path);
-	}
-	if (ret) {
-		(void)fs_unlink(tmp);
-	}
 	return ret;
 }
 
@@ -344,13 +306,12 @@ int avatar_store_memory_write(const char *name, const char *text, size_t length)
 	if (!valid_id(name) || (!text && length > 0) || length > COMPANION_MEMORY_MAX) {
 		return -EINVAL;
 	}
-	char path[96], tmp[104];
+	char path[96];
 	snprintk(path, sizeof(path), MEM_DIR "/%s.md", name);
-	snprintk(tmp, sizeof(tmp), MEM_DIR "/%s.tmp", name);
 	k_mutex_lock(&avatar_lock, K_FOREVER);
 	int ret = fs_mkdir(MEM_DIR);
 	if (!ret || ret == -EEXIST) {
-		ret = atomic_write_locked(path, tmp, text, length);
+		ret = script_store_write_file_atomic(path, text, length);
 	}
 	k_mutex_unlock(&avatar_lock);
 	return ret;
@@ -401,7 +362,7 @@ int avatar_store_life_write(const char *text, size_t length)
 		return -EINVAL;
 	}
 	k_mutex_lock(&avatar_lock, K_FOREVER);
-	int ret = atomic_write_locked(LIFE_PATH, LIFE_TMP, text, length);
+	int ret = script_store_write_file_atomic(LIFE_PATH, text, length);
 	k_mutex_unlock(&avatar_lock);
 	return ret;
 }

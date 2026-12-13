@@ -9,6 +9,7 @@
 #include "app_runtime.h"
 #include "app_ui.h"
 #include "avatar_store.h"
+#include "battery.h"
 #include "draw_buf.h"
 #include "hub_config.h"
 #include "network.h"
@@ -119,6 +120,8 @@ static int clock_source(lua_State *L)
 	    !strftime(date_text, sizeof(date_text), "%Y-%m-%d", &utc)) {
 		return luaL_error(L, "clock out of range");
 	}
+	bool synced = false;
+	desk_hub_network_clock_status(&synced, NULL);
 	lua_newtable(L);
 	text(L, "time", time_text);
 	text(L, "date", date_text);
@@ -128,6 +131,8 @@ static int clock_source(lua_State *L)
 	integer(L, "year", utc.tm_year + 1900);
 	integer(L, "month", utc.tm_mon + 1);
 	integer(L, "day", utc.tm_mday);
+	lua_pushboolean(L, synced);
+	lua_setfield(L, -2, "synced");
 	return 1;
 }
 
@@ -415,6 +420,8 @@ static int config_source(lua_State *L)
 	integer(L, "auto_rotate", c.auto_rotate);
 	lua_pushboolean(L, c.auto_home);
 	lua_setfield(L, -2, "auto_home");
+	lua_pushboolean(L, c.battery_mode);
+	lua_setfield(L, -2, "battery_mode");
 	text(L, "ai_provider", c.ai_provider);
 	text(L, "ai_model", c.ai_model);
 	lua_pushboolean(L, hub_config_ai_ready(&c));
@@ -424,12 +431,22 @@ static int config_source(lua_State *L)
 
 static int device_source(lua_State *L)
 {
+	struct desk_hub_battery_status bat;
+	desk_hub_battery_status(&bat);
 	lua_newtable(L);
 	lua_pushboolean(L, desk_hub_network_wifi_is_enabled());
 	lua_setfield(L, -2, "wifi_enabled");
 	lua_pushboolean(L, desk_hub_network_ap_is_enabled());
 	lua_setfield(L, -2, "ap_mode");
 	text(L, "setup_hint", desk_hub_platform_setup_hint());
+	lua_pushboolean(L, bat.available);
+	lua_setfield(L, -2, "battery_available");
+	if (bat.available) {
+		integer(L, "battery_mv", bat.voltage_mv);
+		if (bat.soc_pct >= 0) {
+			integer(L, "battery_pct", bat.soc_pct);
+		}
+	}
 	return 1;
 }
 
@@ -584,7 +601,9 @@ static int run_frames(lua_State *L, int interval)
 	int64_t next = 0;
 	while (true) {
 		enum desk_hub_event event;
-		bool received = app_runtime_next_event(&event) == 0;
+		int64_t now = k_uptime_get();
+		uint32_t wait_ms = now < next ? (uint32_t)MIN(next - now, 100LL) : 0U;
+		bool received = app_runtime_next_event_timeout(&event, wait_ms) == 0;
 		if (received && event == DESK_HUB_EVENT_BACK) {
 			break;
 		}
@@ -621,6 +640,14 @@ static int run_frames(lua_State *L, int interval)
 		interval = read_app_interval(L, interval);
 		next = frame_start + interval;
 	}
+	lua_settop(L, 1);
+	lua_pushliteral(L, "on_exit");
+	lua_rawget(L, 1);
+	if (lua_isfunction(L, -1)) {
+		instructions = 0;
+		(void)lua_pcall(L, 0, 0, 0);
+	}
+	lua_settop(L, 1);
 	return 0;
 }
 

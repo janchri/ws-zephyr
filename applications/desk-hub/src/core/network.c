@@ -5,6 +5,7 @@
  */
 
 #include "network.h"
+#include "hub_config.h"
 #include "web.h"
 
 #include <errno.h>
@@ -214,10 +215,43 @@ static void connect_work_handler(struct k_work *work)
 
 	if (ret != 0) {
 		LOG_WRN("Wi-Fi reconnect request failed: %d", ret);
-		if (ret != -ENOENT) {
+		if (ret == -ENOENT) {
+			if (default_attempted || preferred_attempted || saved_network_index > 1) {
+				default_attempted = false;
+				preferred_attempted = false;
+				saved_network_index = 0;
+				k_work_reschedule(&connect_work, K_SECONDS(5));
+			}
+		} else {
 			k_work_reschedule(&connect_work, K_SECONDS(1));
 		}
 	}
+}
+
+static void apply_station_power_save_work(struct k_work *work)
+{
+	ARG_UNUSED(work);
+	if (!station || !wifi_enabled || ap_mode || !station_ready) {
+		return;
+	}
+	struct wifi_ps_params ps = {
+		.type = WIFI_PS_PARAM_STATE,
+		.enabled = WIFI_PS_ENABLED,
+		.listen_interval = 10,
+	};
+	int ret = net_mgmt(NET_REQUEST_WIFI_PS, station, &ps, sizeof(ps));
+	if (ret == 0) {
+		LOG_INF("Wi-Fi modem-sleep enabled (listen_interval=%u)", ps.listen_interval);
+	} else {
+		LOG_WRN("Could not configure Wi-Fi power save: %d", ret);
+	}
+}
+static K_WORK_DEFINE(power_save_work, apply_station_power_save_work);
+
+void desk_hub_network_apply_power_mode(bool battery_mode)
+{
+	ARG_UNUSED(battery_mode);
+	k_work_submit(&power_save_work);
 }
 
 static void network_event_handler(struct net_mgmt_event_callback *callback, uint64_t event,
@@ -267,6 +301,7 @@ static void network_event_handler(struct net_mgmt_event_callback *callback, uint
 				LOG_INF("Desk Hub address: %s",
 					net_addr_ntop(NET_AF_INET, address, text, sizeof(text)));
 			}
+			k_work_submit(&power_save_work);
 			k_work_reschedule(&start_setup_http, K_NO_WAIT);
 		}
 		break;
@@ -488,6 +523,7 @@ static void connect_saved_network_work(struct k_work *work)
 		(void)net_mgmt(NET_REQUEST_WIFI_DISCONNECT, station, NULL, 0);
 	}
 	station_ready = false;
+	k_sem_reset(&ipv4_ready);
 	default_attempted = false;
 	preferred_attempted = false;
 	saved_network_index = 0;
@@ -740,15 +776,17 @@ int desk_hub_network_wifi_enable(void)
 
 int desk_hub_network_wifi_disable(void)
 {
+	bool was_enabled = wifi_enabled;
 	wifi_enabled = false;
 	station_enabled = false;
-	int save_ret = save_radio_state();
+	int save_ret = was_enabled ? save_radio_state() : 0;
 	k_mutex_lock(&scan_lock, K_FOREVER);
 	scanning = false;
 	scan_count = 0;
 	scan_error = 0;
 	k_mutex_unlock(&scan_lock);
 	station_ready = false;
+	k_sem_reset(&ipv4_ready);
 	k_work_cancel_delayable(&start_setup_ap);
 	k_work_cancel_delayable(&start_setup_http);
 	k_work_cancel_delayable(&connect_work);
@@ -811,6 +849,7 @@ int desk_hub_network_ap_enable(void)
 	scan_error = 0;
 	k_mutex_unlock(&scan_lock);
 	station_ready = false;
+	k_sem_reset(&ipv4_ready);
 	int ret =
 		station == NULL ? -ENODEV : net_mgmt(NET_REQUEST_WIFI_DISCONNECT, station, NULL, 0);
 	k_work_reschedule(&start_setup_ap, K_SECONDS(1));
@@ -822,28 +861,103 @@ bool desk_hub_network_ap_is_enabled(void)
 	return ap_mode;
 }
 
-static int synchronize_clock(void)
+void desk_hub_network_status(struct desk_hub_network_status *out)
+{
+	if (!out) {
+		return;
+	}
+	memset(out, 0, sizeof(*out));
+	out->wifi_enabled = wifi_enabled;
+	out->ap_mode = ap_mode;
+	out->connected = station_ready;
+	if (!wifi_enabled) {
+		return;
+	}
+	if (ap_mode) {
+		snprintf(out->ssid, sizeof(out->ssid), "%s", SETUP_SSID);
+		if (setup_ap_ready) {
+			snprintf(out->ip, sizeof(out->ip), "192.168.0.1");
+		}
+		return;
+	}
+	if (station != NULL) {
+		struct wifi_iface_status iface_status = {0};
+		if (!net_mgmt(NET_REQUEST_WIFI_IFACE_STATUS, station, &iface_status,
+			      sizeof(iface_status))) {
+			size_t len = MIN(iface_status.ssid_len, sizeof(out->ssid) - 1);
+			memcpy(out->ssid, iface_status.ssid, len);
+			out->ssid[len] = '\0';
+			out->rssi = (int8_t)iface_status.rssi;
+		}
+		const struct net_in_addr *address =
+			net_if_ipv4_get_global_addr(station, NET_ADDR_PREFERRED);
+		if (address != NULL) {
+			(void)net_addr_ntop(NET_AF_INET, address, out->ip, sizeof(out->ip));
+		}
+	}
+}
+
+static int synchronize_clock(bool force)
 {
 	k_mutex_lock(&time_sync_lock, K_FOREVER);
-	if (time_synchronized && k_uptime_get() - time_synchronized_at < 6 * 60 * 60 * 1000LL) {
+	if (!force && time_synchronized &&
+	    k_uptime_get() - time_synchronized_at < 6 * 60 * 60 * 1000LL) {
 		k_mutex_unlock(&time_sync_lock);
 		return 0;
 	}
-	struct sntp_time timestamp;
-	int ret = sntp_simple("pool.ntp.org", 5000, &timestamp);
-	if (ret == 0) {
-		struct timespec now = {
-			.tv_sec = (time_t)timestamp.seconds,
-			.tv_nsec = (long)((uint64_t)timestamp.fraction * 1000000000ULL >> 32)};
-		ret = sys_clock_settime(SYS_CLOCK_REALTIME, &now);
+	struct hub_config cfg;
+	hub_config_get(&cfg);
+	const char *servers[4];
+	size_t count = 0;
+	if (cfg.ntp_server[0]) {
+		servers[count++] = cfg.ntp_server;
 	}
-	if (ret == 0) {
-		time_synchronized = true;
-		time_synchronized_at = k_uptime_get();
-		LOG_INF("Clock synchronized with SNTP");
+	servers[count++] = "pool.ntp.org";
+	servers[count++] = "time.cloudflare.com";
+	servers[count++] = "time.google.com";
+
+	int ret = -ETIMEDOUT;
+	struct sntp_time timestamp;
+	for (size_t i = 0; i < count; ++i) {
+		ret = sntp_simple(servers[i], 5000, &timestamp);
+		if (ret == 0) {
+			struct timespec now = {
+				.tv_sec = (time_t)timestamp.seconds,
+				.tv_nsec =
+					(long)((uint64_t)timestamp.fraction * 1000000000ULL >> 32)};
+			ret = sys_clock_settime(SYS_CLOCK_REALTIME, &now);
+			if (ret == 0) {
+				time_synchronized = true;
+				time_synchronized_at = k_uptime_get();
+				LOG_INF("Clock synchronized with SNTP (%s)", servers[i]);
+				break;
+			}
+		} else {
+			LOG_WRN("SNTP query to %s failed: %d", servers[i], ret);
+		}
 	}
 	k_mutex_unlock(&time_sync_lock);
 	return ret;
+}
+
+int desk_hub_network_sync_clock(bool force)
+{
+	if (!wifi_enabled || !station_ready) {
+		return -ENETDOWN;
+	}
+	return synchronize_clock(force);
+}
+
+void desk_hub_network_clock_status(bool *synced, int64_t *age_sec)
+{
+	k_mutex_lock(&time_sync_lock, K_FOREVER);
+	if (synced) {
+		*synced = time_synchronized;
+	}
+	if (age_sec) {
+		*age_sec = time_synchronized ? (k_uptime_get() - time_synchronized_at) / 1000 : -1;
+	}
+	k_mutex_unlock(&time_sync_lock);
 }
 
 int desk_hub_network_wait_station(void)
@@ -852,5 +966,5 @@ int desk_hub_network_wait_station(void)
 		return -ENETDOWN;
 	}
 	k_sem_give(&ipv4_ready);
-	return synchronize_clock();
+	return synchronize_clock(false);
 }
