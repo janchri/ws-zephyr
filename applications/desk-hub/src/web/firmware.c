@@ -34,6 +34,7 @@ LOG_MODULE_REGISTER(desk_hub_firmware);
 	 CONFIG_MCUBOOT_UPDATE_FOOTER_SIZE - 4096)
 
 HTTP_SERVER_REGISTER_HEADER_CAPTURE(desk_hub_firmware_length, "Content-Length");
+static struct http_client_ctx *firmware_owner;
 static struct flash_img_context writer;
 static size_t received, expected, prefix_length;
 static uint8_t prefix[HEADER_SIZE];
@@ -189,14 +190,26 @@ static int firmware_handler(struct http_client_ctx *client, enum http_transactio
 	ARG_UNUSED(unused);
 	if (status == HTTP_SERVER_TRANSACTION_ABORTED ||
 	    status == HTTP_SERVER_TRANSACTION_COMPLETE) {
-		bool should_restart =
-			status == HTTP_SERVER_TRANSACTION_COMPLETE && reboot_after_response;
-		reset_request();
-		if (should_restart) {
-			k_work_reschedule(&restart, K_MSEC(750));
+		if (firmware_owner == client) {
+			bool should_restart =
+				status == HTTP_SERVER_TRANSACTION_COMPLETE && reboot_after_response;
+			reset_request();
+			firmware_owner = NULL;
+			if (should_restart) {
+				k_work_reschedule(&restart, K_MSEC(750));
+			}
 		}
 		return 0;
 	}
+	if (firmware_owner && firmware_owner != client) {
+		static const uint8_t busy[] = "Another firmware request is in progress";
+		response->status = HTTP_503_SERVICE_UNAVAILABLE;
+		response->body = busy;
+		response->body_len = sizeof(busy) - 1;
+		response->final_chunk = true;
+		return 0;
+	}
+	firmware_owner = client;
 	const char *path = (const char *)client->url_buffer;
 	bool upload = client->method == HTTP_PUT && !strcmp(path, "/api/firmware");
 	if (!started) {

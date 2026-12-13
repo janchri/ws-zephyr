@@ -117,6 +117,16 @@ static int ensure_credentials(void)
 	return ret;
 }
 
+static void set_socket_timeouts(int sock, uint32_t timeout_ms)
+{
+	struct zsock_timeval tv = {
+		.tv_sec = timeout_ms / MSEC_PER_SEC,
+		.tv_usec = (timeout_ms % MSEC_PER_SEC) * USEC_PER_MSEC,
+	};
+	(void)zsock_setsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVTIMEO, &tv, sizeof(tv));
+	(void)zsock_setsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_SNDTIMEO, &tv, sizeof(tv));
+}
+
 int desk_hub_http_client_get(const char *host, const char *path, uint32_t timeout_ms, char *body,
 			     size_t capacity, size_t *length, int *status)
 {
@@ -154,6 +164,7 @@ int desk_hub_http_client_get(const char *host, const char *path, uint32_t timeou
 		LOG_ERR("HTTPS socket creation failed for %s: %d", host, ret);
 		goto done_addr;
 	}
+	set_socket_timeouts(sock, timeout_ms);
 	sec_tag_t tags[] = {HTTP_TLS_TAG, HTTP_TLS_TAG_TELEKOM, HTTP_TLS_TAG_GTS};
 	int verify = TLS_PEER_VERIFY_REQUIRED;
 	int cache = TLS_SESSION_CACHE_ENABLED;
@@ -294,7 +305,9 @@ int desk_hub_http_client_post_json(const char *url, const char *bearer_token, co
 		ret = -errno;
 		goto done_addr;
 	}
+	set_socket_timeouts(sock, timeout_ms);
 	if (use_tls) {
+		set_socket_timeouts(sock, timeout_ms);
 		sec_tag_t tags[] = {HTTP_TLS_TAG, HTTP_TLS_TAG_TELEKOM, HTTP_TLS_TAG_GTS};
 		int verify = TLS_PEER_VERIFY_REQUIRED;
 		int cache = TLS_SESSION_CACHE_ENABLED;

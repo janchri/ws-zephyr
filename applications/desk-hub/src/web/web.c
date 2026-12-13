@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#define _POSIX_C_SOURCE 200809L
 #include "web.h"
 #include "avatar_store.h"
 #ifdef CONFIG_HTTP_CLIENT
@@ -12,13 +13,17 @@
 #include "hub_config.h"
 #include "script.h"
 #include "store.h"
+#include "battery.h"
 #include "network.h"
 #include "platform.h"
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
+#include <zephyr/app_version.h>
 #include <zephyr/fs/fs.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/clock.h>
 
 #define APPS_DIR "/data/apps"
 #define LIB_DIR  "/data/lib"
@@ -83,32 +88,13 @@ static int write_lua_file(const char *dir, const char *name, const char *body, s
 	if (ret && ret != -EEXIST) {
 		return ret;
 	}
-	char path[96], tmp[104];
+	char path[96];
 	snprintk(path, sizeof(path), "%s/%.63s", dir, name);
-	snprintk(tmp, sizeof(tmp), "%s/%.63s.tmp", dir, name);
 	if (!length) {
 		struct fs_dirent info;
 		return fs_stat(path, &info) == 0 ? fs_unlink(path) : -ENOENT;
 	}
-	struct fs_file_t file;
-	fs_file_t_init(&file);
-	ret = fs_open(&file, tmp, FS_O_CREATE | FS_O_WRITE | FS_O_TRUNC);
-	if (!ret) {
-		ssize_t n = fs_write(&file, body, length);
-		ret = n < 0 ? (int)n : (size_t)n != length ? -EIO : fs_sync(&file);
-		int close_ret = fs_close(&file);
-		if (!ret) {
-			ret = close_ret;
-		}
-	}
-	if (!ret) {
-		(void)fs_unlink(path);
-		ret = fs_rename(tmp, path);
-	}
-	if (ret) {
-		(void)fs_unlink(tmp);
-	}
-	return ret;
+	return script_store_write_file_atomic(path, body, length);
 }
 
 static int list_lua_dir(const char *dir_path, bool with_names, char *response, size_t capacity)
@@ -288,6 +274,54 @@ static int list_apps(char *response, size_t capacity)
 	return 200;
 }
 
+static void format_utc_now(char *buf, size_t cap)
+{
+	struct timespec now;
+	struct tm utc;
+	if (sys_clock_gettime(SYS_CLOCK_REALTIME, &now) == 0 && gmtime_r(&now.tv_sec, &utc) &&
+	    strftime(buf, cap, "%Y-%m-%dT%H:%M:%SZ", &utc) > 0) {
+		return;
+	}
+	buf[0] = '\0';
+}
+
+static int system_status_json(char *response, size_t capacity)
+{
+	struct desk_hub_network_status net;
+	desk_hub_network_status(&net);
+	bool synced = false;
+	int64_t age_sec = -1;
+	desk_hub_network_clock_status(&synced, &age_sec);
+	char utc[24];
+	format_utc_now(utc, sizeof(utc));
+
+	unsigned long fs_total_kb = 0, fs_free_kb = 0;
+	if (script_store_available()) {
+		struct fs_statvfs stat;
+		if (fs_statvfs("/data", &stat) == 0) {
+			fs_total_kb =
+				(unsigned long)(((uint64_t)stat.f_blocks * stat.f_frsize) / 1024U);
+			fs_free_kb =
+				(unsigned long)(((uint64_t)stat.f_bfree * stat.f_frsize) / 1024U);
+		}
+	}
+	struct desk_hub_battery_status bat;
+	desk_hub_battery_status(&bat);
+	int n = snprintf(response, capacity,
+			 "{\"version\":\"%s\",\"uptime_sec\":%lld,\"wifi_enabled\":%s,"
+			 "\"ap_mode\":%s,\"connected\":%s,\"ssid\":\"%s\",\"ip\":\"%s\","
+			 "\"rssi\":%d,\"clock_synced\":%s,\"clock_age_sec\":%lld,"
+			 "\"utc\":\"%s\",\"fs_total_kb\":%lu,\"fs_free_kb\":%lu,"
+			 "\"battery_available\":%s,\"battery_mv\":%d,\"battery_pct\":%d}",
+			 APP_VERSION_STRING, (long long)(k_uptime_get() / 1000),
+			 net.wifi_enabled ? "true" : "false", net.ap_mode ? "true" : "false",
+			 net.connected ? "true" : "false", net.ssid, net.ip, (int)net.rssi,
+			 synced ? "true" : "false", (long long)age_sec, utc, fs_total_kb,
+			 fs_free_kb, bat.available ? "true" : "false", (int)bat.voltage_mv,
+			 (int)bat.soc_pct);
+	return (n < 0 || (size_t)n >= capacity) ? 500 : 200;
+}
+
 int web_request(const char *method, const char *path, const char *body, size_t length,
 		char *response, size_t capacity, const char **content_type)
 {
@@ -304,6 +338,30 @@ int web_request(const char *method, const char *path, const char *body, size_t l
 		snprintf(response, capacity, "{\"wifi\":%s,\"firmware\":%s}",
 			 desk_hub_platform_has_wifi_settings() ? "true" : "false",
 			 IS_ENABLED(CONFIG_DESK_HUB_FIRMWARE_UPDATE) ? "true" : "false");
+		return 200;
+	}
+	if (!strcmp(method, "GET") && !strcmp(path, "/api/system")) {
+		*content_type = "application/json";
+		return system_status_json(response, capacity);
+	}
+	if (!strcmp(method, "POST") && !strcmp(path, "/api/clock/sync")) {
+		*content_type = "application/json";
+		int ret = desk_hub_network_sync_clock(true);
+		bool synced = false;
+		int64_t age_sec = -1;
+		desk_hub_network_clock_status(&synced, &age_sec);
+		char utc[24];
+		format_utc_now(utc, sizeof(utc));
+		if (ret != 0) {
+			snprintf(response, capacity,
+				 "{\"ok\":false,\"error\":\"Clock sync failed (%d)\","
+				 "\"clock_synced\":%s,\"utc\":\"%s\"}",
+				 ret, synced ? "true" : "false", utc);
+			return ret == -ENETDOWN ? 503 : 502;
+		}
+		snprintf(response, capacity,
+			 "{\"ok\":true,\"clock_synced\":%s,\"clock_age_sec\":%lld,\"utc\":\"%s\"}",
+			 synced ? "true" : "false", (long long)age_sec, utc);
 		return 200;
 	}
 	if (!strcmp(path, "/api/wifi") || !strcmp(path, "/api/wifi/scan") ||

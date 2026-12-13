@@ -39,3 +39,42 @@
 &sdhc {
 	status = "disabled";
 };
+
+/* Disable unused on-board peripherals to save power, RAM, and boot time. */
+&esp32_bt_hci {
+	status = "disabled";
+};
+
+&rtc0 {
+	status = "disabled";
+};
+
+&shtc3 {
+	status = "disabled";
+};
+
+/* Keep i2c0 enabled only so esp32_platform.c can power down unused ES8311/ES7210/SHTC3 at boot. */
+&i2c0 {
+	status = "okay";
+};
+
+&uart0 {
+	status = "disabled";
+};
+
+&usb_otg {
+	status = "disabled";
+};
+
+&cpu0 {
+	/* Run CPU at 80 MHz (lowest PLL speed keeping 80 MHz APB for Wi-Fi/PSRAM/SPI) to save battery. */
+	clock-frequency = <DT_FREQ_M(80)>;
+};
+
+&cpu1 {
+	clock-frequency = <DT_FREQ_M(80)>;
+};
+
+&fuel_gauge {
+	status = "okay";
+};

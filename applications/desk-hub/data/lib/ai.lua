@@ -114,7 +114,9 @@ local function classify_cue(ctx)
 end
 
 -- ---------- Persistent daily life stats (bond / energy / curiosity) ----------
+local LIFE_FLUSH_TICKS = 600 -- 60s at 10 Hz to minimize LittleFS flash wear
 local life, life_loaded, last_interact_min = nil, false, nil
+local life_dirty, life_dirty_ticks = false, 0
 local history = {}
 
 local function now_min_and_day()
@@ -135,11 +137,25 @@ local function default_life(day)
 end
 
 local function save_life()
-  if not (life and H.memory and H.memory.write_life) then return end
+  if not (life and H.memory and H.memory.write_life) then return false end
   local txt = fmt("day=%d\npets=%d\ncups=%d\nfocus=%d\ngoals=%d\nrushes=%d\nbond=%d\nenergy=%d\ncuriosity=%d\nlast=%s\n",
     life.day, life.pets, life.cups, life.focus, life.goals, life.rushes,
     life.bond, life.energy, life.curiosity, life.last)
-  H.memory.write_life(txt)
+  if H.memory.write_life(txt) then
+    life_dirty = false
+    life_dirty_ticks = 0
+    return true
+  end
+  return false
+end
+
+local function flush_life(force)
+  if not life_dirty then return false end
+  if not force then
+    life_dirty_ticks = life_dirty_ticks + 1
+    if life_dirty_ticks < LIFE_FLUSH_TICKS then return false end
+  end
+  return save_life()
 end
 
 local function ensure_life()
@@ -215,7 +231,7 @@ local function record_event(kind)
   else
     life.last = kind:sub(1, 23)
   end
-  save_life()
+  life_dirty = true
 end
 
 -- ---------- Prompt building & response parsing ----------
@@ -370,6 +386,8 @@ local pending = nil
 local function enabled()
   local cfg = H.config and H.config() or {}
   local dev = H.device and H.device() or {}
+  local low_bat = dev.battery_available == true and dev.battery_pct ~= nil and dev.battery_pct <= 20
+  if cfg.battery_mode == true or low_bat then return false end
   return cfg.ai_enabled == true and dev.wifi_enabled ~= false and not dev.ap_mode
 end
 
@@ -430,6 +448,7 @@ return {
   request = request,
   poll = poll,
   event = record_event,
+  flush = flush_life,
   life_snapshot = life_snapshot,
   classify_cue = classify_cue,
   build_request = build_request,

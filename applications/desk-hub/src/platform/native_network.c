@@ -9,6 +9,7 @@
 
 #include <errno.h>
 #include <stdio.h>
+#include <string.h>
 #include <zephyr/sys/atomic.h>
 
 /* The simulator starts with host networking enabled. */
@@ -43,6 +44,36 @@ int desk_hub_network_wait_station(void)
 	return desk_hub_network_wifi_is_enabled() ? 0 : -ENETDOWN;
 }
 
+int desk_hub_network_sync_clock(bool force)
+{
+	(void)force;
+	return desk_hub_network_wifi_is_enabled() ? 0 : -ENETDOWN;
+}
+
+void desk_hub_network_clock_status(bool *synced, int64_t *age_sec)
+{
+	if (synced) {
+		*synced = true;
+	}
+	if (age_sec) {
+		*age_sec = 0;
+	}
+}
+
+void desk_hub_network_status(struct desk_hub_network_status *out)
+{
+	if (!out) {
+		return;
+	}
+	memset(out, 0, sizeof(*out));
+	out->wifi_enabled = desk_hub_network_wifi_is_enabled();
+	out->connected = out->wifi_enabled;
+	if (out->wifi_enabled) {
+		snprintf(out->ssid, sizeof(out->ssid), "simulator");
+		snprintf(out->ip, sizeof(out->ip), "127.0.0.1");
+	}
+}
+
 int desk_hub_network_sta_enable(void)
 {
 	return -ENOTSUP;
@@ -71,4 +102,9 @@ int desk_hub_network_web_request(const char *method, const char *path, const cha
 
 void desk_hub_network_connect_saved(void)
 {
+}
+
+void desk_hub_network_apply_power_mode(bool battery_mode)
+{
+	(void)battery_mode;
 }

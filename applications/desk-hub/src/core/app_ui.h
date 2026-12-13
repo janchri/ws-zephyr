@@ -44,7 +44,10 @@ void app_ui_rect(int x, int y, int width, int height, bool white);
 void app_ui_text(int x, int y, const char *text, int scale, bool white);
 /** @brief Add a label centered on a horizontal pixel coordinate. */
 void app_ui_text_center_at(int center_x, int y, const char *text, int scale, bool white);
-/** @brief Service pending LVGL rendering and input on the main thread. */
-void app_ui_process(void);
+/**
+ * @brief Service pending LVGL rendering and input on the main thread.
+ * @return Milliseconds until the next LVGL timer expires.
+ */
+uint32_t app_ui_process(void);
 
 #endif /* DESK_HUB_APP_UI_H_ */

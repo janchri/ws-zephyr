@@ -26,10 +26,12 @@ struct hub_config {
 	int hydrate_min;
 	int auto_rotate;
 	bool auto_home;
+	bool battery_mode;
 	char ai_provider[16];
 	char ai_url[160];
 	char ai_model[64];
 	char ai_key[160];
+	char ntp_server[64];
 };
 
 /** @brief Return true when an AI provider is enabled and has enough settings to call. */
@@ -43,6 +45,9 @@ int hub_config_init(void);
  * @param out Destination structure receiving current settings.
  */
 void hub_config_get(struct hub_config *out);
+
+/** @brief Return whether Battery Saver mode is currently enabled. */
+bool hub_config_battery_mode(void);
 
 /**
  * @brief Update one or more profile fields from URL-encoded form data and persist to LittleFS.

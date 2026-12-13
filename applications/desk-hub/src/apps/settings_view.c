@@ -20,6 +20,9 @@ struct settings_row {
 };
 
 static struct settings_row wifi, mode, version;
+static lv_obj_t *status_label;
+static lv_obj_t *info_label;
+static lv_obj_t *battery_label;
 
 static void set_label(lv_obj_t *label, const char *text)
 {
@@ -48,6 +51,9 @@ void settings_view_render(const struct settings_state *state)
 	lv_obj_set_pos(version.box, 14, show_mode ? 142 : 85);
 	set_label(wifi.value, enabled ? "ON" : "OFF");
 	set_label(mode.value, state->ap_enabled ? "AP" : "STA");
+	set_label(status_label, state->status_line);
+	set_label(info_label, state->info_line);
+	set_label(battery_label, state->battery_line);
 }
 
 static lv_obj_t *row_label(lv_obj_t *parent, const char *text, int x, int y)
@@ -98,6 +104,27 @@ int settings_view_create(void)
 	    create_row(&version, "VERSION", APP_VERSION_STRING, 14, 85, false)) {
 		return -ENOMEM;
 	}
+	status_label = lv_label_create(root);
+	info_label = lv_label_create(root);
+	battery_label = lv_label_create(root);
+	if (!status_label || !info_label || !battery_label) {
+		return -ENOMEM;
+	}
+	lv_obj_set_pos(status_label, 14, 204);
+	lv_obj_set_width(status_label, app_ui_width() - 28);
+	lv_obj_set_style_text_font(status_label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(status_label, lv_color_black(), 0);
+	lv_label_set_text(status_label, "");
+	lv_obj_set_pos(info_label, 14, 226);
+	lv_obj_set_width(info_label, app_ui_width() - 28);
+	lv_obj_set_style_text_font(info_label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(info_label, lv_color_black(), 0);
+	lv_label_set_text(info_label, "");
+	lv_obj_set_pos(battery_label, 14, 248);
+	lv_obj_set_width(battery_label, app_ui_width() - 28);
+	lv_obj_set_style_text_font(battery_label, &lv_font_montserrat_14, 0);
+	lv_obj_set_style_text_color(battery_label, lv_color_black(), 0);
+	lv_label_set_text(battery_label, "");
 
 	return 0;
 }

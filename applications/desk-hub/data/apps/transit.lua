@@ -10,7 +10,14 @@ local BASE = "https://www.mvg.de/api/bgw-pt/v3/departures?globalId=" .. STOP_ID 
 local FILTERS = {{"BUS,SBAHN,UBAHN,TRAM", "ALL"}, {"BUS", "BUS"}, {"SBAHN,UBAHN", "RAIL"}}
 
 local deps, dep_idx, flt_idx = {}, 1, 1
-local age, flt_timer, depart_x = 450, 0, 70
+local POLL_NORMAL = 450    -- 45 s at 10 ticks/s while Transit card is active
+local POLL_SAVER = 1200    -- 2 min in battery saver mode while Transit card is active
+local age, flt_timer, depart_x = POLL_SAVER, 0, 70
+
+local function poll_limit()
+  local c = hub.config and hub.config()
+  return (c and c.battery_mode == true) and POLL_SAVER or POLL_NORMAL
+end
 
 local function dep_mins(d)
   if not d then return 9 end
@@ -55,8 +62,9 @@ return {
     end
   end,
 
-  poll_http = function()
-    if age >= 450 then
+  poll_http = function(ctx)
+    if ctx and not ctx.active then return nil end
+    if age >= poll_limit() then
       age = 0
       return BASE .. FILTERS[flt_idx][1]
     end
@@ -88,9 +96,13 @@ return {
     if ctx.active then ctx.sync() end
   end,
 
+  on_http_error = function()
+    age = poll_limit() - 150
+  end,
+
   on_select = function(ctx)
     flt_idx = flt_idx % #FILTERS + 1
-    age = 450
+    age = poll_limit()
     flt_timer = 14
     ctx.hold(200)
     ctx.cancel_http()

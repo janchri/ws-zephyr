@@ -14,7 +14,11 @@ function dashboard.app(opts)
   local CFG = (H.config and H.config()) or {}
   local DEV = (H.device and H.device()) or {}
 
-  local ONLINE = DEV.wifi_enabled ~= false and not DEV.ap_mode
+  local function check_online()
+    local d = (H.device and H.device()) or DEV
+    return d.wifi_enabled ~= false and not d.ap_mode
+  end
+  local ONLINE = check_online()
   local HTTP_WAIT = DEV.preview and 1 or 8
   local SETUP_HINT = DEV.setup_hint or "Check Wi-Fi"
   local raw_rot = tonumber(CFG.auto_rotate)
@@ -101,25 +105,31 @@ function dashboard.app(opts)
     add_rect(x + b, y + b, w - b * 2, h - b * 2, 1)
   end
 
-  local function make_ctx(card_idx)
-    return {
-      ticks = ticks,
-      online = ONLINE,
-      setup_hint = SETUP_HINT,
-      ground = GROUND,
-      rows = ROWS,
-      active = (card_idx == page_idx),
-      nocturnal = pet.nocturnal == true,
-      pet_x = function() return (pet.anchor and pet.anchor().x) or 50 end,
-      ai_event = function(kind) if AI.event then AI.event(kind) end end,
-      trigger_pet = function() pet_timer = 18; if AI.event then AI.event("pet") end end,
-      hold = function(t) hold_ticks = t end,
-      cancel_http = function() http_card, retry_url, retry_card = nil, nil, nil end,
-      sync = nil, -- bound below
-      add_text = add_text,
-      add_rect = add_rect,
-      add_frame = add_frame,
-    }
+  local shared_ctx = {
+    ticks = 0,
+    online = ONLINE,
+    setup_hint = SETUP_HINT,
+    ground = GROUND,
+    rows = ROWS,
+    active = true,
+    nocturnal = false,
+    pet_x = function() return (pet.anchor and pet.anchor().x) or 50 end,
+    ai_event = function(kind) if AI.event then AI.event(kind) end end,
+    trigger_pet = function() pet_timer = 18; if AI.event then AI.event("pet") end end,
+    hold = function(t) hold_ticks = t end,
+    cancel_http = function() http_card, retry_url, retry_card = nil, nil, nil end,
+    sync = nil, -- bound below
+    add_text = add_text,
+    add_rect = add_rect,
+    add_frame = add_frame,
+  }
+
+  local function get_ctx(card_idx)
+    shared_ctx.ticks = ticks
+    shared_ctx.online = ONLINE
+    shared_ctx.active = (card_idx == page_idx)
+    shared_ctx.nocturnal = pet.nocturnal == true
+    return shared_ctx
   end
 
   local function card_urgent(card)
@@ -131,7 +141,7 @@ function dashboard.app(opts)
     if not (card and card.state) then
       return card and (card._name or "app") or "empty", "idle", nil, nil, nil, nil, 92, true
     end
-    local st = card.state(want_ai, make_ctx(page_idx))
+    local st = card.state(want_ai, get_ctx(page_idx))
     local tag = st.tag or card.id
     local mood = st.mood or "idle"
     local cap = st.caption
@@ -177,10 +187,10 @@ function dashboard.app(opts)
     sync_mood()
   end
 
+  shared_ctx.sync = sync_mood
+
   local function make_live_ctx(card_idx)
-    local c = make_ctx(card_idx)
-    c.sync = sync_mood
-    return c
+    return get_ctx(card_idx)
   end
 
   local function switch_page(delta, manual)
@@ -250,6 +260,8 @@ function dashboard.app(opts)
             if type(decoded) == "table" and cards[target_idx].on_http then
               cards[target_idx].on_http(decoded, make_live_ctx(target_idx))
             end
+          elseif target_idx and cards[target_idx] and cards[target_idx].on_http_error then
+            cards[target_idx].on_http_error(r, make_live_ctx(target_idx))
           end
         end
       elseif not (AI.busy and AI.busy()) then
@@ -264,7 +276,7 @@ function dashboard.app(opts)
             local i = (page_idx - 1 + step) % #cards + 1
             local card = cards[i]
             if card.poll_http then
-              local url = card.poll_http()
+              local url = card.poll_http(get_ctx(i))
               if url then
                 local id = http.get(url)
                 if id then http_req, http_card = id, i else retry_url, retry_card = url, i end
@@ -336,8 +348,10 @@ function dashboard.app(opts)
         if not calm and AI.event then AI.event("pet") end
       elseif e == "tick" then
         ticks = ticks + 1
+        if ticks % 10 == 0 then ONLINE = check_online() end
         ai_cool = mx(0, ai_cool - 1)
         ai_guard = mx(0, ai_guard - 1)
+        if AI.flush then AI.flush(false) end
         if not calm then
           tick_ai_beat()
           step_ai("solo", "app=solo;cue=open;mode=lively;stage=x18..76", false)
@@ -370,11 +384,13 @@ function dashboard.app(opts)
       reset_ai()
     elseif e == "tick" then
       ticks = ticks + 1
+      if ticks % 10 == 0 then ONLINE = check_online() end
       page_ticks = page_ticks + 1
       hold_ticks = mx(0, hold_ticks - 1)
       ai_cool = mx(0, ai_cool - 1)
       ai_guard = mx(0, ai_guard - 1)
       tick_ai_beat()
+      if AI.flush then AI.flush(false) end
 
       if pet_timer > 0 then
         pet_timer = pet_timer - 1
@@ -385,7 +401,7 @@ function dashboard.app(opts)
         if c.tick then c.tick(make_live_ctx(i)) end
       end
 
-      local hold_auto = card.hold_auto and card.hold_auto()
+      local hold_auto = (card.hold_auto and card.hold_auto()) or card_urgent(card)
       if ROTATE_TICKS > 0 and hold_ticks == 0 and not hold_auto and page_ticks >= ROTATE_TICKS then
         switch_page(1, false)
       end
@@ -445,6 +461,10 @@ function dashboard.app(opts)
     end
     add_text((pet.caption and pet.caption()) or "", 8, H.height - 17, 1, 384, "center")
     return widgets
+  end
+
+  app.on_exit = function()
+    if AI.flush then AI.flush(true) end
   end
 
   return app

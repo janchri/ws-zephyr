@@ -59,7 +59,6 @@ done:
 static atomic_t revision;
 static K_MUTEX_DEFINE(store_lock);
 static bool available;
-static char legacy_source[LEGACY_MAX + 1]; // SCRIPT_RAM;
 #ifdef CONFIG_BOARD_NATIVE_SIM
 int desk_hub_native_website_init(void);
 #endif
@@ -72,6 +71,78 @@ static bool exists(const char *path)
 {
 	struct fs_dirent entry;
 	return fs_stat(path, &entry) == 0 && entry.type == FS_DIR_ENTRY_FILE;
+}
+static struct fs_dirent match_entry;
+static uint8_t match_buf[256];
+static char atomic_tmp[128];
+
+static bool file_matches_locked(const char *path, const char *data, size_t length)
+{
+	if (fs_stat(path, &match_entry) != 0 || match_entry.type != FS_DIR_ENTRY_FILE ||
+	    match_entry.size != length) {
+		return false;
+	}
+	if (length == 0) {
+		return true;
+	}
+	struct fs_file_t f;
+	fs_file_t_init(&f);
+	if (fs_open(&f, path, FS_O_READ) != 0) {
+		return false;
+	}
+	size_t offset = 0;
+	bool same = true;
+	while (offset < length) {
+		size_t chunk = MIN(sizeof(match_buf), length - offset);
+		ssize_t n = fs_read(&f, match_buf, chunk);
+		if (n != (ssize_t)chunk || memcmp(match_buf, data + offset, chunk) != 0) {
+			same = false;
+			break;
+		}
+		offset += chunk;
+	}
+	(void)fs_close(&f);
+	return same;
+}
+int script_store_write_file_atomic(const char *path, const char *data, size_t length)
+{
+	if (!path || (!data && length > 0)) {
+		return -EINVAL;
+	}
+	if (!available) {
+		return -ENODEV;
+	}
+	size_t path_len = strlen(path);
+	if (path_len == 0 || path_len + 5 > sizeof(atomic_tmp)) {
+		return -ENAMETOOLONG;
+	}
+	k_mutex_lock(&store_lock, K_FOREVER);
+	if (file_matches_locked(path, data, length)) {
+		k_mutex_unlock(&store_lock);
+		return 0;
+	}
+	snprintk(atomic_tmp, sizeof(atomic_tmp), "%s.tmp", path);
+	struct fs_file_t f;
+	fs_file_t_init(&f);
+	int ret = fs_open(&f, atomic_tmp, FS_O_CREATE | FS_O_WRITE | FS_O_TRUNC);
+	if (!ret) {
+		ssize_t n = length ? fs_write(&f, data, length) : 0;
+		ret = n < 0 ? (int)n : (size_t)n != length ? -EIO : fs_sync(&f);
+		int close_ret = fs_close(&f);
+		if (!ret) {
+			ret = close_ret;
+		}
+	}
+	if (!ret) {
+		/* LittleFS lfs_rename atomically replaces an existing destination without unlink.
+		 */
+		ret = fs_rename(atomic_tmp, path);
+	}
+	if (ret) {
+		(void)fs_unlink(atomic_tmp);
+	}
+	k_mutex_unlock(&store_lock);
+	return ret;
 }
 static int recover_slot(unsigned slot)
 {
@@ -99,6 +170,9 @@ static int write_slot(unsigned slot, const char *source, size_t length)
 	}
 	if (!length) {
 		return exists(file) ? fs_unlink(file) : 0;
+	}
+	if (file_matches_locked(file, source, length)) {
+		return 0;
 	}
 	struct fs_file_t f;
 	fs_file_t_init(&f);
@@ -253,11 +327,14 @@ static int import_legacy(const char *key, size_t length, settings_read_cb read, 
 	if (!length || exists(file)) {
 		return 0;
 	}
-	int n = read(arg, legacy_source, length);
-	if (n < 0) {
-		return n;
+	char *buf = k_malloc(length);
+	if (!buf) {
+		return -ENOMEM;
 	}
-	return (size_t)n != length ? -EIO : write_slot(slot, legacy_source, length);
+	int n = read(arg, buf, length);
+	int ret = n < 0 ? n : (size_t)n != length ? -EIO : write_slot(slot, buf, length);
+	k_free(buf);
+	return ret;
 }
 int script_store_init(void)
 {

@@ -147,17 +147,46 @@ static int lua_time_local(lua_State *L)
 	int64_t utc_min = days_from_civil(y, m, d) * 1440 + h * 60 + mi;
 	int off = 0;
 	char label[12] = "UTC";
-	if (!strcmp(tz, "CET")) {
-		bool cest = (m > 3 && m < 10);
-		if (m == 3 || m == 10) {
-			/* 1970-01-01 was Thursday (+4): (days + 4) % 7 == 0 on Sunday. */
-			int dow31 = (int)(((days_from_civil(y, m, 31) + 4) % 7 + 7) % 7);
-			int last_sun = 31 - dow31;
-			cest = (m == 3) ? (d > last_sun || (d == last_sun && h >= 1))
-					: (d < last_sun || (d == last_sun && h < 1));
-		}
-		off = cest ? 2 : 1;
-		snprintf(label, sizeof(label), "%s", cest ? "CEST" : "CET");
+	/* EU DST: last Sunday of March 01:00 UTC to last Sunday of October 01:00 UTC. */
+	bool is_eu =
+		!strcmp(tz, "CET") || !strcmp(tz, "GMT") || !strcmp(tz, "UK") || !strcmp(tz, "EET");
+	/* US DST: 2nd Sunday of March 02:00 std to 1st Sunday of November 02:00 dst. */
+	bool is_us = !strcmp(tz, "EST") || !strcmp(tz, "CST") || !strcmp(tz, "MST") ||
+		     !strcmp(tz, "PST");
+	if (is_eu) {
+		int dow_mar = (int)(((days_from_civil(y, 3, 31) + 4) % 7 + 7) % 7);
+		int dow_oct = (int)(((days_from_civil(y, 10, 31) + 4) % 7 + 7) % 7);
+		int64_t start_min = (days_from_civil(y, 3, 31 - dow_mar) * 24 + 1) * 60;
+		int64_t end_min = (days_from_civil(y, 10, 31 - dow_oct) * 24 + 1) * 60;
+		bool dst = utc_min >= start_min && utc_min < end_min;
+		int std_off = !strcmp(tz, "CET") ? 1 : !strcmp(tz, "EET") ? 2 : 0;
+		const char *std_lbl = !strcmp(tz, "CET")   ? "CET"
+				      : !strcmp(tz, "EET") ? "EET"
+							   : "GMT";
+		const char *dst_lbl = !strcmp(tz, "CET")   ? "CEST"
+				      : !strcmp(tz, "EET") ? "EEST"
+							   : "BST";
+		off = std_off + (dst ? 1 : 0);
+		snprintf(label, sizeof(label), "%s", dst ? dst_lbl : std_lbl);
+	} else if (is_us) {
+		int std_off = !strcmp(tz, "EST")   ? -5
+			      : !strcmp(tz, "CST") ? -6
+			      : !strcmp(tz, "MST") ? -7
+						   : -8;
+		const char *dst_lbl = !strcmp(tz, "EST")   ? "EDT"
+				      : !strcmp(tz, "CST") ? "CDT"
+				      : !strcmp(tz, "MST") ? "MDT"
+							   : "PDT";
+		int dow_mar1 = (int)(((days_from_civil(y, 3, 1) + 4) % 7 + 7) % 7);
+		int second_sun_mar = 1 + (7 - dow_mar1) % 7 + 7;
+		int dow_nov1 = (int)(((days_from_civil(y, 11, 1) + 4) % 7 + 7) % 7);
+		int first_sun_nov = 1 + (7 - dow_nov1) % 7;
+		int64_t start_min =
+			(days_from_civil(y, 3, second_sun_mar) * 24 + (2 - std_off)) * 60;
+		int64_t end_min = (days_from_civil(y, 11, first_sun_nov) * 24 + (1 - std_off)) * 60;
+		bool dst = utc_min >= start_min && utc_min < end_min;
+		off = std_off + (dst ? 1 : 0);
+		snprintf(label, sizeof(label), "%s", dst ? dst_lbl : tz);
 	} else if (strcmp(tz, "UTC") != 0) {
 		char *end = NULL;
 		long v = strtol(tz, &end, 10);

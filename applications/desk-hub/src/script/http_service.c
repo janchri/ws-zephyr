@@ -31,6 +31,8 @@ enum request_state {
 };
 
 static K_MUTEX_DEFINE(request_lock);
+static K_SEM_DEFINE(request_ready, 0, 1);
+static bool worker_started;
 static enum request_state state;
 static uint32_t request_id;
 static bool request_is_post;
@@ -305,37 +307,50 @@ static void request_worker(void *a, void *b, void *c)
 	ARG_UNUSED(a);
 	ARG_UNUSED(b);
 	ARG_UNUSED(c);
-	int status = 0;
-	size_t length = 0;
-	int error = request_is_post
-			    ? desk_hub_http_client_post_json(
-				      request_host, request_bearer, request_body, HTTP_TIMEOUT_MS,
-				      response_body, sizeof(response_body), &length, &status)
-			    : desk_hub_http_client_get(request_host, request_path, HTTP_TIMEOUT_MS,
-						       response_body, sizeof(response_body),
-						       &length, &status);
-	k_mutex_lock(&request_lock, K_FOREVER);
-	response_error = error;
-	response_status = status;
-	response_length = length;
-	state = REQUEST_DONE;
-	k_mutex_unlock(&request_lock);
+	while (true) {
+		k_sem_take(&request_ready, K_FOREVER);
+		int status = 0;
+		size_t length = 0;
+		int error =
+			request_is_post
+				? desk_hub_http_client_post_json(
+					  request_host, request_bearer, request_body,
+					  HTTP_TIMEOUT_MS, response_body, sizeof(response_body),
+					  &length, &status)
+				: desk_hub_http_client_get(request_host, request_path,
+							   HTTP_TIMEOUT_MS, response_body,
+							   sizeof(response_body), &length, &status);
+		k_mutex_lock(&request_lock, K_FOREVER);
+		response_error = error;
+		response_status = status;
+		response_length = length;
+		state = REQUEST_DONE;
+		k_mutex_unlock(&request_lock);
+	}
 }
 
 static int start_worker(lua_State *L)
 {
-	k_tid_t thread = k_thread_create(&request_thread, request_stack,
-					 K_THREAD_STACK_SIZEOF(request_stack), request_worker, NULL,
-					 NULL, NULL, CONFIG_MAIN_THREAD_PRIORITY, 0, K_NO_WAIT);
-	if (thread == NULL) {
-		k_mutex_lock(&request_lock, K_FOREVER);
-		state = REQUEST_IDLE;
-		k_mutex_unlock(&request_lock);
-		lua_pushnil(L);
-		lua_pushliteral(L, "could not start the HTTP worker");
-		return 2;
+	k_mutex_lock(&request_lock, K_FOREVER);
+	if (!worker_started) {
+		k_tid_t thread =
+			k_thread_create(&request_thread, request_stack,
+					K_THREAD_STACK_SIZEOF(request_stack), request_worker, NULL,
+					NULL, NULL, CONFIG_MAIN_THREAD_PRIORITY, 0, K_NO_WAIT);
+		if (thread == NULL) {
+			state = REQUEST_IDLE;
+			k_mutex_unlock(&request_lock);
+			lua_pushnil(L);
+			lua_pushliteral(L, "could not start the HTTP worker");
+			return 2;
+		}
+		k_thread_name_set(thread, "hub_http");
+		worker_started = true;
 	}
-	lua_pushinteger(L, request_id);
+	uint32_t id = request_id;
+	k_mutex_unlock(&request_lock);
+	k_sem_give(&request_ready);
+	lua_pushinteger(L, id);
 	return 1;
 }
 
@@ -555,6 +570,7 @@ static bool extract_json_field(const char *json, const char *key, char *out, siz
 	return n > 0;
 }
 
+static K_MUTEX_DEFINE(ai_test_lock);
 static char ai_test_req[1536] SCRIPT_RAM;
 static char ai_test_resp[4096] SCRIPT_RAM;
 
@@ -573,6 +589,7 @@ int script_http_ai_test_json(char *out, size_t capacity)
 			 "{\"ok\":false,\"error\":\"Wi-Fi is offline. Connect Wi-Fi first.\"}");
 		return 503;
 	}
+	k_mutex_lock(&ai_test_lock, K_FOREVER);
 	char name[AVATAR_NAME_MAX] = "mochi";
 	(void)avatar_store_get_active(name, sizeof(name));
 	char mem[512] = {0}, esc_mem[640] = {0};
@@ -596,11 +613,11 @@ int script_http_ai_test_json(char *out, size_t capacity)
 	int rc = desk_hub_http_client_post_json(cfg.ai_url, cfg.ai_key, ai_test_req, 12000,
 						ai_test_resp, sizeof(ai_test_resp), &resp_len,
 						&status);
+	int http_code = 200;
 	if (rc != 0) {
 		snprintf(out, capacity, "{\"ok\":false,\"error\":\"Network error (%d)\"}", rc);
-		return 502;
-	}
-	if (status < 200 || status >= 300) {
+		http_code = 502;
+	} else if (status < 200 || status >= 300) {
 		char msg[64] = {0};
 		if (extract_json_field(ai_test_resp, "message", msg, sizeof(msg))) {
 			snprintf(out, capacity, "{\"ok\":false,\"error\":\"HTTP %d: %.50s\"}",
@@ -609,17 +626,22 @@ int script_http_ai_test_json(char *out, size_t capacity)
 			snprintf(out, capacity,
 				 "{\"ok\":false,\"error\":\"HTTP %d from AI provider\"}", status);
 		}
-		return 502;
+		http_code = 502;
+	} else {
+		char cap[40] = {0};
+		const char *choices = strstr(ai_test_resp, "\"choices\"");
+		if (!extract_json_field(choices ? choices : ai_test_resp, "content", cap,
+					sizeof(cap))) {
+			snprintf(out, capacity,
+				 "{\"ok\":false,\"error\":\"Unexpected AI response format\"}");
+			http_code = 502;
+		} else {
+			snprintf(out, capacity,
+				 "{\"ok\":true,\"companion\":\"%s\",\"mood\":\"cheer\",\"caption\":"
+				 "\"%s\"}",
+				 name, cap);
+		}
 	}
-	char cap[40] = {0};
-	const char *choices = strstr(ai_test_resp, "\"choices\"");
-	if (!extract_json_field(choices ? choices : ai_test_resp, "content", cap, sizeof(cap))) {
-		snprintf(out, capacity,
-			 "{\"ok\":false,\"error\":\"Unexpected AI response format\"}");
-		return 502;
-	}
-	snprintf(out, capacity,
-		 "{\"ok\":true,\"companion\":\"%s\",\"mood\":\"cheer\",\"caption\":\"%s\"}", name,
-		 cap);
-	return 200;
+	k_mutex_unlock(&ai_test_lock);
+	return http_code;
 }

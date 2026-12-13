@@ -22,6 +22,9 @@ struct settings_state {
 	bool wifi_enabled;
 	bool ap_enabled;
 	bool mode_supported;
+	char status_line[48];
+	char info_line[48];
+	char battery_line[48];
 };
 
 enum settings_command {

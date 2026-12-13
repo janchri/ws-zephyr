@@ -38,4 +38,12 @@ bool script_store_contains(unsigned slot);
 unsigned script_store_revision(void);
 /** @brief Whether app storage was mounted successfully at startup. */
 bool script_store_available(void);
+/**
+ * @brief Atomically write a file to LittleFS, skipping flash writes when content is unchanged.
+ * @param path Destination path under /data.
+ * @param data File payload bytes (may be NULL only when length is zero).
+ * @param length Payload byte count.
+ * @return Zero on success (including unchanged no-op) or negative errno.
+ */
+int script_store_write_file_atomic(const char *path, const char *data, size_t length);
 #endif

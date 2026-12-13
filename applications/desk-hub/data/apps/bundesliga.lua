@@ -123,7 +123,14 @@ return {
     end
     match = pick
     is_matchday = pick.kick ~= nil and abs(now_m - pick.kick) <= 720
+    if pick.done and pick.kick ~= nil and (now_m - pick.kick) > 720 then
+      url = BASE
+    end
     if ctx.active then ctx.sync() end
+  end,
+
+  on_http_error = function()
+    age = 450
   end,
 
   on_select = function()

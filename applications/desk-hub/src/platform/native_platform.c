@@ -7,6 +7,8 @@
 #include "platform.h"
 #include "web.h"
 
+#include <errno.h>
+
 int desk_hub_platform_storage_init(void)
 {
 	return 0;
@@ -35,4 +37,9 @@ bool desk_hub_platform_has_wifi_modes(void)
 bool desk_hub_platform_has_wifi_settings(void)
 {
 	return false;
+}
+
+int desk_hub_platform_enter_standby(void)
+{
+	return -ENOTSUP;
 }
