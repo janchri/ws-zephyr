@@ -25,8 +25,9 @@ The simulator stores settings and LittleFS files in separate partitions of
 16 MiB ``flash.bin`` in its working directory, using the same partition offsets
 and sizes as the ESP32. Existing simulator images from the old layout are not
 migrated automatically; use a new working directory to preserve them. A new
-simulator flash is seeded with
-``data/index.html`` and ``data/templates``. Use a dedicated working directory
+simulator flash is seeded with the built ``index.html`` (from
+``data/index.html`` and ``data/web/``) along with ``data/apps``, ``data/lib``,
+``data/avatars`` and ``data/memories``. Use a dedicated working directory
 for each simulator. The simulator never changes host Wi-Fi settings.
 
 Build the board
@@ -49,8 +50,10 @@ Writing the image erases the entire storage partition, including saved apps.
 Back up any SD-card apps and existing flash data before migrating. Firmware
 updates do not include the storage image. The board does not auto-format an
 unrecognized filesystem. Settings remain in the existing NVS partition.
-The website and templates in ``data/`` are included in a freshly generated
-image; changing those files requires preparing and provisioning a new image.
+The website and built-in Lua assets in ``data/`` are included in a freshly
+generated storage image. For subsequent updates in the field without wiping
+``/data``, upload the generated ``desk-hub-data.json.gz`` bundle in
+**Settings → Data & Assets**, or run ``tools/sync_data.py`` over Wi-Fi.
 
 With USB on the right, KEY is Left and BOOT is Right.
 Select AP in device Settings for ``Desk-Hub-Setup`` at http://192.168.0.1.

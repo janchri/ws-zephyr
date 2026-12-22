@@ -27,7 +27,7 @@ from a source snapshot; saving an active app does not mutate that VM.
 Widgets:
 
 * Label: ``{text="Hello", x=20, y=20, scale=2, width=360}``.
-  Scale 1/2/3 selects 14/18/24 px fonts. Maximum 256 bytes of text; set
+  Scale 1/2/3/4 selects 14/18/24/40 px fonts. Maximum 256 bytes of text; set
   ``align="center"`` or ``align="right"`` to position text within its width.
 * Rectangle: ``{type="rect", x=10, y=60, width=100, height=2}``. Set
   ``inverse=1`` to make it white.
@@ -50,14 +50,26 @@ Available generic Lua services:
   the buttons currently held. Poll on ticks for continuous movement; ordinary
   ``left`` and ``right`` events still arrive on release.
 * ``hub.clock()``: ``time``, ``date``, ``hour``, ``minute``, ``second``,
-  ``year``, ``month``, and ``day`` in UTC.
-  The simulator starts from its host clock. On the ESP32, the clock starts at
-  firmware build time and synchronizes with SNTP after Wi-Fi connects; failed
-  attempts are retried in the background.
+  ``year``, ``month``, ``day``, and ``synced`` in UTC.
+  The simulator starts from its host clock. On the ESP32-S3, boot reads the
+  onboard ``PCF85063A`` hardware RTC (kept updated by SNTP after Wi-Fi
+  connects) and falls back to firmware build time only if the RTC is unset.
+* ``hub.config()``: shared desk profile from ``/data/hub.cfg`` (``city``,
+  ``lat``, ``lon``, ``stop_id``, ``stop_name``, ``team_id``, ``tz``, ``cards``,
+  ``focus_min``, ``break_min``, ``hydrate_min``, ``auto_rotate``, ``auto_home``,
+  ``battery_mode``, ``ai_*``, and ``standby_*``).
+* ``hub.device()``: runtime device status (``wifi_enabled``, ``ap_mode``,
+  ``setup_hint``, ``battery_available``, ``battery_mv``, and ``battery_pct``).
+* ``hub.time``, ``hub.text``, ``hub.draw``, ``hub.module.load(name)``,
+  ``hub.memory``, and ``hub.log(msg)``: native helpers for timezone/DST
+  conversion, ASCII normalization, 1-bit pixel drawing, loading shared modules
+  from ``/data/lib/`` (such as ``rig``, ``dashboard``, and ``ai``), reading
+  companion memories, and logging to the serial console.
 * Lua's standard ``math.random`` for app randomness.
 * ``hub.avatar``: composable access to installed companions in ``/data/avatars/``:
   ``hub.avatar.list()`` returns sorted avatar IDs; ``hub.avatar.current()`` returns
-  the active companion ID (persisted by the **COMPANIONS** system app);
+  the active companion ID (persisted in ``/data/hub.cfg``);
+  ``hub.avatar.set_active(name)`` updates it;
   ``hub.avatar.load([name])`` loads an avatar module in the same restricted Lua
   sandbox (defaulting to the active companion). Each companion exposes
   ``step("tick")``, ``draw(opts)``, ``draw_into(grid, opts)`` (renders directly
@@ -72,8 +84,9 @@ Available generic Lua services:
   or ``deep = true`` enters Deep Sleep until a button press). On ``native_sim``,
   standby waits for ``sleep_ms`` and wakes immediately on any button event or
   website launch. Calling ``hub.standby(false)`` disables standby mode.
-* On ESP32-S3 and native_sim, ``hub.http.get(url)`` starts one asynchronous HTTPS GET and
-  returns a request ID. Poll it with ``hub.http.poll(id)``; this returns
+* On ESP32-S3 and native_sim, ``hub.http.get(url)``, ``hub.http.post(url, body, headers)``,
+  and ``hub.http.post_ai(body)`` start one asynchronous HTTPS request and
+  return a request ID. Poll it with ``hub.http.poll(id)``; this returns
   ``nil`` while pending, then ``{status=..., body=...}`` on completion or
   ``{error=...}`` on transport failure. Only one request can run at a time.
   URLs must use HTTPS and the default port. Responses are limited to 32768
@@ -175,4 +188,5 @@ security boundary for hostile code.
 Invalid source may be saved for later editing. Launch errors appear on the
 device and in the website. Hold L+R to return, or launch a corrected app from
 the website. Deleting or editing an active slot takes effect on its next launch.
-There is no boot auto-launch of user code.
+There is no boot auto-launch of user app slots (0–7); Living Home auto-starts
+when ``auto_home`` is enabled in ``/data/hub.cfg``.

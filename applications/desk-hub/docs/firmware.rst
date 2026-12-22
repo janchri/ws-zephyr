@@ -77,6 +77,15 @@ The firmware API (MCUboot board builds only):
 * ``POST /api/firmware/confirm``: explicitly keep the running image.
 * ``POST /api/firmware/reboot``: restart after sending the HTTP response.
 
+Data & Assets updates (**Settings → Data & Assets**):
+
+Every build also generates a gzip-compressed ``desk-hub-data.json.gz`` bundle
+next to ``zephyr.signed.bin`` (via ``tools/prepare_data_bundle.py``). Uploading
+it in **Settings → Data & Assets** decompresses it in the browser and
+incrementally writes only changed ``apps/``, ``lib/``, ``avatars/`` and
+``index.html`` (via ``PUT /api/web``) without erasing saved App Slots (1–8),
+``/data/hub.cfg``, Wi-Fi credentials, or (unless checked) ``memories/*.md``.
+
 Firmware routes are unavailable on standalone and simulator builds. The local
 website has no login; anyone able to access it can request updates, confirmation
 or restart. Use it on a trusted network. Saved Wi-Fi settings and LittleFS apps
