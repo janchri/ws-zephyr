@@ -16,7 +16,6 @@
 #include <zephyr/fs/fs.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
-#include <zephyr/settings/settings.h>
 
 #define MEM_DIR   "/data/memories"
 #define LIFE_PATH "/data/pet_life.cfg"
@@ -44,59 +43,6 @@ static bool avatar_exists(const char *name)
 	struct fs_dirent info;
 	return fs_stat(path, &info) == 0 && info.type == FS_DIR_ENTRY_FILE &&
 	       info.size <= SCRIPT_SOURCE_MAX;
-}
-
-struct legacy_avatar_prefs {
-	char active[AVATAR_NAME_MAX];
-	bool has_active;
-	bool calm;
-	bool has_calm;
-};
-
-static int load_legacy_setting(const char *key, size_t length, settings_read_cb read, void *arg,
-			       void *param)
-{
-	struct legacy_avatar_prefs *p = param;
-	if (!strcmp(key, "active") && length > 0 && length < sizeof(p->active)) {
-		char buf[AVATAR_NAME_MAX] = {0};
-		int n = read(arg, buf, length);
-		if (n == (int)length && script_valid_id(buf, AVATAR_NAME_MAX)) {
-			memcpy(p->active, buf, length + 1);
-			p->has_active = true;
-		}
-		return 0;
-	}
-	if (!strcmp(key, "calm") && length == 1) {
-		uint8_t val = 0;
-		if (read(arg, &val, 1) == 1) {
-			p->calm = val != 0;
-			p->has_calm = true;
-		}
-		return 0;
-	}
-	return 0;
-}
-
-int avatar_store_init(void)
-{
-	char cur[AVATAR_NAME_MAX] = {0};
-	hub_config_get_avatar(cur, sizeof(cur));
-	if (cur[0]) {
-		return 0;
-	}
-	/* One-time fallback from legacy NVS desk_avatar settings into /data/hub.cfg. */
-	struct legacy_avatar_prefs legacy = {0};
-	int ret = settings_load_subtree_direct("desk_avatar", load_legacy_setting, &legacy);
-	if (ret && ret != -ENOENT) {
-		LOG_WRN("Failed to load legacy avatar preferences (%d)", ret);
-	}
-	if (legacy.has_active && avatar_exists(legacy.active)) {
-		(void)hub_config_set_avatar(legacy.active);
-	}
-	if (legacy.has_calm) {
-		(void)hub_config_set_calm(legacy.calm);
-	}
-	return 0;
 }
 
 size_t avatar_store_list(char names[][AVATAR_NAME_MAX], size_t max_count)

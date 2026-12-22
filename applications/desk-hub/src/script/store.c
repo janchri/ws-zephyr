@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "store.h"
-#include "avatar_store.h"
 #include "hub_config.h"
 #include "script_memory.h"
 #include <errno.h>
@@ -18,9 +17,7 @@
 #include <zephyr/sys/atomic.h>
 
 LOG_MODULE_REGISTER(desk_hub_store);
-#define APP_DIR          "/data/APPS"
-#define MIGRATION_MARKER APP_DIR "/MIGRATE.OK"
-#define LEGACY_MAX       4096
+#define APP_DIR "/data/APPS"
 FS_LITTLEFS_DECLARE_DEFAULT_CONFIG(desk_fs);
 static struct fs_mount_t mount = {
 	.type = FS_LITTLEFS,
@@ -372,28 +369,6 @@ unsigned script_store_list(struct script_slot_info slots[SCRIPT_SLOTS])
 	k_mutex_unlock(&store_lock);
 	return result;
 }
-static int import_legacy(const char *key, size_t length, settings_read_cb read, void *arg,
-			 void *param)
-{
-	ARG_UNUSED(param);
-	if (key[0] < '0' || key[0] >= '0' + SCRIPT_SLOTS || key[1] || length > LEGACY_MAX) {
-		return -EINVAL;
-	}
-	unsigned slot = key[0] - '0';
-	char file[32];
-	path_for(file, sizeof(file), slot, "LUA");
-	if (!length || exists(file)) {
-		return 0;
-	}
-	char *buf = k_malloc(length);
-	if (!buf) {
-		return -ENOMEM;
-	}
-	int n = read(arg, buf, length);
-	int ret = n < 0 ? n : (size_t)n != length ? -EIO : write_slot(slot, buf, length);
-	k_free(buf);
-	return ret;
-}
 int script_store_init(void)
 {
 	int ret = settings_subsys_init();
@@ -426,25 +401,6 @@ int script_store_init(void)
 			goto unavailable;
 		}
 	}
-	if (!exists(MIGRATION_MARKER)) {
-		ret = settings_load_subtree_direct("desk_apps", import_legacy, NULL);
-		if (ret) {
-			goto unavailable;
-		}
-		struct fs_file_t f;
-		fs_file_t_init(&f);
-		ret = fs_open(&f, MIGRATION_MARKER, FS_O_CREATE | FS_O_WRITE);
-		if (!ret) {
-			ret = fs_sync(&f);
-			int close_ret = fs_close(&f);
-			if (!ret) {
-				ret = close_ret;
-			}
-		}
-		if (ret) {
-			goto unavailable;
-		}
-	}
 	available = true;
 #ifdef CONFIG_BOARD_NATIVE_SIM
 	ret = desk_hub_native_website_init();
@@ -453,7 +409,6 @@ int script_store_init(void)
 	}
 #endif
 	(void)hub_config_init();
-	(void)avatar_store_init();
 	return 0;
 unavailable:
 	LOG_WRN("Storage setup failed (%d)", ret);

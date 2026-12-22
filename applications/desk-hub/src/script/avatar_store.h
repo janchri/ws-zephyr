@@ -17,12 +17,6 @@
 #define COMPANION_LIFE_MAX   512
 
 /**
- * @brief Load persisted companion preferences from /data/hub.cfg (with one-time legacy NVS
- * migration). UI thread only.
- */
-int avatar_store_init(void);
-
-/**
  * @brief List available avatar IDs from /data/avatars/ in sorted order.
  * @param names Output array receiving NUL-terminated avatar IDs (without .lua).
  * @param max_count Capacity of the names array.
