@@ -104,21 +104,13 @@ static bool file_matches_locked(const char *path, const char *data, size_t lengt
 	(void)fs_close(&f);
 	return same;
 }
-int script_store_write_file_atomic(const char *path, const char *data, size_t length)
+static int write_file_atomic_locked(const char *path, const char *data, size_t length)
 {
-	if (!path || (!data && length > 0)) {
-		return -EINVAL;
-	}
-	if (!available) {
-		return -ENODEV;
-	}
 	size_t path_len = strlen(path);
 	if (path_len == 0 || path_len + 5 > sizeof(atomic_tmp)) {
 		return -ENAMETOOLONG;
 	}
-	k_mutex_lock(&store_lock, K_FOREVER);
 	if (file_matches_locked(path, data, length)) {
-		k_mutex_unlock(&store_lock);
 		return 0;
 	}
 	snprintk(atomic_tmp, sizeof(atomic_tmp), "%s.tmp", path);
@@ -141,9 +133,141 @@ int script_store_write_file_atomic(const char *path, const char *data, size_t le
 	if (ret) {
 		(void)fs_unlink(atomic_tmp);
 	}
+	return ret;
+}
+
+int script_store_write_file_atomic(const char *path, const char *data, size_t length)
+{
+	if (!path || (!data && length > 0)) {
+		return -EINVAL;
+	}
+	if (!available) {
+		return -ENODEV;
+	}
+	k_mutex_lock(&store_lock, K_FOREVER);
+	int ret = write_file_atomic_locked(path, data, length);
 	k_mutex_unlock(&store_lock);
 	return ret;
 }
+
+static int read_file_locked(const char *path, char *out, size_t capacity, size_t max_size)
+{
+	struct fs_dirent info;
+	int ret = fs_stat(path, &info);
+	if (ret) {
+		return ret;
+	}
+	if (info.type != FS_DIR_ENTRY_FILE || info.size > max_size || info.size >= capacity) {
+		return -ENOSPC;
+	}
+	struct fs_file_t f;
+	fs_file_t_init(&f);
+	ret = fs_open(&f, path, FS_O_READ);
+	if (ret) {
+		return ret;
+	}
+	ssize_t n = fs_read(&f, out, info.size);
+	ret = n < 0 ? (int)n : (size_t)n != info.size ? -EIO : 0;
+	if (!ret && memchr(out, 0, info.size)) {
+		ret = -EINVAL;
+	}
+	if (!ret) {
+		out[info.size] = '\0';
+	}
+	int close_ret = fs_close(&f);
+	return ret ? ret : close_ret;
+}
+
+int script_store_read_file(const char *path, char *out, size_t capacity, size_t max_size)
+{
+	if (!path || !out || !capacity) {
+		return -EINVAL;
+	}
+	if (!available) {
+		return -ENODEV;
+	}
+	k_mutex_lock(&store_lock, K_FOREVER);
+	int ret = read_file_locked(path, out, capacity, max_size);
+	k_mutex_unlock(&store_lock);
+	return ret;
+}
+
+bool script_valid_id(const char *name, size_t max_len)
+{
+	if (!name || !name[0] || max_len < 2) {
+		return false;
+	}
+	size_t n = 0;
+	for (; name[n]; ++n) {
+		char c = name[n];
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+		      c == '_' || c == '-')) {
+			return false;
+		}
+		if (n + 1 >= max_len) {
+			return false;
+		}
+	}
+	return n >= 1;
+}
+
+static int hex_nibble(char c)
+{
+	if (c >= '0' && c <= '9') {
+		return c - '0';
+	}
+	if (c >= 'a' && c <= 'f') {
+		return c - 'a' + 10;
+	}
+	if (c >= 'A' && c <= 'F') {
+		return c - 'A' + 10;
+	}
+	return -1;
+}
+
+int script_url_decode(char *dst, size_t cap, const char *src, size_t len, bool strict)
+{
+	if (!dst || !cap || (!src && len > 0)) {
+		return -EINVAL;
+	}
+	size_t out = 0;
+	for (size_t i = 0; i < len; ++i) {
+		unsigned char c = (unsigned char)src[i];
+		if (c == '+') {
+			c = ' ';
+		} else if (c == '%') {
+			if (i + 2 >= len) {
+				if (strict) {
+					return -EINVAL;
+				}
+				break;
+			}
+			int hi = hex_nibble(src[i + 1]);
+			int lo = hex_nibble(src[i + 2]);
+			if (hi < 0 || lo < 0) {
+				if (strict) {
+					return -EINVAL;
+				}
+				continue;
+			}
+			c = (unsigned char)((hi << 4) | lo);
+			i += 2;
+		}
+		if (strict && !c) {
+			return -EINVAL;
+		}
+		if (out + 1 >= cap) {
+			if (strict) {
+				return -EINVAL;
+			}
+			break;
+		}
+		dst[out++] = (char)c;
+	}
+	dst[out] = '\0';
+	return 0;
+}
+
 static int recover_slot(unsigned slot)
 {
 	char file[32], tmp[32], backup[32];
@@ -158,12 +282,11 @@ static int recover_slot(unsigned slot)
 	}
 	return exists(tmp) ? fs_unlink(tmp) : 0;
 }
+
 static int write_slot(unsigned slot, const char *source, size_t length)
 {
-	char file[32], tmp[32], backup[32];
+	char file[32];
 	path_for(file, sizeof(file), slot, "LUA");
-	path_for(tmp, sizeof(tmp), slot, "TMP");
-	path_for(backup, sizeof(backup), slot, "BAK");
 	int ret = recover_slot(slot);
 	if (ret) {
 		return ret;
@@ -171,42 +294,7 @@ static int write_slot(unsigned slot, const char *source, size_t length)
 	if (!length) {
 		return exists(file) ? fs_unlink(file) : 0;
 	}
-	if (file_matches_locked(file, source, length)) {
-		return 0;
-	}
-	struct fs_file_t f;
-	fs_file_t_init(&f);
-	ret = fs_open(&f, tmp, FS_O_CREATE | FS_O_WRITE | FS_O_TRUNC);
-	if (ret) {
-		return ret;
-	}
-	ssize_t n = fs_write(&f, source, length);
-	ret = n < 0 ? (int)n : (size_t)n != length ? -EIO : fs_sync(&f);
-	int close_ret = fs_close(&f);
-	if (!ret) {
-		ret = close_ret;
-	}
-	if (ret) {
-		(void)fs_unlink(tmp);
-		return ret;
-	}
-	bool had_file = exists(file);
-	if (had_file && (ret = fs_rename(file, backup))) {
-		(void)fs_unlink(tmp);
-		return ret;
-	}
-	ret = fs_rename(tmp, file);
-	if (ret) {
-		if (had_file) {
-			(void)fs_rename(backup, file);
-		}
-		(void)fs_unlink(tmp);
-		return ret;
-	}
-	if (had_file) {
-		(void)fs_unlink(backup);
-	}
-	return 0;
+	return write_file_atomic_locked(file, source, length);
 }
 unsigned script_store_revision(void)
 {
@@ -221,39 +309,9 @@ int script_store_read(unsigned slot, char *source, size_t capacity)
 	if (slot >= SCRIPT_SLOTS || !source || !capacity) {
 		return -EINVAL;
 	}
-	if (!available) {
-		return -ENODEV;
-	}
 	char file[32];
 	path_for(file, sizeof(file), slot, "LUA");
-	struct fs_file_t f;
-	struct fs_dirent info;
-	k_mutex_lock(&store_lock, K_FOREVER);
-	int ret = fs_stat(file, &info);
-	if (!ret && (info.type != FS_DIR_ENTRY_FILE || info.size > SCRIPT_SOURCE_MAX ||
-		     info.size >= capacity)) {
-		ret = -ENOSPC;
-	}
-	if (!ret) {
-		fs_file_t_init(&f);
-		ret = fs_open(&f, file, FS_O_READ);
-		if (!ret) {
-			ssize_t n = fs_read(&f, source, info.size);
-			ret = n < 0 ? (int)n : (size_t)n != info.size ? -EIO : 0;
-			if (!ret && memchr(source, 0, info.size)) {
-				ret = -EINVAL;
-			}
-			if (!ret) {
-				source[info.size] = 0;
-			}
-			int close_ret = fs_close(&f);
-			if (!ret) {
-				ret = close_ret;
-			}
-		}
-	}
-	k_mutex_unlock(&store_lock);
-	return ret;
+	return script_store_read_file(file, source, capacity, SCRIPT_SOURCE_MAX);
 }
 int script_store_write(unsigned slot, const char *source, size_t length)
 {
@@ -394,8 +452,8 @@ int script_store_init(void)
 		LOG_WRN("Simulator website initialization failed (%d)", ret);
 	}
 #endif
-	(void)avatar_store_init();
 	(void)hub_config_init();
+	(void)avatar_store_init();
 	return 0;
 unavailable:
 	LOG_WRN("Storage setup failed (%d)", ret);

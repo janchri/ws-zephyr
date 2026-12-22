@@ -6,11 +6,26 @@
 
 #include "app_runtime.h"
 #include "app_ui.h"
+#include "hub_config.h"
 #include "script.h"
 #include <errno.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/atomic.h>
 
 LOG_MODULE_REGISTER(desk_hub_runtime);
+
+static atomic_t last_activity_sec = ATOMIC_INIT(-1);
+static atomic_t standby_active = ATOMIC_INIT(0);
+
+void app_runtime_note_activity(void)
+{
+	atomic_set(&last_activity_sec, (atomic_val_t)(k_uptime_get() / 1000LL));
+}
+
+void app_runtime_set_in_standby(bool active)
+{
+	atomic_set(&standby_active, active ? 1 : 0);
+}
 
 size_t desk_hub_app_count(void)
 {
@@ -34,23 +49,48 @@ const struct desk_hub_app *desk_hub_app_at(size_t index)
 int app_runtime_next_event_timeout(enum desk_hub_event *event, uint32_t max_wait_ms)
 {
 	uint32_t lv_wait = app_ui_process();
+	int64_t now_sec = k_uptime_get() / 1000LL;
+	if (atomic_get(&last_activity_sec) < 0) {
+		atomic_set(&last_activity_sec, (atomic_val_t)now_sec);
+	}
 	if (script_launch_pending()) {
 		*event = DESK_HUB_EVENT_BACK;
 		return 0;
 	}
+	bool pressed = desk_hub_button_is_pressed(DESK_HUB_BUTTON_LEFT) ||
+		       desk_hub_button_is_pressed(DESK_HUB_BUTTON_RIGHT);
+	if (pressed) {
+		atomic_set(&last_activity_sec, (atomic_val_t)now_sec);
+	} else if (!atomic_get(&standby_active)) {
+		int idle_min = hub_config_standby_idle_min();
+		if (idle_min > 0 &&
+		    (now_sec - (int64_t)atomic_get(&last_activity_sec)) >= (int64_t)idle_min * 60) {
+			atomic_set(&last_activity_sec, (atomic_val_t)now_sec);
+			script_request_launch(SCRIPT_LAUNCH_STANDBY);
+			*event = DESK_HUB_EVENT_BACK;
+			return 0;
+		}
+	}
 	if (max_wait_ms == 0) {
-		return desk_hub_event_get(event, K_NO_WAIT);
+		int ret = desk_hub_event_get(event, K_NO_WAIT);
+		if (ret == 0) {
+			app_runtime_note_activity();
+		}
+		return ret;
 	}
 	uint32_t cap = IS_ENABLED(CONFIG_BOARD_NATIVE_SIM) ? 50U : 100U;
-	if (desk_hub_button_is_pressed(DESK_HUB_BUTTON_LEFT) ||
-	    desk_hub_button_is_pressed(DESK_HUB_BUTTON_RIGHT)) {
+	if (pressed) {
 		cap = 10U;
 	}
 	uint32_t wait_ms = MIN(max_wait_ms, MIN(lv_wait, cap));
 	if (wait_ms == 0) {
 		wait_ms = 1U;
 	}
-	return desk_hub_event_get(event, K_MSEC(wait_ms));
+	int ret = desk_hub_event_get(event, K_MSEC(wait_ms));
+	if (ret == 0) {
+		app_runtime_note_activity();
+	}
+	return ret;
 }
 
 int app_runtime_next_event(enum desk_hub_event *event)

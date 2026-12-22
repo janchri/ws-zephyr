@@ -15,9 +15,22 @@ ZTEST(settings, test_navigation_skips_hidden_mode)
 	zassert_equal(state.selected, SETTINGS_VERSION);
 	settings_state_update(&state, DESK_HUB_EVENT_SHORT_RIGHT);
 	zassert_equal(state.selected, SETTINGS_WIFI);
+	settings_state_update(&state, DESK_HUB_EVENT_SHORT_RIGHT);
+	zassert_equal(state.selected, SETTINGS_STANDBY);
+	settings_state_update(&state, DESK_HUB_EVENT_SHORT_RIGHT);
+	zassert_equal(state.selected, SETTINGS_AUTO_STANDBY);
+	settings_state_update(&state, DESK_HUB_EVENT_SHORT_RIGHT);
+	zassert_equal(state.selected, SETTINGS_VERSION);
+	settings_state_update(&state, DESK_HUB_EVENT_SHORT_RIGHT);
+	zassert_equal(state.selected, SETTINGS_WIFI);
+
 	settings_state_sync(&state, true, false);
 	settings_state_update(&state, DESK_HUB_EVENT_SHORT_RIGHT);
 	zassert_equal(state.selected, SETTINGS_MODE);
+	settings_state_update(&state, DESK_HUB_EVENT_SHORT_RIGHT);
+	zassert_equal(state.selected, SETTINGS_STANDBY);
+	settings_state_update(&state, DESK_HUB_EVENT_SHORT_RIGHT);
+	zassert_equal(state.selected, SETTINGS_AUTO_STANDBY);
 	settings_state_update(&state, DESK_HUB_EVENT_SHORT_RIGHT);
 	zassert_equal(state.selected, SETTINGS_VERSION);
 	settings_state_update(&state, DESK_HUB_EVENT_SHORT_RIGHT);
@@ -54,9 +67,24 @@ ZTEST(settings, test_commands_follow_service_state)
 	settings_state_sync(&state, true, true);
 	zassert_equal(settings_state_update(&state, DESK_HUB_EVENT_SELECT),
 		      SETTINGS_COMMAND_STA_ENABLE);
+	state.selected = SETTINGS_STANDBY;
+	zassert_equal(settings_state_update(&state, DESK_HUB_EVENT_SELECT),
+		      SETTINGS_COMMAND_ENTER_STANDBY);
+	state.selected = SETTINGS_AUTO_STANDBY;
+	zassert_equal(settings_state_update(&state, DESK_HUB_EVENT_SELECT),
+		      SETTINGS_COMMAND_CYCLE_AUTO_STANDBY);
 	state.selected = SETTINGS_VERSION;
 	zassert_equal(settings_state_update(&state, DESK_HUB_EVENT_SELECT), SETTINGS_COMMAND_NONE);
 	zassert_equal(settings_state_update(&state, DESK_HUB_EVENT_BACK), SETTINGS_COMMAND_NONE);
+}
+
+ZTEST(settings, test_auto_standby_cycle)
+{
+	zassert_equal(settings_next_auto_standby(0), 5);
+	zassert_equal(settings_next_auto_standby(5), 15);
+	zassert_equal(settings_next_auto_standby(15), 30);
+	zassert_equal(settings_next_auto_standby(30), 60);
+	zassert_equal(settings_next_auto_standby(60), 0);
 }
 
 ZTEST(settings, test_unsupported_mode_is_hidden)
@@ -65,7 +93,7 @@ ZTEST(settings, test_unsupported_mode_is_hidden)
 
 	settings_state_sync(&state, true, false);
 	settings_state_update(&state, DESK_HUB_EVENT_SHORT_RIGHT);
-	zassert_equal(state.selected, SETTINGS_VERSION);
+	zassert_equal(state.selected, SETTINGS_STANDBY);
 	state.selected = SETTINGS_MODE;
 	zassert_equal(settings_state_update(&state, DESK_HUB_EVENT_SELECT), SETTINGS_COMMAND_NONE);
 }

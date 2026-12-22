@@ -14,9 +14,11 @@
 
 /* The simulator starts with host networking enabled. */
 static atomic_t network_enabled = ATOMIC_INIT(1);
+static atomic_t network_suspended = ATOMIC_INIT(0);
 
 int desk_hub_network_wifi_enable(void)
 {
+	atomic_set(&network_suspended, 0);
 	int ret = desk_hub_web_server_start();
 
 	if (ret == 0 || ret == -EALREADY) {
@@ -28,6 +30,7 @@ int desk_hub_network_wifi_enable(void)
 
 int desk_hub_network_wifi_disable(void)
 {
+	atomic_set(&network_suspended, 0);
 	atomic_set(&network_enabled, 0);
 	int ret = desk_hub_web_server_stop();
 
@@ -36,7 +39,19 @@ int desk_hub_network_wifi_disable(void)
 
 bool desk_hub_network_wifi_is_enabled(void)
 {
-	return atomic_get(&network_enabled) != 0;
+	return atomic_get(&network_enabled) != 0 && atomic_get(&network_suspended) == 0;
+}
+
+int desk_hub_network_suspend(void)
+{
+	atomic_set(&network_suspended, 1);
+	return 0;
+}
+
+int desk_hub_network_resume(void)
+{
+	atomic_set(&network_suspended, 0);
+	return 0;
 }
 
 int desk_hub_network_wait_station(void)

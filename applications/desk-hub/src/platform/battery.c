@@ -69,6 +69,13 @@ void desk_hub_battery_status(struct desk_hub_battery_status *out)
 	*out = cached_status;
 	k_mutex_unlock(&battery_lock);
 }
+
+void desk_hub_battery_invalidate(void)
+{
+	k_mutex_lock(&battery_lock, K_FOREVER);
+	cache_valid = false;
+	k_mutex_unlock(&battery_lock);
+}
 #else
 void desk_hub_battery_status(struct desk_hub_battery_status *out)
 {
@@ -78,5 +85,9 @@ void desk_hub_battery_status(struct desk_hub_battery_status *out)
 	out->available = false;
 	out->voltage_mv = 0;
 	out->soc_pct = -1;
+}
+
+void desk_hub_battery_invalidate(void)
+{
 }
 #endif

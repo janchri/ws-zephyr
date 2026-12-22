@@ -23,4 +23,9 @@ struct desk_hub_battery_status {
  */
 void desk_hub_battery_status(struct desk_hub_battery_status *out);
 
+/**
+ * @brief Invalidate the cached battery snapshot so the next read queries the fuel gauge.
+ */
+void desk_hub_battery_invalidate(void);
+
 #endif /* DESK_HUB_BATTERY_H_ */

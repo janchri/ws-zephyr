@@ -5,6 +5,7 @@
  */
 
 #include "avatar_store.h"
+#include "hub_config.h"
 #include "store.h"
 
 #include <errno.h>
@@ -27,27 +28,6 @@ int desk_hub_native_reset_memory(const char *name);
 LOG_MODULE_REGISTER(desk_hub_avatar_store);
 
 static K_MUTEX_DEFINE(avatar_lock);
-static char active_avatar[AVATAR_NAME_MAX];
-static bool calm_mode;
-
-static bool valid_id(const char *name)
-{
-	if (!name || !name[0]) {
-		return false;
-	}
-	size_t n = strlen(name);
-	if (n >= AVATAR_NAME_MAX) {
-		return false;
-	}
-	for (size_t i = 0; i < n; ++i) {
-		char c = name[i];
-		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-		      c == '_' || c == '-')) {
-			return false;
-		}
-	}
-	return true;
-}
 
 static int compare_names(const void *a, const void *b)
 {
@@ -56,7 +36,7 @@ static int compare_names(const void *a, const void *b)
 
 static bool avatar_exists(const char *name)
 {
-	if (!valid_id(name) || !script_store_available()) {
+	if (!script_valid_id(name, AVATAR_NAME_MAX) || !script_store_available()) {
 		return false;
 	}
 	char path[sizeof(AVATAR_DIR) + AVATAR_NAME_MAX + 6];
@@ -66,22 +46,31 @@ static bool avatar_exists(const char *name)
 	       info.size <= SCRIPT_SOURCE_MAX;
 }
 
-static int load_setting(const char *key, size_t length, settings_read_cb read, void *arg,
-			void *param)
+struct legacy_avatar_prefs {
+	char active[AVATAR_NAME_MAX];
+	bool has_active;
+	bool calm;
+	bool has_calm;
+};
+
+static int load_legacy_setting(const char *key, size_t length, settings_read_cb read, void *arg,
+			       void *param)
 {
-	ARG_UNUSED(param);
-	if (!strcmp(key, "active") && length > 0 && length < sizeof(active_avatar)) {
+	struct legacy_avatar_prefs *p = param;
+	if (!strcmp(key, "active") && length > 0 && length < sizeof(p->active)) {
 		char buf[AVATAR_NAME_MAX] = {0};
 		int n = read(arg, buf, length);
-		if (n == (int)length && valid_id(buf)) {
-			memcpy(active_avatar, buf, length + 1);
+		if (n == (int)length && script_valid_id(buf, AVATAR_NAME_MAX)) {
+			memcpy(p->active, buf, length + 1);
+			p->has_active = true;
 		}
 		return 0;
 	}
 	if (!strcmp(key, "calm") && length == 1) {
 		uint8_t val = 0;
 		if (read(arg, &val, 1) == 1) {
-			calm_mode = val != 0;
+			p->calm = val != 0;
+			p->has_calm = true;
 		}
 		return 0;
 	}
@@ -90,13 +79,22 @@ static int load_setting(const char *key, size_t length, settings_read_cb read, v
 
 int avatar_store_init(void)
 {
-	k_mutex_lock(&avatar_lock, K_FOREVER);
-	active_avatar[0] = 0;
-	calm_mode = false;
-	int ret = settings_load_subtree_direct("desk_avatar", load_setting, NULL);
-	k_mutex_unlock(&avatar_lock);
+	char cur[AVATAR_NAME_MAX] = {0};
+	hub_config_get_avatar(cur, sizeof(cur));
+	if (cur[0]) {
+		return 0;
+	}
+	/* One-time fallback from legacy NVS desk_avatar settings into /data/hub.cfg. */
+	struct legacy_avatar_prefs legacy = {0};
+	int ret = settings_load_subtree_direct("desk_avatar", load_legacy_setting, &legacy);
 	if (ret && ret != -ENOENT) {
-		LOG_WRN("Failed to load avatar preferences (%d)", ret);
+		LOG_WRN("Failed to load legacy avatar preferences (%d)", ret);
+	}
+	if (legacy.has_active && avatar_exists(legacy.active)) {
+		(void)hub_config_set_avatar(legacy.active);
+	}
+	if (legacy.has_calm) {
+		(void)hub_config_set_calm(legacy.calm);
 	}
 	return 0;
 }
@@ -124,7 +122,7 @@ size_t avatar_store_list(char names[][AVATAR_NAME_MAX], size_t max_count)
 		char id[AVATAR_NAME_MAX];
 		memcpy(id, entry.name, n - 4);
 		id[n - 4] = 0;
-		if (!valid_id(id)) {
+		if (!script_valid_id(id, AVATAR_NAME_MAX)) {
 			continue;
 		}
 		memcpy(names[count++], id, n - 3);
@@ -138,44 +136,17 @@ size_t avatar_store_list(char names[][AVATAR_NAME_MAX], size_t max_count)
 
 int avatar_store_read(const char *name, char *source, size_t capacity)
 {
-	if (!valid_id(name) || !source || !capacity) {
+	if (!script_valid_id(name, AVATAR_NAME_MAX) || !source || !capacity) {
 		return -EINVAL;
-	}
-	if (!script_store_available()) {
-		return -ENODEV;
 	}
 	char path[sizeof(AVATAR_DIR) + AVATAR_NAME_MAX + 6];
 	snprintk(path, sizeof(path), AVATAR_DIR "/%s.lua", name);
-	struct fs_dirent info;
-	int ret = fs_stat(path, &info);
-	if (ret) {
-		return ret;
-	}
-	if (info.type != FS_DIR_ENTRY_FILE || info.size > SCRIPT_SOURCE_MAX ||
-	    info.size >= capacity) {
-		return -ENOSPC;
-	}
-	struct fs_file_t file;
-	fs_file_t_init(&file);
-	ret = fs_open(&file, path, FS_O_READ);
-	if (ret) {
-		return ret;
-	}
-	ssize_t n = fs_read(&file, source, info.size);
-	ret = n < 0 ? (int)n : (size_t)n != info.size ? -EIO : 0;
-	if (!ret && memchr(source, 0, info.size)) {
-		ret = -EINVAL;
-	}
-	if (!ret) {
-		source[info.size] = 0;
-	}
-	int close_ret = fs_close(&file);
-	return ret ? ret : close_ret;
+	return script_store_read_file(path, source, capacity, SCRIPT_SOURCE_MAX);
 }
 
 int avatar_store_write(const char *name, const char *source, size_t length)
 {
-	if (!valid_id(name) || length > SCRIPT_SOURCE_MAX ||
+	if (!script_valid_id(name, AVATAR_NAME_MAX) || length > SCRIPT_SOURCE_MAX ||
 	    (length && (!source || memchr(source, 0, length)))) {
 		return -EINVAL;
 	}
@@ -193,8 +164,10 @@ int avatar_store_write(const char *name, const char *source, size_t length)
 	if (!length) {
 		struct fs_dirent info;
 		ret = fs_stat(path, &info) == 0 ? fs_unlink(path) : -ENOENT;
-		if (!ret && !strcmp(active_avatar, name)) {
-			active_avatar[0] = 0;
+		char cur[AVATAR_NAME_MAX] = {0};
+		hub_config_get_avatar(cur, sizeof(cur));
+		if (!ret && !strcmp(cur, name)) {
+			(void)hub_config_set_avatar("");
 		}
 		k_mutex_unlock(&avatar_lock);
 		return ret;
@@ -209,13 +182,10 @@ int avatar_store_get_active(char *name, size_t capacity)
 	if (!name || !capacity) {
 		return -EINVAL;
 	}
-	k_mutex_lock(&avatar_lock, K_FOREVER);
-	bool ok = active_avatar[0] && avatar_exists(active_avatar);
-	if (ok) {
-		snprintk(name, capacity, "%s", active_avatar);
-	}
-	k_mutex_unlock(&avatar_lock);
-	if (ok) {
+	char cur[AVATAR_NAME_MAX] = {0};
+	hub_config_get_avatar(cur, sizeof(cur));
+	if (cur[0] && avatar_exists(cur)) {
+		snprintk(name, capacity, "%s", cur);
 		return 0;
 	}
 	char all[AVATAR_LIST_MAX][AVATAR_NAME_MAX];
@@ -231,42 +201,22 @@ int avatar_store_set_active(const char *name)
 	if (!avatar_exists(name)) {
 		return -ENOENT;
 	}
-	k_mutex_lock(&avatar_lock, K_FOREVER);
-	if (!strcmp(active_avatar, name)) {
-		k_mutex_unlock(&avatar_lock);
-		return 0;
-	}
-	snprintk(active_avatar, sizeof(active_avatar), "%s", name);
-	int ret = settings_save_one("desk_avatar/active", active_avatar, strlen(active_avatar));
-	k_mutex_unlock(&avatar_lock);
-	return ret;
+	return hub_config_set_avatar(name);
 }
 
 bool avatar_store_get_calm(void)
 {
-	k_mutex_lock(&avatar_lock, K_FOREVER);
-	bool val = calm_mode;
-	k_mutex_unlock(&avatar_lock);
-	return val;
+	return hub_config_get_calm();
 }
 
 int avatar_store_set_calm(bool calm)
 {
-	k_mutex_lock(&avatar_lock, K_FOREVER);
-	if (calm_mode == calm) {
-		k_mutex_unlock(&avatar_lock);
-		return 0;
-	}
-	calm_mode = calm;
-	uint8_t val = calm ? 1 : 0;
-	int ret = settings_save_one("desk_avatar/calm", &val, sizeof(val));
-	k_mutex_unlock(&avatar_lock);
-	return ret;
+	return hub_config_set_calm(calm);
 }
 
 int avatar_store_memory_read(const char *name, char *out, size_t capacity)
 {
-	if (!valid_id(name) || !out || capacity < 32) {
+	if (!script_valid_id(name, AVATAR_NAME_MAX) || !out || capacity < 32) {
 		return -EINVAL;
 	}
 	char path[96];
@@ -303,7 +253,8 @@ int avatar_store_memory_read(const char *name, char *out, size_t capacity)
 
 int avatar_store_memory_write(const char *name, const char *text, size_t length)
 {
-	if (!valid_id(name) || (!text && length > 0) || length > COMPANION_MEMORY_MAX) {
+	if (!script_valid_id(name, AVATAR_NAME_MAX) || (!text && length > 0) ||
+	    length > COMPANION_MEMORY_MAX) {
 		return -EINVAL;
 	}
 	char path[96];
@@ -319,7 +270,7 @@ int avatar_store_memory_write(const char *name, const char *text, size_t length)
 
 int avatar_store_memory_reset(const char *name, char *out, size_t capacity)
 {
-	if (!valid_id(name) || !out || capacity < 32) {
+	if (!script_valid_id(name, AVATAR_NAME_MAX) || !out || capacity < 32) {
 		return -EINVAL;
 	}
 	char path[96];

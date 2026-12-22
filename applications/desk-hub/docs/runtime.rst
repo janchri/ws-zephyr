@@ -66,4 +66,5 @@ The API uses plain Lua source rather than JSON for app bodies:
 * ``GET /api/apps/<0..7>``: get source, or 404 for an empty slot.
 * ``PUT /api/apps/<0..7>``: save source. ``DELETE`` removes it.
 * ``POST /api/run/<0..7>``: request launch on the UI thread (202).
+* ``POST /api/run/standby``: launch the configured Lua standby app (202).
 * ``GET /api/status``: last Lua error as text, empty after a successful launch.

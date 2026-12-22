@@ -46,7 +46,7 @@
 };
 
 &rtc0 {
-	status = "disabled";
+	status = "okay";
 };
 
 &shtc3 {

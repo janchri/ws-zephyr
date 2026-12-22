@@ -5,6 +5,7 @@
  */
 
 #include "web.h"
+#include "script.h"
 #include "store.h"
 #include "script_memory.h"
 #include "network.h"
@@ -60,6 +61,7 @@ static size_t request_length;
 static bool overflow;
 static bool trusted;
 static bool network_connect_pending;
+static bool standby_launch_pending;
 static struct http_header response_headers[] = {{"Content-Type", "text/plain"},
 						{"Cache-Control", "no-store"}};
 HTTP_SERVER_REGISTER_HEADER_CAPTURE(desk_hub_write_header, "X-Desk-Hub");
@@ -74,7 +76,11 @@ static int handler(struct http_client_ctx *client, enum http_transaction_status 
 			if (network_connect_pending && status == HTTP_SERVER_TRANSACTION_COMPLETE) {
 				desk_hub_network_connect_saved();
 			}
+			if (standby_launch_pending && status == HTTP_SERVER_TRANSACTION_COMPLETE) {
+				script_request_launch(SCRIPT_LAUNCH_STANDBY);
+			}
 			network_connect_pending = false;
+			standby_launch_pending = false;
 			request_length = 0;
 			overflow = false;
 			trusted = false;
@@ -127,6 +133,9 @@ static int handler(struct http_client_ctx *client, enum http_transaction_status 
 	}
 	if (code == 202 && !strcmp((const char *)client->url_buffer, "/api/wifi/connect")) {
 		network_connect_pending = true;
+	}
+	if (code == 202 && !strcmp((const char *)client->url_buffer, "/api/run/standby")) {
+		standby_launch_pending = true;
 	}
 	response_headers[0].value = type;
 	response->headers = response_headers;

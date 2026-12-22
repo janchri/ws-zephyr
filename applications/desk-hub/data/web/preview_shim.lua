@@ -7,6 +7,8 @@ local CFG = {
   stop_id = "de:09162:8", stop_name = "DONNERSBERGERBR.", team_id = "87",
   focus_min = 25, break_min = 5, hydrate_min = 45, auto_rotate = 30,
   cards = "desk,transit,bundesliga,pomodoro,hydration",
+  standby_app = "standby", standby_idle_min = 0, standby_update_sec = 60,
+  standby_wifi_off = true, standby_avatar = true, standby_clock = true, standby_battery = true,
 }
 local SRC, NAMES, ACT = {}, {}, nil
 local CARDS = {}
@@ -130,16 +132,31 @@ local _TM = {
     end
     local utc_min = _days(y, m, d) * 1440 + h * 60 + mi
     local off, label = 0, "UTC"
-    if tz == "CET" then
-      local cest = (m > 3 and m < 10)
-      if m == 3 or m == 10 then
-        local dow31 = ((_days(y, m, 31) + 4) % 7 + 7) % 7
-        local last_sun = 31 - dow31
-        cest = (m == 3) and (d > last_sun or (d == last_sun and h >= 1))
-          or (d < last_sun or (d == last_sun and h < 1))
-      end
-      off = cest and 2 or 1
-      label = cest and "CEST" or "CET"
+    local is_eu = tz == "CET" or tz == "GMT" or tz == "UK" or tz == "EET"
+    local is_us = tz == "EST" or tz == "CST" or tz == "MST" or tz == "PST"
+    if is_eu then
+      local dow_mar = ((_days(y, 3, 31) + 4) % 7 + 7) % 7
+      local dow_oct = ((_days(y, 10, 31) + 4) % 7 + 7) % 7
+      local start_min = (_days(y, 3, 31 - dow_mar) * 24 + 1) * 60
+      local end_min = (_days(y, 10, 31 - dow_oct) * 24 + 1) * 60
+      local dst = utc_min >= start_min and utc_min < end_min
+      local std_off = tz == "CET" and 1 or (tz == "EET" and 2 or 0)
+      local std_lbl = tz == "CET" and "CET" or (tz == "EET" and "EET" or "GMT")
+      local dst_lbl = tz == "CET" and "CEST" or (tz == "EET" and "EEST" or "BST")
+      off = std_off + (dst and 1 or 0)
+      label = dst and dst_lbl or std_lbl
+    elseif is_us then
+      local std_off = tz == "EST" and -5 or (tz == "CST" and -6 or (tz == "MST" and -7 or -8))
+      local dst_lbl = tz == "EST" and "EDT" or (tz == "CST" and "CDT" or (tz == "MST" and "MDT" or "PDT"))
+      local dow_mar1 = ((_days(y, 3, 1) + 4) % 7 + 7) % 7
+      local second_sun_mar = 1 + (7 - dow_mar1) % 7 + 7
+      local dow_nov1 = ((_days(y, 11, 1) + 4) % 7 + 7) % 7
+      local first_sun_nov = 1 + (7 - dow_nov1) % 7
+      local start_min = (_days(y, 3, second_sun_mar) * 24 + (2 - std_off)) * 60
+      local end_min = (_days(y, 11, first_sun_nov) * 24 + (1 - std_off)) * 60
+      local dst = utc_min >= start_min and utc_min < end_min
+      off = std_off + (dst and 1 or 0)
+      label = dst and dst_lbl or tz
     elseif tz ~= "UTC" then
       local v = tonumber(tz)
       if v and v >= -12 and v <= 14 then off = math.floor(v) end
@@ -282,6 +299,7 @@ hub = {
   memory = {read = function(n) return "# " .. tostring(n) end, read_life = function() return nil end, write_life = function() return true end},
   buttons = function() return {left = false, right = false} end,
   log = function() end,
+  standby = function() end,
   clock = function() return CLK end,
   config = function()
     local c = {}
@@ -289,7 +307,10 @@ hub = {
     return c
   end,
   device = function()
-    return {wifi_enabled = true, ap_mode = false, setup_hint = "Browser preview", preview = true}
+    return {
+      wifi_enabled = true, ap_mode = false, setup_hint = "Browser preview", preview = true,
+      battery_available = true, battery_mv = 3960, battery_pct = 78,
+    }
   end,
   module = {
     load = function(name, optional)
@@ -353,6 +374,15 @@ function SET_CFG(focus, hydr, stop_name, stop_id, city, tz, team_id, cards, auto
   CFG.team_id = tostring(team_id or 87)
   CFG.cards = cards or "desk,transit,bundesliga,pomodoro,hydration"
   CFG.auto_rotate = auto_rot ~= nil and auto_rot or 30
+end
+function SET_STANDBY_CFG(app_id, idle_min, upd_sec, wifi_off, show_av, show_clk, show_bat)
+  CFG.standby_app = app_id or "standby"
+  CFG.standby_idle_min = idle_min or 0
+  CFG.standby_update_sec = upd_sec ~= nil and upd_sec or 60
+  CFG.standby_wifi_off = wifi_off ~= 0
+  CFG.standby_avatar = show_av ~= 0
+  CFG.standby_clock = show_clk ~= 0
+  CFG.standby_battery = show_bat ~= 0
 end
 function CLEAR_FEEDS() FEEDS = {}; HTTP_Q = {} end
 function SET_FEED(prefix, body) FEEDS[prefix] = body end

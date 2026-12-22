@@ -79,8 +79,10 @@ function dashboard.app(opts)
     end
     if #cards == 0 and H.module.list then
       for _, name in ipairs(H.module.list()) do
-        add_entry(name)
-        if #cards > 0 then break end
+        if name ~= "standby" then
+          add_entry(name)
+          if #cards > 0 then break end
+        end
       end
     end
   end

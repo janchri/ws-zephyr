@@ -8,6 +8,7 @@
 #define DESK_HUB_PLATFORM_H_
 
 #include <stdbool.h>
+#include <stdint.h>
 
 /** @brief Prepare platform storage before loading apps. */
 int desk_hub_platform_storage_init(void);
@@ -26,5 +27,18 @@ bool desk_hub_platform_has_wifi_settings(void);
  * @return Negative errno when unsupported; does not return on success.
  */
 int desk_hub_platform_enter_standby(void);
+/**
+ * @brief Enter low-power standby for up to sleep_ms, waking early on any button press.
+ * @param sleep_ms Sleep duration in milliseconds (> 0).
+ * @param woke_by_button Set to true when woken by a button press, false on timer expiry.
+ * @return Zero on success, or -ENOTSUP when the caller should fall back to runtime event polling.
+ */
+int desk_hub_platform_standby_sleep(uint32_t sleep_ms, bool *woke_by_button);
+/** @brief Restore display high-power mode and normal button interrupts when leaving standby. */
+void desk_hub_platform_standby_exit(void);
+/** @brief Record the screen identifier to resume after waking from Deep Sleep standby. */
+void desk_hub_platform_set_standby_resume(int target);
+/** @brief Consume a pending post-Deep-Sleep resume screen identifier, if waking from standby. */
+bool desk_hub_platform_take_standby_resume(int *target);
 
 #endif

@@ -10,6 +10,7 @@
 #include "hub_config.h"
 #include "network.h"
 #include "platform.h"
+#include "script.h"
 #include "store.h"
 
 #include <errno.h>
@@ -169,15 +170,22 @@ static int cmd_power(const struct shell *shell, size_t argc, char **argv)
 
 static int cmd_sleep(const struct shell *shell, size_t argc, char **argv)
 {
-	ARG_UNUSED(argc);
-	ARG_UNUSED(argv);
-	shell_print(shell, "Entering deep sleep standby (press any button to wake)...");
-	k_msleep(50);
-	int ret = desk_hub_platform_enter_standby();
-	if (ret != 0) {
-		shell_error(shell, "Standby not supported: %d", ret);
+	if (argc == 2 && !strcmp(argv[1], "deep")) {
+		shell_print(shell, "Entering deep sleep standby (press any button to wake)...");
+		k_msleep(50);
+		int ret = desk_hub_platform_enter_standby();
+		if (ret != 0) {
+			shell_error(shell, "Deep sleep standby not supported: %d", ret);
+		}
+		return ret;
 	}
-	return ret;
+	if (argc > 1) {
+		shell_error(shell, "Usage: hub sleep [deep]");
+		return -EINVAL;
+	}
+	script_request_launch(SCRIPT_LAUNCH_STANDBY);
+	shell_print(shell, "Standby app launch requested");
+	return 0;
 }
 
 SHELL_STATIC_SUBCMD_SET_CREATE(
@@ -189,8 +197,9 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 		      cmd_clock, 1, 1),
 	SHELL_CMD_ARG(power, NULL, SHELL_HELP("Show or set power mode", "[normal|saver]"),
 		      cmd_power, 1, 1),
-	SHELL_CMD_ARG(sleep, NULL, SHELL_HELP("Enter deep sleep standby (wake on button)", ""),
-		      cmd_sleep, 1, 0),
+	SHELL_CMD_ARG(sleep, NULL,
+		      SHELL_HELP("Enter standby app (or 'deep' for Deep Sleep)", "[deep]"),
+		      cmd_sleep, 1, 1),
 	SHELL_CMD_ARG(status, NULL, SHELL_HELP("Show Desk Hub status and diagnostics", ""),
 		      cmd_status, 1, 0),
 	SHELL_SUBCMD_SET_END);

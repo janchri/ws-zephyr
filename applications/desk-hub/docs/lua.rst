@@ -64,6 +64,14 @@ Available generic Lua services:
   into an app's full-screen pixel grid for seamless scenes), ``anchor()``,
   ``set_mood(mood[, text])`` (``idle``, ``cheer``, ``rain``, ``hurry``,
   ``alert``, ``sleep``, ``calm``, ``lively``), and ``caption()``.
+* ``hub.standby([opts])``: enter hardware low-power standby after the frame is
+  flushed to the display. ``opts`` accepts ``wifi`` (boolean, default ``false``:
+  suspends Wi-Fi without changing saved NVS Wi-Fi settings and restores it on
+  wake), ``sleep_ms`` (integer milliseconds; ``1000..3600000`` enters ESP32-S3
+  Light Sleep + ST7306 Low Power Mode and wakes on timer or any button; ``0``
+  or ``deep = true`` enters Deep Sleep until a button press). On ``native_sim``,
+  standby waits for ``sleep_ms`` and wakes immediately on any button event or
+  website launch. Calling ``hub.standby(false)`` disables standby mode.
 * On ESP32-S3 and native_sim, ``hub.http.get(url)`` starts one asynchronous HTTPS GET and
   returns a request ID. Poll it with ``hub.http.poll(id)``; this returns
   ``nil`` while pending, then ``{status=..., body=...}`` on completion or
@@ -81,6 +89,31 @@ Available generic Lua services:
 
 Embedding a companion in an app
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. code-block:: lua
+
+   -- Name: Standby
+   local cfg = hub.config()
+   local pet = hub.avatar.load()
+   pet.set_mood("sleep")
+   for _ = 1, 24 do pet.step("tick", {no_sky = true}) end
+   local grid = pet.draw({x = 0, y = 96, cols = 100, rows = 44, scale = 4, no_sky = true})
+
+   return {
+     render = function()
+       local now = hub.time.local_time(cfg.tz or "CET")
+       hub.standby({wifi = false, sleep_ms = (60 - (now.second % 60)) * 1000})
+       return {
+         grid,
+         {text = now.hhmm, x = 12, y = 6, scale = 4},
+         {text = now.date, x = 14, y = 54, scale = 2},
+       }
+     end,
+   }
+
+This pattern powers ``/data/apps/standby.lua``: settling the companion once at
+startup keeps the pixel grid static so only the clock band redraws once a minute
+between Light Sleep cycles.
 
 .. code-block:: lua
 

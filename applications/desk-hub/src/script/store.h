@@ -46,4 +46,27 @@ bool script_store_available(void);
  * @return Zero on success (including unchanged no-op) or negative errno.
  */
 int script_store_write_file_atomic(const char *path, const char *data, size_t length);
+/**
+ * @brief Read a NUL-free text/Lua file from LittleFS into a NUL-terminated buffer. Thread safe.
+ * @param path Source path under /data.
+ * @param out Destination buffer.
+ * @param capacity Size of out in bytes (must exceed file size for NUL terminator).
+ * @param max_size Maximum permitted file size in bytes.
+ * @return Zero on success or negative errno (-ENOENT, -ENOSPC, -EINVAL, -EIO, -ENODEV).
+ */
+int script_store_read_file(const char *path, char *out, size_t capacity, size_t max_size);
+/**
+ * @brief Return true when name is 1..(max_len - 1) ASCII [A-Za-z0-9_-] characters.
+ */
+bool script_valid_id(const char *name, size_t max_len);
+/**
+ * @brief Decode application/x-www-form-urlencoded bytes into a NUL-terminated buffer.
+ * @param dst Destination buffer.
+ * @param cap Size of dst in bytes.
+ * @param src Encoded source bytes.
+ * @param len Byte count of src.
+ * @param strict When true, reject malformed percent escapes, NUL bytes, or truncation with -EINVAL.
+ * @return Zero on success or -EINVAL when strict validation fails.
+ */
+int script_url_decode(char *dst, size_t cap, const char *src, size_t len, bool strict);
 #endif

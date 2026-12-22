@@ -7,12 +7,19 @@
 /* Include Espressif HAL headers before Zephyr headers to avoid BIT() macro clashes. */
 #include <driver/gpio.h>
 #include <driver/rtc_io.h>
+#include <esp_attr.h>
+#include <esp_private/esp_clk.h>
 #include <esp_sleep.h>
+#include <esp_timer.h>
 #include <esp_wifi.h>
+#include <soc/rtc.h>
 
 #include "platform.h"
+#include "battery.h"
+#include "clock.h"
 
 #include <errno.h>
+#include <time.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/i2c.h>
@@ -21,11 +28,14 @@
 #include <zephyr/init.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/clock.h>
 #include <zephyr/sys/poweroff.h>
 
 LOG_MODULE_REGISTER(desk_hub_platform);
 
+#define ST730X_CMD_HPM     0x38
 #define ST730X_CMD_LPM     0x39
+#define STANDBY_RTC_MAGIC  0x44485342U /* "DHSB" */
 #define DISPLAY_NODE       DT_CHOSEN(zephyr_display)
 #define MIPI_DBI_NODE      DT_PARENT(DISPLAY_NODE)
 #define ST7306_RST_GPIO    41 /* gpio1 pin 9 on Waveshare ESP32-S3-RLCD-4.2 */
@@ -63,7 +73,21 @@ static int release_standby_holds(void)
 SYS_INIT(release_standby_holds, POST_KERNEL, 50);
 #endif
 
-static void enter_display_lpm(void)
+static bool display_in_lpm;
+static int standby_resume_target = -1;
+static int pending_resume_target = -1;
+static bool has_pending_resume;
+
+struct standby_rtc_state {
+	uint32_t magic;
+	int32_t resume_target;
+	int64_t epoch_sec;
+	uint64_t rtc_ticks;
+};
+
+static RTC_NOINIT_ATTR struct standby_rtc_state rtc_standby;
+
+static void send_display_cmd(uint8_t cmd)
 {
 #if DT_NODE_HAS_STATUS_OKAY(MIPI_DBI_NODE) && DT_NODE_HAS_STATUS_OKAY(DISPLAY_NODE)
 	const struct device *mipi = DEVICE_DT_GET(MIPI_DBI_NODE);
@@ -72,11 +96,46 @@ static void enter_display_lpm(void)
 	}
 	const struct mipi_dbi_config cfg =
 		MIPI_DBI_CONFIG_DT(DISPLAY_NODE, SPI_WORD_SET(8) | SPI_OP_MODE_CONTROLLER, 0);
-	int err = mipi_dbi_command_write(mipi, &cfg, ST730X_CMD_LPM, NULL, 0);
+	int err = mipi_dbi_command_write(mipi, &cfg, cmd, NULL, 0);
 	if (err == 0) {
 		(void)mipi_dbi_release(mipi, &cfg);
 	}
+#else
+	ARG_UNUSED(cmd);
 #endif
+}
+
+static void enter_display_lpm(void)
+{
+	if (!display_in_lpm) {
+		send_display_cmd(ST730X_CMD_LPM);
+		display_in_lpm = true;
+	}
+}
+
+static void exit_display_lpm(void)
+{
+	if (display_in_lpm) {
+		send_display_cmd(ST730X_CMD_HPM);
+		display_in_lpm = false;
+	}
+}
+
+static void wait_wake_buttons_released(int timeout_ms)
+{
+	for (int waited = 0; waited < timeout_ms; waited += 20) {
+		bool any_pressed = false;
+		for (size_t i = 0; i < ARRAY_SIZE(wake_buttons); ++i) {
+			if (gpio_is_ready_dt(&wake_buttons[i]) &&
+			    gpio_pin_get_dt(&wake_buttons[i]) > 0) {
+				any_pressed = true;
+			}
+		}
+		if (!any_pressed) {
+			break;
+		}
+		k_msleep(20);
+	}
 }
 
 static void shutdown_unused_peripherals(void)
@@ -153,7 +212,23 @@ int desk_hub_platform_start_services(void)
 		uint64_t mask = esp_sleep_get_ext1_wakeup_status();
 		int pin = mask ? (__builtin_ffsll(mask) - 1) : -1;
 		LOG_INF("Woke from deep sleep standby via GPIO%d", pin);
+		if (rtc_standby.magic == STANDBY_RTC_MAGIC) {
+			pending_resume_target = rtc_standby.resume_target;
+			has_pending_resume = true;
+			if (rtc_standby.epoch_sec >= 1577836800) {
+				uint64_t dticks = rtc_time_get() - rtc_standby.rtc_ticks;
+				uint64_t elapsed_us =
+					rtc_time_slowclk_to_us(dticks, esp_clk_slowclk_cal_get());
+				struct timespec restored = {
+					.tv_sec = (time_t)(rtc_standby.epoch_sec +
+							   (int64_t)(elapsed_us / 1000000ULL)),
+					.tv_nsec = (long)((elapsed_us % 1000000ULL) * 1000ULL),
+				};
+				(void)sys_clock_settime(SYS_CLOCK_REALTIME, &restored);
+			}
+		}
 	}
+	rtc_standby.magic = 0;
 #endif
 	return 0;
 }
@@ -184,23 +259,18 @@ int desk_hub_platform_enter_standby(void)
 	return -ENOTSUP;
 #else
 	/* Wait until both buttons are released so wakeup doesn't re-trigger immediately. */
-	for (int waited = 0; waited < 4000; waited += 20) {
-		bool any_pressed = false;
-		for (size_t i = 0; i < ARRAY_SIZE(wake_buttons); ++i) {
-			if (gpio_is_ready_dt(&wake_buttons[i]) &&
-			    gpio_pin_get_dt(&wake_buttons[i]) > 0) {
-				any_pressed = true;
-			}
-		}
-		if (!any_pressed) {
-			break;
-		}
-		k_msleep(20);
-	}
+	wait_wake_buttons_released(4000);
 	k_msleep(120);
 
 	LOG_INF("Entering deep sleep standby (press any button to wake)");
 	k_msleep(60);
+
+	struct timespec now;
+	rtc_standby.resume_target = standby_resume_target;
+	rtc_standby.epoch_sec =
+		(sys_clock_gettime(SYS_CLOCK_REALTIME, &now) == 0) ? (int64_t)now.tv_sec : 0;
+	rtc_standby.rtc_ticks = rtc_time_get();
+	rtc_standby.magic = STANDBY_RTC_MAGIC;
 
 	/* Switch ST7306 reflective LCD to Low Power Mode (~1 Hz self-refresh, image stays visible).
 	 */
@@ -245,4 +315,102 @@ int desk_hub_platform_enter_standby(void)
 	sys_poweroff();
 	return 0;
 #endif
+}
+
+int desk_hub_platform_standby_sleep(uint32_t sleep_ms, bool *woke_by_button)
+{
+	if (woke_by_button) {
+		*woke_by_button = false;
+	}
+	wait_wake_buttons_released(2000);
+	enter_display_lpm();
+
+	for (size_t i = 0; i < ARRAY_SIZE(wake_buttons); ++i) {
+		if (!gpio_is_ready_dt(&wake_buttons[i])) {
+			continue;
+		}
+		(void)gpio_pin_interrupt_configure_dt(&wake_buttons[i], GPIO_INT_DISABLE);
+		if (wake_buttons[i].dt_flags & GPIO_PULL_UP) {
+			(void)gpio_pullup_en((gpio_num_t)wake_buttons[i].pin);
+			(void)gpio_pulldown_dis((gpio_num_t)wake_buttons[i].pin);
+		}
+		(void)gpio_wakeup_enable((gpio_num_t)wake_buttons[i].pin, GPIO_INTR_LOW_LEVEL);
+	}
+	(void)esp_sleep_enable_gpio_wakeup();
+	if (sleep_ms > 0U) {
+		(void)esp_sleep_enable_timer_wakeup((uint64_t)sleep_ms * 1000ULL);
+	}
+
+	struct timespec rt_before;
+	bool have_rt = sys_clock_gettime(SYS_CLOCK_REALTIME, &rt_before) == 0;
+	int64_t t0_us = esp_timer_get_time();
+
+	esp_err_t err = esp_light_sleep_start();
+
+	int64_t elapsed_us = esp_timer_get_time() - t0_us;
+	uint32_t causes = esp_sleep_get_wakeup_causes();
+	bool button_wake = (causes & BIT(ESP_SLEEP_WAKEUP_GPIO)) != 0U;
+	for (size_t i = 0; i < ARRAY_SIZE(wake_buttons); ++i) {
+		if (!gpio_is_ready_dt(&wake_buttons[i])) {
+			continue;
+		}
+		if (gpio_pin_get_dt(&wake_buttons[i]) > 0) {
+			button_wake = true;
+		}
+		(void)gpio_wakeup_disable((gpio_num_t)wake_buttons[i].pin);
+	}
+	(void)esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+
+	if (!desk_hub_clock_sync_from_rtc() && err == ESP_OK && have_rt && elapsed_us > 0) {
+		int64_t total_ns = (int64_t)rt_before.tv_nsec + (elapsed_us % 1000000LL) * 1000LL;
+		rt_before.tv_sec += (time_t)(elapsed_us / 1000000LL + total_ns / 1000000000LL);
+		rt_before.tv_nsec = (long)(total_ns % 1000000000LL);
+		(void)sys_clock_settime(SYS_CLOCK_REALTIME, &rt_before);
+	}
+	/* k_uptime_get() pauses during Light Sleep; force a fresh fuel-gauge read on wake. */
+	desk_hub_battery_invalidate();
+
+	if (button_wake) {
+		wait_wake_buttons_released(2000);
+		k_msleep(30);
+	}
+	for (size_t i = 0; i < ARRAY_SIZE(wake_buttons); ++i) {
+		if (gpio_is_ready_dt(&wake_buttons[i])) {
+			(void)gpio_pin_interrupt_configure_dt(&wake_buttons[i], GPIO_INT_EDGE_BOTH);
+		}
+	}
+	exit_display_lpm();
+	if (woke_by_button) {
+		*woke_by_button = button_wake;
+	}
+	return 0;
+}
+
+void desk_hub_platform_standby_exit(void)
+{
+	(void)esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+	for (size_t i = 0; i < ARRAY_SIZE(wake_buttons); ++i) {
+		if (gpio_is_ready_dt(&wake_buttons[i])) {
+			(void)gpio_wakeup_disable((gpio_num_t)wake_buttons[i].pin);
+			(void)gpio_pin_interrupt_configure_dt(&wake_buttons[i], GPIO_INT_EDGE_BOTH);
+		}
+	}
+	exit_display_lpm();
+}
+
+void desk_hub_platform_set_standby_resume(int target)
+{
+	standby_resume_target = target;
+}
+
+bool desk_hub_platform_take_standby_resume(int *target)
+{
+	if (!has_pending_resume) {
+		return false;
+	}
+	has_pending_resume = false;
+	if (target) {
+		*target = pending_resume_target;
+	}
+	return true;
 }
