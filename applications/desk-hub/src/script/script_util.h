@@ -10,8 +10,9 @@
 #include <lua.h>
 
 /**
- * @brief Register hub.time (UTC/CET/CEST local time & ISO parsing) and hub.text (ASCII
- * transliteration) subtables on the hub table at the top of the Lua stack.
+ * @brief Register hub.time (UTC, EU/US DST timezones, fixed offsets & ISO parsing) and hub.text
+ * (ASCII transliteration) subtables on the hub table at the top of the Lua stack.
+ * @param L Active Lua state with the hub table on top of the stack.
  */
 void script_util_register(lua_State *L);
 

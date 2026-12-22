@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include "event.h"
 
+/** @brief Selectable rows in the device Settings menu. */
 enum settings_item {
 	SETTINGS_WIFI,
 	SETTINGS_MODE,
@@ -30,6 +31,7 @@ struct settings_state {
 	char battery_line[48];
 };
 
+/** @brief Service action requested by a Settings user event. */
 enum settings_command {
 	SETTINGS_COMMAND_NONE,
 	SETTINGS_COMMAND_WIFI_ENABLE,

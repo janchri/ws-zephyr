@@ -11,6 +11,7 @@
 
 #include <zephyr/kernel.h>
 
+/** @brief Logical navigation buttons on the device or emulator. */
 enum desk_hub_button {
 	DESK_HUB_BUTTON_LEFT,
 	DESK_HUB_BUTTON_RIGHT,

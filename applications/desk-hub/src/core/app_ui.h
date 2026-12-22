@@ -15,7 +15,7 @@
  * @brief Shared view primitives. All coordinates and dimensions are in pixels,
  * relative to the app container below the status dock; all functions run on the
  * main UI thread.
- * Text is copied by LVGL. Scale 1 selects 14px, 2 selects 18px, 3 selects 24px.
+ * Text is copied by LVGL. Scale 1 selects 14px, 2 selects 18px, 3 selects 24px, 4 selects 40px.
  * Widgets are owned by the container and released by app_ui_clear().
  */
 

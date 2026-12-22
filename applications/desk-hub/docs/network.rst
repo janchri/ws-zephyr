@@ -13,8 +13,9 @@ The ESP32 build enables Zephyr's input shell on USB serial/JTAG. Use
 ``input report 1 11 1`` / ``input report 1 11 0`` for right. Press both before
 releasing either to select; hold both for 600 ms to return to the app menu.
 These reports use the normal input subsystem and follow the physical buttons'
-navigation path. The shorter ``hub nav left|right|select|back`` command emits
-the same gestures directly.
+navigation path. The ``hub`` shell command also provides ``hub nav left|right|select|back``,
+``hub status``, ``hub clock [sync]``, ``hub power [normal|saver]``, and
+``hub sleep [deep]``.
 
 The simulator also enables the shell on its native UART. It prints the
 pseudo-terminal path at startup; connect to that path to enter the same

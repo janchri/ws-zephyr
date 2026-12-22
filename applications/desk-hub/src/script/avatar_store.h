@@ -16,7 +16,10 @@
 #define COMPANION_MEMORY_MAX 2048
 #define COMPANION_LIFE_MAX   512
 
-/** @brief Load persisted companion preferences from NVS. UI thread only. */
+/**
+ * @brief Load persisted companion preferences from /data/hub.cfg (with one-time legacy NVS
+ * migration). UI thread only.
+ */
 int avatar_store_init(void);
 
 /**
@@ -54,7 +57,7 @@ int avatar_store_write(const char *name, const char *source, size_t length);
 int avatar_store_get_active(char *name, size_t capacity);
 
 /**
- * @brief Persist the active avatar ID in NVS.
+ * @brief Persist the active avatar ID in /data/hub.cfg.
  * @param name Valid avatar ID present in /data/avatars/.
  * @return Zero on success or negative errno.
  */
@@ -63,7 +66,7 @@ int avatar_store_set_active(const char *name);
 /** @brief Return whether companions start in calm pacing mode. */
 bool avatar_store_get_calm(void);
 
-/** @brief Persist calm pacing preference in NVS. */
+/** @brief Persist calm pacing preference in /data/hub.cfg. */
 int avatar_store_set_calm(bool calm);
 
 /** @brief Read /data/memories/<name>.md, falling back to a default personality prompt. */
