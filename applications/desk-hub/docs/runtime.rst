@@ -33,8 +33,7 @@ The store serializes saves and publishes a revision after each successful
 change. Apps, the website, companions, memories and ``hub.cfg`` live in the
 LittleFS partition mounted at ``/data``. Wi-Fi credentials remain in a separate
 NVS partition. The simulator uses separate partitions of ``flash.bin`` and seeds
-assets on its first start. Old NVS app slots and legacy ``desk_avatar`` settings
-are migrated once to LittleFS. The board accepts up to four HTTP clients and one
+assets on its first start. The board accepts up to four HTTP clients and one
 firmware upload at a time.
 
 ``data/index.html`` (with ``data/web/`` inlined), ``data/apps``, ``data/lib``,
