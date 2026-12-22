@@ -43,3 +43,27 @@ int desk_hub_platform_enter_standby(void)
 {
 	return -ENOTSUP;
 }
+
+int desk_hub_platform_standby_sleep(uint32_t sleep_ms, bool *woke_by_button)
+{
+	(void)sleep_ms;
+	if (woke_by_button) {
+		*woke_by_button = false;
+	}
+	return -ENOTSUP;
+}
+
+void desk_hub_platform_standby_exit(void)
+{
+}
+
+void desk_hub_platform_set_standby_resume(int target)
+{
+	(void)target;
+}
+
+bool desk_hub_platform_take_standby_resume(int *target)
+{
+	(void)target;
+	return false;
+}

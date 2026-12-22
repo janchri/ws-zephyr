@@ -13,6 +13,8 @@
 #include "platform.h"
 #include <string.h>
 
+#define STANDBY_RESUME_MENU (-1)
+
 /* Occupied Lua slots come first, followed by linker-registered system apps. */
 struct menu {
 	struct script_slot_info info[SCRIPT_SLOTS];
@@ -68,12 +70,34 @@ static void draw_menu(const struct menu *menu)
 	app_ui_text_center_at(width / 2, 153, name, 2, false);
 }
 
-static void run_named_system_app(const char *target)
+static int system_app_resume_id(const struct desk_hub_app *app)
+{
+	if (!app || !app->name) {
+		return STANDBY_RESUME_MENU;
+	}
+	if (!strcmp(app->name, "HOME")) {
+		return SCRIPT_LAUNCH_HOME;
+	}
+	if (!strcmp(app->name, "COMPANIONS")) {
+		return SCRIPT_LAUNCH_COMPANIONS;
+	}
+	return STANDBY_RESUME_MENU;
+}
+
+static void record_interrupted_screen(int running_screen, int *last_active_screen)
+{
+	*last_active_screen = script_peek_launch() == SCRIPT_LAUNCH_STANDBY ? running_screen
+									    : STANDBY_RESUME_MENU;
+}
+
+static void run_named_system_app(const char *target, int *last_active_screen)
 {
 	for (size_t i = 0; i < desk_hub_app_count(); ++i) {
 		const struct desk_hub_app *app = desk_hub_app_at(i);
 		if (app && !strcmp(app->name, target)) {
+			int running = system_app_resume_id(app);
 			app_runtime_run(app);
+			record_interrupted_screen(running, last_active_screen);
 			return;
 		}
 	}
@@ -83,13 +107,19 @@ int desk_hub_selector_run(void)
 {
 	struct menu menu = {0};
 	bool redraw = true;
+	int last_active_screen = STANDBY_RESUME_MENU;
 
 	refresh_menu(&menu);
-	if (script_store_available()) {
+	int deep_resume = STANDBY_RESUME_MENU;
+	if (desk_hub_platform_take_standby_resume(&deep_resume)) {
+		if (deep_resume >= 0 && !script_launch_pending()) {
+			script_request_launch((unsigned)deep_resume);
+		}
+	} else if (script_store_available()) {
 		struct hub_config cfg;
 		hub_config_get(&cfg);
 		if (cfg.auto_home && !script_launch_pending()) {
-			run_named_system_app("HOME");
+			run_named_system_app("HOME", &last_active_screen);
 		}
 	}
 	while (true) {
@@ -102,18 +132,31 @@ int desk_hub_selector_run(void)
 			redraw = false;
 		}
 		int launch = script_take_launch();
+		if (launch == SCRIPT_LAUNCH_STANDBY) {
+			int resume = last_active_screen;
+			desk_hub_platform_set_standby_resume(resume);
+			(void)script_run_standby();
+			app_runtime_note_activity();
+			last_active_screen = STANDBY_RESUME_MENU;
+			if (!script_launch_pending() && resume >= 0) {
+				script_request_launch((unsigned)resume);
+			}
+			redraw = true;
+			continue;
+		}
 		if (launch == SCRIPT_LAUNCH_HOME) {
-			run_named_system_app("HOME");
+			run_named_system_app("HOME", &last_active_screen);
 			redraw = true;
 			continue;
 		}
 		if (launch == SCRIPT_LAUNCH_COMPANIONS) {
-			run_named_system_app("COMPANIONS");
+			run_named_system_app("COMPANIONS", &last_active_screen);
 			redraw = true;
 			continue;
 		}
 		if (launch >= 0) {
 			script_run(launch);
+			record_interrupted_screen(launch, &last_active_screen);
 			redraw = true;
 			continue;
 		}
@@ -131,9 +174,15 @@ int desk_hub_selector_run(void)
 			break;
 		case DESK_HUB_EVENT_SELECT:
 			if (menu.selected < menu.scripts) {
-				script_run(menu.slots[menu.selected]);
+				unsigned slot = menu.slots[menu.selected];
+				script_run(slot);
+				record_interrupted_screen((int)slot, &last_active_screen);
 			} else {
-				app_runtime_run(desk_hub_app_at(menu.selected - menu.scripts));
+				const struct desk_hub_app *app =
+					desk_hub_app_at(menu.selected - menu.scripts);
+				int running = system_app_resume_id(app);
+				app_runtime_run(app);
+				record_interrupted_screen(running, &last_active_screen);
 			}
 			break;
 		default:

@@ -10,6 +10,7 @@
 #include "hub_config.h"
 #include "network.h"
 #include "platform.h"
+#include "script.h"
 #include "settings_state.h"
 #include "settings_view.h"
 
@@ -79,6 +80,10 @@ static bool sync_state(void)
 	desk_hub_battery_status(&bat);
 	struct hub_config cfg;
 	hub_config_get(&cfg);
+	if (state.auto_standby_min != cfg.standby_idle_min) {
+		state.auto_standby_min = cfg.standby_idle_min;
+		changed = true;
+	}
 	const char *mode_tag = cfg.battery_mode ? " | SAVER" : "";
 	char next_battery[sizeof(state.battery_line)] = {0};
 	if (bat.available) {
@@ -125,6 +130,9 @@ static int execute(enum settings_command command)
 		return desk_hub_network_sta_enable();
 	case SETTINGS_COMMAND_AP_ENABLE:
 		return desk_hub_network_ap_enable();
+	case SETTINGS_COMMAND_CYCLE_AUTO_STANDBY:
+		return hub_config_set_standby_idle_min(
+			settings_next_auto_standby(state.auto_standby_min));
 	default:
 		return 0;
 	}
@@ -141,10 +149,15 @@ static int settings_run(void)
 			return 0;
 		}
 		if (received) {
-			int ret = execute(settings_state_update(&state, event));
+			enum settings_command command = settings_state_update(&state, event);
+			if (command == SETTINGS_COMMAND_ENTER_STANDBY) {
+				script_request_launch(SCRIPT_LAUNCH_STANDBY);
+				return 0;
+			}
+			int ret = execute(command);
 
 			if (ret != 0) {
-				LOG_WRN("Radio toggle failed: %d", ret);
+				LOG_WRN("Settings action failed: %d", ret);
 			}
 			sync_state();
 		}

@@ -6,6 +6,7 @@
 
 #define _POSIX_C_SOURCE 200809L
 #include "web.h"
+#include "app_runtime.h"
 #include "avatar_store.h"
 #ifdef CONFIG_HTTP_CLIENT
 #include "http_service.h"
@@ -34,14 +35,10 @@ static bool template_filename(const char *name)
 	if (n <= 4 || n > 63 || strcasecmp(name + n - 4, ".lua")) {
 		return false;
 	}
-	for (size_t i = 0; i < n - 4; ++i) {
-		char c = name[i];
-		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-		      c == '_' || c == '-')) {
-			return false;
-		}
-	}
-	return true;
+	char stem[64];
+	memcpy(stem, name, n - 4);
+	stem[n - 4] = '\0';
+	return script_valid_id(stem, sizeof(stem));
 }
 
 static int read_lua_file(const char *dir, const char *name, char *response, size_t capacity)
@@ -51,31 +48,7 @@ static int read_lua_file(const char *dir, const char *name, char *response, size
 	}
 	char path[96];
 	snprintk(path, sizeof(path), "%s/%.63s", dir, name);
-	struct fs_dirent info;
-	int ret = fs_stat(path, &info);
-	if (ret) {
-		return ret;
-	}
-	if (info.type != FS_DIR_ENTRY_FILE || info.size > SCRIPT_SOURCE_MAX ||
-	    info.size >= capacity) {
-		return -EFBIG;
-	}
-	struct fs_file_t file;
-	fs_file_t_init(&file);
-	ret = fs_open(&file, path, FS_O_READ);
-	if (ret) {
-		return ret;
-	}
-	ssize_t n = fs_read(&file, response, info.size);
-	ret = n < 0 ? (int)n : (size_t)n != info.size ? -EIO : 0;
-	if (!ret && memchr(response, 0, info.size)) {
-		ret = -EINVAL;
-	}
-	if (!ret) {
-		response[info.size] = 0;
-	}
-	int close_ret = fs_close(&file);
-	return ret ? ret : close_ret;
+	return script_store_read_file(path, response, capacity, SCRIPT_SOURCE_MAX);
 }
 
 static int write_lua_file(const char *dir, const char *name, const char *body, size_t length)
@@ -333,6 +306,9 @@ int web_request(const char *method, const char *path, const char *body, size_t l
 		return 500;
 	}
 	response[0] = 0;
+	if (strcmp(method, "GET") != 0 && strcmp(path, "/api/run/standby") != 0) {
+		app_runtime_note_activity();
+	}
 	if (!strcmp(method, "GET") && !strcmp(path, "/api/device")) {
 		*content_type = "application/json";
 		snprintf(response, capacity, "{\"wifi\":%s,\"firmware\":%s}",
@@ -538,6 +514,14 @@ int web_request(const char *method, const char *path, const char *body, size_t l
 		}
 		script_request_launch(SCRIPT_LAUNCH_COMPANIONS);
 		snprintk(response, capacity, "Companions launch requested");
+		return 202;
+	}
+	if (!strcmp(method, "POST") && !strcmp(path, "/api/run/standby")) {
+		if (!script_store_available()) {
+			snprintk(response, capacity, "App storage unavailable");
+			return 503;
+		}
+		snprintk(response, capacity, "Standby launch requested");
 		return 202;
 	}
 	if (!strcmp(method, "GET") && !strcmp(path, "/api/apps")) {

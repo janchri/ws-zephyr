@@ -7,6 +7,7 @@ import os
 import re
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -352,13 +353,16 @@ end }
         self.assertEqual(self.request('/'), (200, '<html>Flash website marker</html>'))
         self.process.terminate()
         self.process.wait(timeout=5)
-        root = ROOT / 'applications/desk-hub/data'
+        app_root = ROOT / 'applications/desk-hub'
+        root = app_root / 'data'
+        sys.path.insert(0, str(app_root / 'tools'))
+        from prepare_web import build_page
 
         def restore(fs):
             with fs.open('/apps/desk.lua', 'w') as f:
                 f.write((root / 'apps/desk.lua').read_text())
             with fs.open('/index.html', 'w') as f:
-                f.write((root / 'index.html').read_text())
+                f.write(build_page(app_root))
 
         self._edit_storage(restore)
         self.start()
@@ -632,9 +636,9 @@ end }
     def test_preview_shim_rig_pose_parity(self):
         # Firmware and browser preview share the single data/lib/rig.lua module.
         rig_src = (ROOT / 'applications/desk-hub/data/lib/rig.lua').read_text()
-        html_src = (ROOT / 'applications/desk-hub/data/index.html').read_text()
-        self.assertIn('/api/lib/rig.lua', html_src)
-        self.assertIn('SET_RIG', html_src)
+        js_src = (ROOT / 'applications/desk-hub/data/web/app.js').read_text()
+        self.assertIn('/api/lib/rig.lua', js_src)
+        self.assertIn('SET_RIG', js_src)
         for field in (
             'x',
             'vx',
@@ -674,9 +678,9 @@ end }
 
         self.log.seek(0)
         log_text = self.log.read().decode(errors='replace')
-        pty_match = re.search(r'uart connected to pseudotty:\s*(\S+)', log_text)
-        self.assertIsNotNone(pty_match, 'native_sim pseudotty not found in simulator log')
-        pty_path = pty_match.group(1)
+        pty_matches = re.findall(r'uart connected to pseudotty:\s*(\S+)', log_text)
+        self.assertTrue(pty_matches, 'native_sim pseudotty not found in simulator log')
+        pty_path = pty_matches[-1]
 
         fd = os.open(pty_path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         try:
@@ -809,6 +813,89 @@ end }
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn('Done (', res.stdout)
+
+    def test_standby_config_lua_api_and_resume(self):
+        # 1. standby.lua is shipped in /data/apps/ and readable via /api/library
+        status, src = self.request('/api/library/standby.lua')
+        self.assertEqual(status, 200)
+        self.assertIn('hub.standby', src)
+
+        # 2. Standby config fields round-trip cleanly via /api/config
+        orig_cfg = json.loads(self.request('/api/config')[1])
+        form = (
+            'standby_app=standby&standby_idle_min=15&standby_update_sec=300'
+            '&standby_wifi_off=1&standby_avatar=1&standby_clock=1&standby_battery=1'
+        )
+        status, body = self.request('/api/config', 'PUT', form)
+        self.assertEqual(status, 200, body)
+        cfg = json.loads(body)
+        self.assertEqual(cfg['standby_app'], 'standby')
+        self.assertEqual(cfg['standby_idle_min'], 15)
+        self.assertEqual(cfg['standby_update_sec'], 300)
+        self.assertTrue(cfg['standby_wifi_off'])
+        self.assertTrue(cfg['standby_avatar'])
+        self.assertTrue(cfg['standby_clock'])
+        self.assertTrue(cfg['standby_battery'])
+
+        # 3. POST /api/run/standby requires X-Desk-Hub and runs standby.lua cleanly
+        self.assertEqual(self.request('/api/run/standby', 'POST', '', trusted=False)[0], 403)
+        self.assertEqual(self.request('/api/run/home', 'POST', '')[0], 202)
+        time.sleep(0.18)
+        self.assertEqual(self.request('/api/status'), (200, ''))
+        self.assertEqual(self.request('/api/run/standby', 'POST', '')[0], 202)
+        time.sleep(0.25)
+        self.assertEqual(self.request('/api/status'), (200, ''))
+
+        # Wake via button on simulator PTY; should exit standby cleanly and resume HOME
+        self.log.seek(0)
+        log_text = self.log.read().decode(errors='replace')
+        pty_matches = re.findall(r'uart connected to pseudotty:\s*(\S+)', log_text)
+        self.assertTrue(pty_matches, 'native_sim pseudotty not found in simulator log')
+        fd = os.open(pty_matches[-1], os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        try:
+            os.write(fd, b'hub nav right\n')
+            time.sleep(0.25)
+            self.assertEqual(self.request('/api/status'), (200, ''))
+        finally:
+            os.close(fd)
+
+        # 4. Custom Lua app using hub.standby({wifi=false, sleep_ms=1000}) ticks and suspends wifi
+        self.launch(
+            r'''local ticks = 0
+return { render = function()
+  ticks = ticks + 1
+  local dev = hub.device()
+  if ticks == 1 then
+    assert(dev.wifi_enabled == true, "expected wifi enabled before standby")
+    hub.standby({wifi = false, sleep_ms = 1000})
+    return {{text = "SLEEP 1", x = 10, y = 10, scale = 2}}
+  end
+  assert(dev.wifi_enabled == false, "expected wifi suspended during standby")
+  error("STANDBY_TICK_OK")
+end }'''
+        )
+        self.wait_error('STANDBY_TICK_OK', timeout=6)
+
+        # After standby app exits (even via error), Wi-Fi must be resumed automatically
+        self.launch(
+            r'''return { render = function()
+  assert(hub.device().wifi_enabled == true, "expected wifi restored after standby exit")
+  error("WIFI_RESTORED_OK")
+end }'''
+        )
+        self.wait_error('WIFI_RESTORED_OK', timeout=5)
+
+        # Restore original standby config
+        restore = (
+            f"standby_app={orig_cfg.get('standby_app', 'standby')}"
+            f"&standby_idle_min={orig_cfg.get('standby_idle_min', 0)}"
+            f"&standby_update_sec={orig_cfg.get('standby_update_sec', 60)}"
+            f"&standby_wifi_off={1 if orig_cfg.get('standby_wifi_off', True) else 0}"
+            f"&standby_avatar={1 if orig_cfg.get('standby_avatar', True) else 0}"
+            f"&standby_clock={1 if orig_cfg.get('standby_clock', True) else 0}"
+            f"&standby_battery={1 if orig_cfg.get('standby_battery', False) else 0}"
+        )
+        self.assertEqual(self.request('/api/config', 'PUT', restore)[0], 200)
 
 
 if __name__ == '__main__':

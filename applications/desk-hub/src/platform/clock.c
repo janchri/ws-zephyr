@@ -4,12 +4,19 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#define _POSIX_C_SOURCE 200809L
 #include "clock.h"
+#include <string.h>
 #include <time.h>
+#include <zephyr/device.h>
+#include <zephyr/devicetree.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/clock.h>
 #include <zephyr/sys/timeutil.h>
 #include <zephyr/logging/log.h>
+#if defined(CONFIG_RTC) && DT_HAS_ALIAS(rtc)
+#include <zephyr/drivers/rtc.h>
+#endif
 #ifdef CONFIG_BOARD_NATIVE_SIM
 #include <native_rtc.h>
 #endif
@@ -72,6 +79,63 @@ static int64_t build_time_epoch(void)
 	return timeutil_timegm64(&utc);
 }
 
+bool desk_hub_clock_sync_from_rtc(void)
+{
+#if defined(CONFIG_RTC) && DT_HAS_ALIAS(rtc)
+	const struct device *rtc = DEVICE_DT_GET(DT_ALIAS(rtc));
+	if (!device_is_ready(rtc)) {
+		return false;
+	}
+	struct rtc_time rt = {0};
+	if (rtc_get_time(rtc, &rt) != 0 || rt.tm_year + 1900 < 2020) {
+		return false;
+	}
+	int64_t epoch = timeutil_timegm64(rtc_time_to_tm(&rt));
+	if (epoch < 1577836800) {
+		return false;
+	}
+	struct timespec now = {.tv_sec = (time_t)epoch, .tv_nsec = 0};
+	return sys_clock_settime(SYS_CLOCK_REALTIME, &now) == 0;
+#else
+	return false;
+#endif
+}
+
+void desk_hub_clock_save_rtc(const struct timespec *ts)
+{
+#if defined(CONFIG_RTC) && DT_HAS_ALIAS(rtc)
+	if (!ts || ts->tv_sec < 1577836800) {
+		return;
+	}
+	const struct device *rtc = DEVICE_DT_GET(DT_ALIAS(rtc));
+	if (!device_is_ready(rtc)) {
+		return;
+	}
+	struct tm utc;
+	if (!gmtime_r(&ts->tv_sec, &utc)) {
+		return;
+	}
+	struct rtc_time rt = {
+		.tm_sec = utc.tm_sec,
+		.tm_min = utc.tm_min,
+		.tm_hour = utc.tm_hour,
+		.tm_mday = utc.tm_mday,
+		.tm_mon = utc.tm_mon,
+		.tm_year = utc.tm_year,
+		.tm_wday = utc.tm_wday,
+		.tm_yday = utc.tm_yday,
+		.tm_isdst = -1,
+		.tm_nsec = 0,
+	};
+	int ret = rtc_set_time(rtc, &rt);
+	if (ret != 0) {
+		LOG_WRN("Could not update hardware RTC: %d", ret);
+	}
+#else
+	ARG_UNUSED(ts);
+#endif
+}
+
 void desk_hub_clock_init(void)
 {
 	struct timespec now;
@@ -88,7 +152,9 @@ void desk_hub_clock_init(void)
 		return;
 	}
 #endif
-	if (sys_clock_gettime(SYS_CLOCK_REALTIME, &now) != 0 || now.tv_sec < 1577836800) {
+	if (desk_hub_clock_sync_from_rtc()) {
+		LOG_INF("Clock initialized from hardware RTC");
+	} else if (sys_clock_gettime(SYS_CLOCK_REALTIME, &now) != 0 || now.tv_sec < 1577836800) {
 		now.tv_sec = build_time_epoch();
 		now.tv_nsec = 0;
 		(void)sys_clock_settime(SYS_CLOCK_REALTIME, &now);

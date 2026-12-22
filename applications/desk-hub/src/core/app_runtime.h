@@ -34,4 +34,8 @@ int app_runtime_next_event(enum desk_hub_event *event);
  * @return 0 on success; negative errno if no event is available.
  */
 int app_runtime_next_event_timeout(enum desk_hub_event *event, uint32_t max_wait_ms);
+/** @brief Record user or website activity to reset the auto-standby inactivity timer. */
+void app_runtime_note_activity(void);
+/** @brief Mark whether the standby app is currently active so auto-standby does not re-trigger. */
+void app_runtime_set_in_standby(bool active);
 #endif

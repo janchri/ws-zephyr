@@ -5,8 +5,6 @@
  */
 
 #include "app_registry.h"
-#include "app_runtime.h"
-#include "app_ui.h"
 #include "script.h"
 
 #include <zephyr/logging/log.h>

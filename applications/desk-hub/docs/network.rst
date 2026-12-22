@@ -26,7 +26,11 @@ show detailed lifecycle messages. Compiled apps log ``on_entry``, ``on_run``
 and ``on_exit`` start/end, return codes and durations. Lua apps log slot
 launch/return and runtime errors without logging each render frame.
 
-Settings controls **Wi-Fi** and its indented **Wi-Fi mode** option. STA is the
+Settings controls **Wi-Fi**, its indented **Wi-Fi mode** option, **Standby**
+(launches the configured Lua standby app), and **Auto Standby** (cycles the
+inactivity timeout between Off, 5, 15, 30, and 60 minutes). Pressing any button
+wakes Desk Hub from Standby and resumes the previous screen (or the App Menu
+when entered from Settings). STA is the
 default mode: at boot Desk Hub tries a saved profile, then the credentials in
 ``wifi.conf``. STA mode does not start the setup access point, including when a
 connection fails. Select **AP** in device Settings to start the

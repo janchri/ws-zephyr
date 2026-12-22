@@ -4,8 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/* Include Espressif HAL headers before Zephyr headers to avoid BIT() macro clashes. */
+#include <esp_wifi.h>
+
 #include "network.h"
+#include "clock.h"
 #include "hub_config.h"
+#include "store.h"
 #include "web.h"
 
 #include <errno.h>
@@ -40,6 +45,7 @@ static struct net_if *access_point;
 static struct net_mgmt_event_callback network_events;
 static struct net_mgmt_event_callback ipv4_events;
 static bool wifi_enabled;
+static bool wifi_suspended;
 static bool station_enabled;
 static bool ap_mode;
 static bool station_ready;
@@ -207,7 +213,8 @@ static int connect_station(void)
 static void connect_work_handler(struct k_work *work)
 {
 	ARG_UNUSED(work);
-	if (!wifi_enabled || !station_enabled || setup_server_running || station_ready) {
+	if (!wifi_enabled || wifi_suspended || !station_enabled || setup_server_running ||
+	    station_ready) {
 		return;
 	}
 	LOG_INF("Requesting Wi-Fi connection");
@@ -231,7 +238,7 @@ static void connect_work_handler(struct k_work *work)
 static void apply_station_power_save_work(struct k_work *work)
 {
 	ARG_UNUSED(work);
-	if (!station || !wifi_enabled || ap_mode || !station_ready) {
+	if (!station || !wifi_enabled || wifi_suspended || ap_mode || !station_ready) {
 		return;
 	}
 	struct wifi_ps_params ps = {
@@ -283,7 +290,7 @@ static void network_event_handler(struct net_mgmt_event_callback *callback, uint
 		station_ready = false;
 		k_sem_reset(&ipv4_ready);
 		LOG_WRN("Wi-Fi disconnected; reconnecting");
-		if (wifi_enabled && station_enabled && !setup_server_running) {
+		if (wifi_enabled && !wifi_suspended && station_enabled && !setup_server_running) {
 			k_work_schedule(&connect_work, K_SECONDS(5));
 		}
 		break;
@@ -393,47 +400,6 @@ static bool personal_security(enum wifi_security_type security)
 	       security == WIFI_SECURITY_TYPE_WPA_PSK || security == WIFI_SECURITY_TYPE_SAE;
 }
 
-static int hex_digit(unsigned char c)
-{
-	if (c >= '0' && c <= '9') {
-		return c - '0';
-	}
-	if (c >= 'a' && c <= 'f') {
-		return c - 'a' + 10;
-	}
-	if (c >= 'A' && c <= 'F') {
-		return c - 'A' + 10;
-	}
-	return -1;
-}
-
-static int url_decode(char *out, size_t capacity, const char *in, size_t length)
-{
-	size_t used = 0;
-	for (size_t i = 0; i < length; ++i) {
-		unsigned char c = in[i];
-		if (c == '+') {
-			c = ' ';
-		} else if (c == '%') {
-			if (i + 2 >= length) {
-				return -EINVAL;
-			}
-			int high = hex_digit(in[i + 1]), low = hex_digit(in[i + 2]);
-			if (high < 0 || low < 0) {
-				return -EINVAL;
-			}
-			c = (high << 4) | low;
-			i += 2;
-		}
-		if (!c || used + 1 >= capacity) {
-			return -EINVAL;
-		}
-		out[used++] = c;
-	}
-	out[used] = 0;
-	return 0;
-}
-
 static int store_form_credentials(const char *form_data, size_t form_length)
 {
 	char ssid[WIFI_SSID_MAX_LEN + 1] = {0};
@@ -449,14 +415,14 @@ static int store_form_credentials(const char *form_data, size_t form_length)
 		const char *equals = memchr(cursor, '=', pair_end - cursor);
 		if (equals != NULL) {
 			if ((size_t)(equals - cursor) == 4 && memcmp(cursor, "ssid", 4) == 0) {
-				if (url_decode(ssid, sizeof(ssid), equals + 1,
-					       pair_end - equals - 1)) {
+				if (script_url_decode(ssid, sizeof(ssid), equals + 1,
+						      pair_end - equals - 1, true)) {
 					return -EINVAL;
 				}
 			} else if ((size_t)(equals - cursor) == 8 &&
 				   memcmp(cursor, "password", 8) == 0) {
-				if (url_decode(password, sizeof(password), equals + 1,
-					       pair_end - equals - 1)) {
+				if (script_url_decode(password, sizeof(password), equals + 1,
+						      pair_end - equals - 1, true)) {
 					return -EINVAL;
 				}
 			}
@@ -648,7 +614,7 @@ int desk_hub_network_web_request(const char *method, const char *path, const cha
 
 static int start_access_point(void)
 {
-	if (!wifi_enabled || !ap_mode || setup_server_running || station_ready) {
+	if (!wifi_enabled || wifi_suspended || !ap_mode || setup_server_running || station_ready) {
 		return 0;
 	}
 	access_point = net_if_get_wifi_sap();
@@ -694,7 +660,7 @@ static int start_access_point(void)
 static void start_setup_http_work(struct k_work *work)
 {
 	ARG_UNUSED(work);
-	if (!wifi_enabled || (!setup_ap_ready && !station_ready)) {
+	if (!wifi_enabled || wifi_suspended || (!setup_ap_ready && !station_ready)) {
 		return;
 	}
 	int ret = desk_hub_web_server_start();
@@ -757,6 +723,7 @@ SYS_INIT(network_init, APPLICATION, 91);
 
 int desk_hub_network_wifi_enable(void)
 {
+	wifi_suspended = false;
 	if (wifi_enabled) {
 		return 0;
 	}
@@ -776,6 +743,7 @@ int desk_hub_network_wifi_enable(void)
 
 int desk_hub_network_wifi_disable(void)
 {
+	wifi_suspended = false;
 	bool was_enabled = wifi_enabled;
 	wifi_enabled = false;
 	station_enabled = false;
@@ -805,7 +773,58 @@ int desk_hub_network_wifi_disable(void)
 
 bool desk_hub_network_wifi_is_enabled(void)
 {
-	return wifi_enabled;
+	return wifi_enabled && !wifi_suspended;
+}
+
+int desk_hub_network_suspend(void)
+{
+	if (wifi_suspended) {
+		return 0;
+	}
+	wifi_suspended = true;
+	k_mutex_lock(&scan_lock, K_FOREVER);
+	scanning = false;
+	scan_count = 0;
+	scan_error = 0;
+	k_mutex_unlock(&scan_lock);
+	station_ready = false;
+	k_sem_reset(&ipv4_ready);
+	k_work_cancel_delayable(&start_setup_ap);
+	k_work_cancel_delayable(&start_setup_http);
+	k_work_cancel_delayable(&connect_work);
+	k_work_cancel_delayable(&connect_saved_network);
+	(void)desk_hub_web_server_stop();
+	setup_server_running = false;
+	if (setup_ap_ready) {
+		setup_ap_ready = false;
+		(void)net_dhcpv4_server_stop(access_point);
+		(void)net_mgmt(NET_REQUEST_WIFI_AP_DISABLE, access_point, NULL, 0);
+	} else if (station != NULL) {
+		(void)net_mgmt(NET_REQUEST_WIFI_DISCONNECT, station, NULL, 0);
+	}
+	(void)esp_wifi_stop();
+	return 0;
+}
+
+int desk_hub_network_resume(void)
+{
+	if (!wifi_suspended) {
+		return 0;
+	}
+	wifi_suspended = false;
+	if (!wifi_enabled) {
+		return 0;
+	}
+	station_enabled = !ap_mode;
+	default_attempted = false;
+	preferred_attempted = false;
+	saved_network_index = 0;
+	if (ap_mode) {
+		k_work_reschedule(&start_setup_ap, K_MSEC(200));
+	} else {
+		k_work_reschedule(&connect_work, K_MSEC(200));
+	}
+	return 0;
 }
 
 int desk_hub_network_sta_enable(void)
@@ -867,10 +886,10 @@ void desk_hub_network_status(struct desk_hub_network_status *out)
 		return;
 	}
 	memset(out, 0, sizeof(*out));
-	out->wifi_enabled = wifi_enabled;
+	out->wifi_enabled = wifi_enabled && !wifi_suspended;
 	out->ap_mode = ap_mode;
-	out->connected = station_ready;
-	if (!wifi_enabled) {
+	out->connected = station_ready && !wifi_suspended;
+	if (!out->wifi_enabled) {
 		return;
 	}
 	if (ap_mode) {
@@ -929,6 +948,7 @@ static int synchronize_clock(bool force)
 			if (ret == 0) {
 				time_synchronized = true;
 				time_synchronized_at = k_uptime_get();
+				desk_hub_clock_save_rtc(&now);
 				LOG_INF("Clock synchronized with SNTP (%s)", servers[i]);
 				break;
 			}
@@ -942,7 +962,7 @@ static int synchronize_clock(bool force)
 
 int desk_hub_network_sync_clock(bool force)
 {
-	if (!wifi_enabled || !station_ready) {
+	if (!wifi_enabled || wifi_suspended || !station_ready) {
 		return -ENETDOWN;
 	}
 	return synchronize_clock(force);

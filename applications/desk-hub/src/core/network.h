@@ -56,5 +56,9 @@ void desk_hub_network_clock_status(bool *synced, int64_t *age_sec);
 void desk_hub_network_connect_saved(void);
 /** @brief Apply Wi-Fi station modem-sleep parameters for normal or battery-saver mode. */
 void desk_hub_network_apply_power_mode(bool battery_mode);
+/** @brief Temporarily shut down Wi-Fi for standby without altering saved NVS preferences. */
+int desk_hub_network_suspend(void);
+/** @brief Restore Wi-Fi after standby if Wi-Fi is enabled in user preferences. */
+int desk_hub_network_resume(void);
 
 #endif /* DESK_HUB_CORE_NETWORK_H_ */

@@ -2,20 +2,47 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise the actual website with mocked device responses in headless Chromium."""
 
+import base64
+import gzip
+import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'applications/desk-hub/tools'))
+from prepare_data_bundle import BUNDLE_FORMAT, build_bundle  # noqa: E402
+from prepare_web import build_page  # noqa: E402
+
 CHROMIUM = shutil.which('chromium')
 
 
 @unittest.skipUnless(CHROMIUM, 'Chromium is required for website interaction checks')
 class WifiWebsiteTests(unittest.TestCase):
     def browser(self, supported):
-        html = (ROOT / 'applications/desk-hub/data/index.html').read_text()
+        html = build_page(ROOT / 'applications/desk-hub')
+        sample_bundle = base64.b64encode(
+            gzip.compress(
+                json.dumps(
+                    {
+                        'format': BUNDLE_FORMAT,
+                        'web': '<!doctype html><html><body>Updated</body></html>',
+                        'apps': {
+                            'desk.lua': '-- Name: Desk\nreturn {}',
+                            'standby.lua': '-- Name: Standby\nreturn {interval=60000}',
+                        },
+                        'lib': {'rig.lua': 'return {}'},
+                        'avatars': {},
+                        'memories': {'brays.md': '# New memory'},
+                    }
+                ).encode('utf-8'),
+                compresslevel=9,
+                mtime=0,
+            )
+        ).decode('ascii')
         mock = r'''
 const calls=[];
 let scanningReads=0, failConnect=true;
@@ -28,8 +55,20 @@ window.fetch=async(path,options={})=>{
  calls.push({path,...options});
  let result='',status=200;
  if(path==='/api/device')result={wifi:SUPPORTED,firmware:false};
- else if(path==='/api/library')result=[{name:'Desk',file:'desk.lua'}];
- else if(path==='/api/library/desk.lua')result='-- Name: Desk\nreturn {}';
+ else if(path==='/api/library')result=[
+   {name:'Desk',file:'desk.lua'},{name:'Standby',file:'standby.lua'}];
+ else if(path==='/api/library/desk.lua'&&options.method!=='PUT')result='-- Name: Desk\nreturn {}';
+ else if(path==='/api/library/standby.lua'&&options.method!=='PUT')
+   result='-- Name: Standby\nreturn {}';
+ else if(path==='/api/lib/rig.lua'&&options.method!=='PUT')status=404;
+ else if(path==='/index.html')result='<!doctype html><p>Old</p>';
+ else if(options.method==='PUT'&&(path.startsWith('/api/library/')||path.startsWith('/api/lib/')
+   ||path==='/api/web')){result='Saved'}
+ else if(path==='/api/config'){
+   result={city:'Munich',tz:'CET',cards:'desk',standby_app:'standby',standby_idle_min:0,
+     standby_update_sec:60,standby_wifi_off:true,standby_avatar:true,standby_clock:true,
+     standby_battery:false};
+ }else if(path==='/api/run/standby'){status=202;result='Standby launch requested'}
  else if(path==='/api/wifi'){
    result={...state,scanning:scanningReads-->0};
  }else if(path==='/api/wifi/scan'){scanningReads=1;status=202;result='Scan started'}
@@ -38,7 +77,8 @@ window.fetch=async(path,options={})=>{
  }else if(path==='/api/apps')result=Array.from({length:8},(_,id)=>({id,used:false,name:''}));
  return new Response(typeof result==='string'?result:JSON.stringify(result),{status});
 };
-'''.replace('SUPPORTED', str(supported).lower())
+const SAMPLE_BUNDLE_B64='__BUNDLE_B64__';
+'''.replace('SUPPORTED', str(supported).lower()).replace('__BUNDLE_B64__', sample_bundle)
         runner = r'''
 (async()=>{
  const check=(condition,message)=>{if(!condition)throw Error(message)};
@@ -89,6 +129,26 @@ window.fetch=async(path,options={})=>{
    check(!document.querySelector('a[href="/wifi"],form[action="/wifi"]'),
      'Separate Wi-Fi page remains');
  }
+ check($('stby-app').value==='standby','Standby app selector missing default');
+ $('stby-idle').value='15';
+ $('stby-save').click();
+ await wait(()=>calls.some(c=>c.path==='/api/config'&&c.method==='PUT'));
+ $('stby-run').click();
+ await wait(()=>calls.some(c=>c.path==='/api/run/standby'&&c.method==='POST'));
+ const rawBin=Uint8Array.from(atob(SAMPLE_BUNDLE_B64),c=>c.charCodeAt(0));
+ const dt=new DataTransfer();
+ dt.items.add(new File([rawBin],'desk-hub-data.json.gz',{type:'application/gzip'}));
+ $('data-file').files=dt.files;
+ $('data-upload').click();
+ await wait(()=>!dataBusy&&$('data-message').textContent.includes('Updated 3 files (1 unchanged)'));
+ check(!calls.some(c=>c.path==='/api/library/desk.lua'&&c.method==='PUT'),
+   'Unchanged desk.lua should not be uploaded');
+ check(calls.some(c=>c.path==='/api/library/standby.lua'&&c.method==='PUT'
+   &&c.headers['X-Desk-Hub']==='1'),'Changed standby.lua not uploaded');
+ check(calls.some(c=>c.path==='/api/lib/rig.lua'&&c.method==='PUT'),'Missing rig.lua not uploaded');
+ check(!calls.some(c=>c.path.startsWith('/api/memories/')&&c.method==='PUT'),
+   'Memories should be skipped unless checked');
+ check(calls.some(c=>c.path==='/api/web'&&c.method==='PUT'),'Website not uploaded');
  document.body.dataset.test='passed';
  }catch(error){document.body.dataset.test='failed: '+error.message}
 })();
@@ -125,3 +185,14 @@ window.fetch=async(path,options={})=>{
 
     def test_simulator_does_not_access_wifi(self):
         self.browser(False)
+
+    def test_prepare_data_bundle_builds_valid_gzip(self):
+        raw = build_bundle(ROOT / 'applications/desk-hub')
+        self.assertLess(len(raw), 100_000)
+        parsed = json.loads(gzip.decompress(raw).decode('utf-8'))
+        self.assertEqual(parsed['format'], BUNDLE_FORMAT)
+        self.assertIn('standby.lua', parsed['apps'])
+        self.assertIn('rig.lua', parsed['lib'])
+        self.assertIn('brays.lua', parsed['avatars'])
+        self.assertIn('brays.md', parsed['memories'])
+        self.assertIn('id="data-upload"', parsed['web'])
