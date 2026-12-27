@@ -17,7 +17,6 @@ path = [
     "**/requirements*.txt",
     ".gitignore",
     "applications/temperature-monitor/.gitignore",
-    "applications/desk-hub/dts/bindings/vendor-prefixes.txt",
     "applications/wirbelwind/lib/minimp3/README.wirbelwind",
     "modules/modules.cmake",
 ]

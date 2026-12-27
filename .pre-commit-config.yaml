@@ -10,7 +10,7 @@
 #
 # C follows Zephyr's .clang-format, Python Zephyr's ruff rules (.ruff.toml).
 
-exclude: ^applications/(wirbelwind|desk-hub)/lib/  # third-party code
+exclude: ^applications/wirbelwind/lib/  # third-party code
 
 repos:
   - repo: local
